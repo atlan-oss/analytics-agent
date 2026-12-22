@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate manifests and skills
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, re, sys
+          from pathlib import Path
+
+          errors = []
+
+          for path in [
+              ".claude-plugin/plugin.json",
+              ".claude-plugin/marketplace.json",
+              ".codex-plugin/plugin.json",
+              "hooks/hooks.json",
+          ]:
+              p = Path(path)
+              if not p.is_file():
+                  errors.append(f"{path}: file is missing")
+                  continue
+              try:
+                  json.loads(p.read_text(encoding="utf-8"))
+              except json.JSONDecodeError as e:
+                  errors.append(f"{path}: invalid JSON ({e})")
+
+          skills = Path("skills")
+          dirs = sorted(d for d in skills.iterdir() if d.is_dir()) if skills.is_dir() else []
+          if not dirs:
+              errors.append("skills/: no skill folders found")
+
+          for d in dirs:
+              md = d / "SKILL.md"
+              if not md.is_file():
+                  errors.append(f"{d}: SKILL.md is missing")
+                  continue
+              m = re.match(r"^---\n(.*?)\n---\n", md.read_text(encoding="utf-8"), re.S)
+              if not m:
+                  errors.append(f"{md}: frontmatter is missing")
+                  continue
+              fm = {}
+              for line in m.group(1).splitlines():
+                  if ":" in line:
+                      k, v = line.split(":", 1)
+                      fm[k.strip()] = v.strip()
+              if fm.get("name") != d.name:
+                  errors.append(f"{md}: name '{fm.get('name')}' does not match folder '{d.name}'")
+              if not fm.get("description"):
+                  errors.append(f"{md}: description is missing")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("All manifests and skills are valid.")
+          PY

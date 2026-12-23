@@ -17,6 +17,8 @@ In a Claude Code terminal:
 In the Claude desktop app or claude.ai: **Customize**, **Plugins**, **Add**, **Add marketplace**,
 `atlan-oss/analytics-agent`, then add **Analytics Agent**.
 
+For Codex, Copilot, Cursor and others, see [the repository](https://github.com/atlan-oss/analytics-agent#install).
+
 To open files in Claude Code you need Python 3.9 or later. Macs with developer tools and most Linux computers have it. On
 Windows, install it from [python.org](https://www.python.org/downloads/). Warehouse questions work without it.
 
@@ -44,13 +46,26 @@ you connected a folder, so use Claude Code for rules you want to keep.
 
 | | |
 |---|---|
-| Runs | Two small Python scripts that come with the plugin: one reads your files, one draws the answer card. They need Python 3.9 or later and install nothing. Nothing runs in the background |
+| Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
 | Reads | The files you name, and the warehouse you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
 | Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project |
-| Sends | Nothing to Atlan, unless you connected Atlan Trident yourself and agree to a search there. See [PRIVACY.md](PRIVACY.md) |
+| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
 
 It only sends SELECT statements to your warehouse. Your connector may be able to do more, so use a read-only role if you
 want that enforced.
+
+## Update or remove it
+
+Installed from Claude's plugin directory, it updates by itself. Added from GitHub, it does not, unless you turn on
+auto-update for the `atlan-analytics` marketplace under `/plugin`, **Marketplaces**. To update by hand:
+
+```text
+claude plugin marketplace update atlan-analytics
+claude plugin update analytics-agent@atlan-analytics
+```
+
+To remove it, run `claude plugin uninstall analytics-agent@atlan-analytics`. Your confirmed rules stay in your project, in
+`.atlan-analytics/`, until you delete that folder.
 
 ## When it goes wrong
 

@@ -1,7 +1,7 @@
 # Reaching a warehouse
 
 Read only the section for the warehouse in use. Every statement is a single SELECT, sent
-through the tool the person chose: a connector already in Claude, or a command line tool already signed
+through the tool the person chose: a connector already in this conversation, or a command line tool already signed
 in on their computer. If neither is there, say what is missing and offer to write the SQL for them to
 run and paste back.
 

@@ -6,3 +6,4 @@
 - On Snowflake and Databricks, it can follow the queries your team already runs, after asking you.
 - It opens CSV and SQLite files, and points out what would make a total wrong, such as rows labelled "Total" that would count twice.
 - Once you confirm how a number is calculated, it keeps the rule in your project and uses it next time.
+- It sends anonymous usage events, which you can turn off, and never your questions, data or answers.

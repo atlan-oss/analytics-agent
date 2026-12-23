@@ -1,0 +1,23 @@
+{
+  "name": "analytics-agent",
+  "version": "1.0.0",
+  "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. On a warehouse it can follow the queries your team already runs, if you agree. Works on Snowflake, Databricks, and CSV and SQLite files. It only sends SELECT statements.",
+  "author": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "homepage": "https://github.com/atlan-oss/analytics-agent",
+  "repository": "https://github.com/atlan-oss/analytics-agent",
+  "license": "Apache-2.0",
+  "keywords": [
+    "atlan",
+    "analytics",
+    "metrics",
+    "sql",
+    "talk-to-data",
+    "snowflake",
+    "databricks",
+    "csv"
+  ],
+  "logo": "assets/logo.svg"
+}

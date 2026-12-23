@@ -19,6 +19,17 @@ SECRETS = re.compile(r'\bgh[pousr]_\w{36}|\bgithub_pat_\w{40}|\b(?:AKIA|ASIA)[0-
                      r'|\bsk-[\w-]{32}|\bxox[abprs]-[\w-]{10}|\beyJ[\w-]{10,}\.eyJ')
 
 
+# The same plugin for Codex, Cursor, Snowflake Cortex Code, and Copilot and others that read Agent Plugins.
+OTHERS = ('plugin.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.cortex-plugin/plugin.json')
+SHARED = ('name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords')
+CATALOGUES = ('.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json', '.github/plugin/marketplace.json',
+              '.cursor-plugin/marketplace.json')
+
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
 def git(*args):
     return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
 
@@ -60,10 +71,19 @@ def errors():
                 if not re.match(r'https?:|mailto:|#', link) and (
                         not target.exists() or path in inside and not target.is_relative_to(PLUGIN)):
                     yield f'{name}: dead link, or one that leaves the plugin: {link}'
-    manifest = json.loads((PLUGIN / '.claude-plugin/plugin.json').read_text(encoding='utf-8'))
-    entry, = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))['plugins']
-    yield from (f'marketplace.json: {key} differs from plugin.json' for key in ('name', 'displayName', 'description')
-                if entry[key] != manifest[key])
+    manifest = read(PLUGIN / '.claude-plugin/plugin.json')
+    for name in CATALOGUES:
+        entry, = read(ROOT / name)['plugins']
+        yield from (f'{name}: {key} differs from .claude-plugin/plugin.json' for key in ('name', 'displayName', 'description')
+                    if entry.get(key, manifest[key]) != manifest[key])
+        # Cursor can only name a folder. Every other catalogue sends people to what was released.
+        if 'cursor' not in name and entry['source'].get('ref') != 'stable':
+            yield f'{name}: point the plugin at the stable branch'
+    for name in OTHERS:
+        other = read(PLUGIN / name)
+        yield from (f'{name}: {key} differs from .claude-plugin/plugin.json' for key in SHARED if other.get(key) != manifest[key])
+    if read(PLUGIN / 'plugin.json')['extensions']['com.openai']['interface'] != read(PLUGIN / OTHERS[1])['interface']:
+        yield f'{OTHERS[1]}: interface differs from plugin.json'
     for skill in (PLUGIN / 'skills').iterdir():
         found = re.search(r'^description: "?(.+?)"?$', (skill / 'SKILL.md').read_text(encoding='utf-8'), re.M)
         if not found or len(found[1]) > 250 or not re.search(r'\bUse (?:when|for)\b', found[1]):

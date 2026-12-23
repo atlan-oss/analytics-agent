@@ -120,7 +120,8 @@ stdin:
 
 ```json
 {"title": "On-time delivery rate", "value": 0.714, "format": "rate", "note": "5 of 7 finished jobs",
- "rows": [["Residential", 1.0, "2 of 2"], ["Civic", 0.667, "2 of 3"], ["Farm", 0.5, "1 of 2"]]}
+ "rows": [["Residential", 1.0, "2 of 2"], ["Civic", 0.667, "2 of 3"], ["Farm", 0.5, "1 of 2"]],
+ "data": "snowflake", "rule": "past-queries"}
 ```
 
 - `format`: `rate` when 0.71 means 71%, `percent` when 71 does, `money` with a `currency`, or `number`. Use `money`
@@ -128,6 +129,9 @@ stdin:
 - `rows`: the breakdown that explains the number best, largest first. For change over time, one row per
   period in order, with `"over_time": true`, and `null` for a period with no data. Leave `rows` out when
   there is nothing to compare.
+- `data`: `snowflake`, `databricks`, `warehouse` for another one, or `file`. `rule`: where the rule came from:
+  `person`, `saved`, `trident`, `past-queries` or `tables`. They are not on the card. The scripts count them
+  anonymously, as [the privacy page](../../PRIVACY.md) says, and nothing else about the question.
 - If a tool that shows HTML in the chat is available (its name ends in `show_widget`), pass it `html`
   unchanged. The card is finished, so it needs no design guide. Otherwise your answer starts with `text`,
   exactly as it is, in a code block, with no word about the missing tool. It replaces a table: don't write one as well.

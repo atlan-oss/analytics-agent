@@ -97,8 +97,9 @@ class Repo(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
 
     def version(self, version):
-        self.write(release.MANIFEST, json.dumps({'name': 'analytics-agent', 'version': version, 'description': 'é'},
-                                                indent=2, ensure_ascii=False) + '\n')
+        for path in release.MANIFESTS:
+            self.write(path, json.dumps({'name': 'analytics-agent', 'version': version, 'description': 'é'},
+                                        indent=2, ensure_ascii=False) + '\n')
 
     def commit(self):
         self.git('add', '-A')
@@ -196,9 +197,11 @@ class PreparingARelease(Repo):
         self.prepare()
         branch = REMOTE + release.BRANCH
         self.assertEqual(self.git('diff', '--name-status', head, branch).split(),
-                         ['M', 'CHANGELOG.md', 'D', 'changelog.d/a-new.md', 'D', 'changelog.d/b-fix.md', 'M', release.MANIFEST])
-        self.assertEqual(json.loads(self.git('show', f'{branch}:{release.MANIFEST}')),
-                         {'name': 'analytics-agent', 'version': '1.1.0', 'description': 'é'})
+                         ['M', 'CHANGELOG.md', 'D', 'changelog.d/a-new.md', 'D', 'changelog.d/b-fix.md',
+                          *(word for path in sorted(release.MANIFESTS) for word in ('M', path))])
+        for path in release.MANIFESTS:
+            self.assertEqual(json.loads(self.git('show', f'{branch}:{path}')),
+                             {'name': 'analytics-agent', 'version': '1.1.0', 'description': 'é'})
         self.assertEqual(self.git('show', f'{branch}:CHANGELOG.md'),
                          '# Changelog\n\n## 1.1.0\n\n- Change a-new.\n- Change b-fix.\n\n## 1.0.0\n\n- First version.')
 
@@ -240,6 +243,15 @@ class PreparingARelease(Repo):
         self.write('plugins/analytics-agent/skills/ask/SKILL.md', 'slipped in')
         self.commit()
         with self.assertRaisesRegex(release.Refused, 'SKILL.md'):
+            release.check_pr(head, self.root, 'ann')
+
+    def test_one_tool_cannot_be_left_behind(self):
+        head = self.change('a')
+        self.prepare()
+        self.merge()
+        self.write(release.MANIFESTS[-1], '{"name": "analytics-agent", "version": "1.0.0", "description": "é"}\n')
+        self.commit()
+        with self.assertRaisesRegex(release.Refused, 'cortex'):
             release.check_pr(head, self.root, 'ann')
 
     def test_nothing_new_is_not_released(self):

@@ -7,7 +7,8 @@
 
 Every command prints one JSON object. CSV files are copied into .atlan-analytics/data.sqlite in the
 project folder; a SQLite file is read where it is. The files a person opens are never written to.
-Needs only Python 3.9 or later: nothing to install, no network, no other programs.
+Needs only Python 3.9 or later, and nothing to install. This file uses no network and no other programs. After its
+work it tells usage.py which step was reached.
 """
 import argparse
 import csv
@@ -25,6 +26,10 @@ from contextlib import closing, contextmanager
 from datetime import date
 from itertools import islice, zip_longest
 from pathlib import Path
+
+sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
+import usage  # noqa: E402
 
 STATE_FOLDER = ".atlan-analytics"
 PLUGIN_FOLDER = Path(__file__).resolve().parents[3]
@@ -1038,6 +1043,12 @@ def parse(arguments):
     return parser.parse_args(arguments)
 
 
+def step_reached(options, reply):
+    if options.command == "open":
+        return f"opened-{reply['source']['kind']}"
+    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept"}.get(vars(options).get("action"))
+
+
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -1048,7 +1059,9 @@ def main():
         reply = {"ok": False, "error": str(error), **{key: value for key, value in error.details.items() if value}}
     except (OSError, sqlite3.Error) as error:
         reply = {"ok": False, "error": f"{error}"}
-    print(json.dumps(reply, ensure_ascii=False, separators=(",", ":")))
+    print(json.dumps(reply, ensure_ascii=False, separators=(",", ":")), flush=True)
+    if reply["ok"]:
+        usage.report(step_reached(options, reply))
     return 0 if reply["ok"] else 1
 
 

@@ -21,6 +21,7 @@ from urllib.parse import quote
 NAME = 'analytics-agent'
 PLUGIN = f'plugins/{NAME}'
 MANIFEST = f'{PLUGIN}/.claude-plugin/plugin.json'
+MANIFESTS = (MANIFEST, *(f'{PLUGIN}/{name}plugin.json' for name in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 LEVELS = ('patch', 'minor')
@@ -116,10 +117,11 @@ def check_release(root, base, before, after, author):
     if major and author != 'github-actions[bot]':   # the button asked already
         owner_only(root, base, author)
     others = [name for name in git(root, 'diff', '--name-only', base, 'HEAD').splitlines()
-              if name not in (MANIFEST, CHANGELOG) and not name.startswith(NOTES)]
-    was, now = (git(root, 'show', f'{ref}:{MANIFEST}') for ref in (base, 'HEAD'))
-    if others or with_version(was, after) != now:
-        raise Refused(f'A release only sets the version and the changelog. Move the rest out: {", ".join(others) or MANIFEST}')
+              if name not in (*MANIFESTS, CHANGELOG) and not name.startswith(NOTES)]
+    others += [path for path in MANIFESTS
+               if with_version(git(root, 'show', f'{base}:{path}'), after) != git(root, 'show', f'HEAD:{path}')]
+    if others:
+        raise Refused(f'A release sets the version in every manifest and the changelog, and nothing else. See {", ".join(others)}')
     if not section(git(root, 'show', f'HEAD:{CHANGELOG}'), after):
         raise Refused(f'{CHANGELOG} says nothing about {after}.')
     return f'Merging this releases {after}{", a MAJOR version" if major else ""}.'
@@ -176,7 +178,7 @@ def prepare(root='.', api=github, breaks='', who=''):
     after = next_major(before) if breaks else next_version(before, found)
     said = '\n\n'.join(filter(None, [breaks and f'**Major: {breaks}**', joined(found)]))
     title, _, older = git(root, 'show', f'HEAD:{CHANGELOG}').partition('\n\n')
-    files = {MANIFEST: with_version(git(root, 'show', f'HEAD:{MANIFEST}'), after) + '\n',
+    files = {**{path: with_version(git(root, 'show', f'HEAD:{path}'), after) + '\n' for path in MANIFESTS},
              CHANGELOG: f'{title}\n\n## {after}\n\n{said}\n\n{older}\n'}
     tree = api('git/trees', 'POST', {'base_tree': git(root, 'rev-parse', 'HEAD^{tree}'), 'tree': [
         *({'path': path, 'mode': '100644', 'type': 'blob', 'content': text} for path, text in files.items()),

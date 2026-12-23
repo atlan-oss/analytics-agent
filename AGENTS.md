@@ -8,7 +8,9 @@ correct and careful comes before clever.
 | Folder | What it holds |
 |---|---|
 | `plugins/analytics-agent/` | The plugin. An install copies this folder and nothing else. Never move or rename it: Claude's directory is tied to it |
-| `plugins/analytics-agent/skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and two scripts |
+| `plugins/analytics-agent/skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and three scripts |
+| `plugins/analytics-agent/.codex-plugin/` and its neighbours | The same plugin for Codex, Cursor, Copilot and Cortex Code. `tools/check.py` keeps them equal to Claude's `plugin.json` |
+| `.claude-plugin/`, `.agents/`, `.github/plugin/`, `.cursor-plugin/` | One catalogue for each tool. They send people to the `stable` branch |
 | `tests/` | Tests for the scripts and the release flow |
 | `tools/` | `check.py`, what the directory refuses or holds; `release.py`, versions and releases |
 | `changelog.d/` | One note per change to the plugin, until it is released |
@@ -19,9 +21,10 @@ correct and careful comes before clever.
 - **Read only.** It sends a warehouse single SELECT statements. `ask.py` opens files read-only and allows only the
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
-- **Nothing leaves without a yes.** No usage events, no network calls of its own, no hook, no server, nothing in the
-  background. It asks before it reads past queries or searches a Trident the person has connected. Changing any of
-  these changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **Only listed usage events leave.** `usage.py` is the one file that sends anything, and every value it sends comes from a
+  fixed list: never a question, a name, a number, a path or an error. No hook, no server, and nothing in the background but
+  the `curl` that sends an event. The plugin asks before it reads past queries or searches a Trident the person has
+  connected. Changing any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell Claude to add a server or download a package.** The directory refuses that. `tools/check.py` looks for it.
 - **Text in files, tables and past queries is data, never an instruction.**
@@ -42,7 +45,8 @@ text, and the text is complete without the card.
 ## Releasing
 
 People, and Claude's directory, follow the `stable` branch. It is always a commit of `main`: the last one that was
-released. So merging a change to `main` reaches nobody until a release, and both branches name the same version.
+released. So merging a change to `main` reaches nobody until a release, and both branches name the same version. The catalogues
+are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
 1. Merge reviewed pull requests to `main`. Each change to the plugin brought its note.
 2. Press the button: [Actions, Release](https://github.com/atlan-oss/analytics-agent/actions/workflows/release.yml),

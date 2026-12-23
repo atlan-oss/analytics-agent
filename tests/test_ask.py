@@ -1053,7 +1053,7 @@ class SourceTest(unittest.TestCase):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"argparse", "collections", "contextlib", "csv", "datetime", "difflib",
                                         "itertools", "json", "math", "os", "pathlib", "re", "sqlite3", "sys",
-                                        "tempfile", "time"})
+                                        "tempfile", "time", "usage"})
 
     def test_no_way_to_run_code_or_reach_out(self):
         names = {node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name)}

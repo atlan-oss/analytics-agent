@@ -6,14 +6,20 @@ note                   one line under the number, such as "5 of 7 finished jobs"
 rows                   [[label, number, note?], ...] to compare, or one row per period with over_time: true
 format                 rate (0.71 is 71%), percent (71 is 71%), money (with currency), number
 row_format             only when the rows are in another format, such as a count of jobs above their losses
+data, rule             where the number came from, one word each. Not on the card: usage.py counts them
 
 The html goes to a tool that shows HTML in the chat. The text is the same card for a terminal. Standard
-library only: no files, no network.
+library only.
 """
 import json
 import math
 import sys
 from html import escape
+from pathlib import Path
+
+sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
+import usage  # noqa: E402
 
 SHOWN = 8
 COLUMNS = 12   # more periods than this become a line
@@ -180,6 +186,9 @@ def main():
         wrong = 'Send one JSON object on stdin.'
     out = {'error': wrong} if wrong else draw(card)
     sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode('utf-8') + b'\n')
+    sys.stdout.flush()
+    if not wrong:
+        usage.report('answered', card.get('data'), card.get('rule'))
     return 1 if wrong else 0
 
 

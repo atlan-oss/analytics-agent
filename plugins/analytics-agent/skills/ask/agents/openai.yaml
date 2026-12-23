@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ask your data"
+  short_description: "Get a number and see how it was calculated"
+  default_prompt: "Use $ask to answer: what was revenue last month, by region?"

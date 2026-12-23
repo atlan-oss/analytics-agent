@@ -31,6 +31,7 @@ PLUGIN_FOLDER = Path(__file__).resolve().parents[3]
 SQLITE_ENDINGS = {".db", ".db3", ".sqlite", ".sqlite3"}
 CSV_ENDINGS = {".csv", ".tsv", ".txt"}
 MAX_CSV_BYTES = 1_000_000_000
+MAX_MEMORY = 400_000_000  # Bytes that one query may use. A few old builds of SQLite ignore it.
 MAX_REPLY = 25_000  # Characters. Claude Code cuts a command's output at 30,000.
 MAX_ROWS = 1000
 MAX_CELL = 500
@@ -290,7 +291,7 @@ def survey(path, encoding, delimiter, decimal="."):
             for cell, count in Counter(cells).items():
                 kind = kind_of(cell.strip(), kinds)
                 if kind == "text" and "\n" in cell and len(header) > 1:
-                    inside += [line for line in cell.splitlines() if line.count(delimiter) == len(header) - 1]
+                    inside.append((place, cell))
                 elif kind == "text" and A_TOTAL.fullmatch(cell.strip()):
                     totals.setdefault(place, Counter())[plain(cell.strip(), 40)] += count
                 counts[kind] += count
@@ -317,11 +318,22 @@ def name_columns(header, seen, examples):
     return columns
 
 
-def rows_in_a_cell(lines, columns, kinds, delimiter):
-    """How many lines inside a cell are rows of the file, with a number wherever a row has one. The rest is a long text."""
-    numbers = [place for place, (_, kind, _, _) in enumerate(columns.values()) if kind in ("integer", "number")]
-    return sum(bool(numbers) and all(bare(kind_of(cells[place].strip(' "'), kinds)) in NUMBERS | {"percent"} for place in numbers)
-               for cells in (line.split(delimiter) for line in lines))
+def rows_in_a_cell(cells, columns, kinds, delimiter):
+    """How many rows ended up inside a cell of another row, because of a quote that should not be there. Its lines then
+    have as many parts as rows do, with a number wherever a row has one. Any other text over several lines is just long."""
+    numbers = {place for place, (_, kind, _, _) in enumerate(columns.values()) if kind in ("integer", "number")}
+
+    def fits(parts, first):
+        return all(bare(kind_of(parts[place - first].strip(' "'), kinds)) in NUMBERS | {"percent"}
+                   for place in numbers & set(range(first, first + len(parts))))
+    lost = 0
+    for place, cell in cells:
+        start, *lines = (line.split(delimiter) for line in cell.splitlines())
+        whole = [line for line in lines if len(line) == len(columns) and fits(line, 0)]
+        end = lines and len(lines[-1]) == place + 1 < len(columns) and len(start) == len(columns) - place and (
+            fits(lines[-1][:-1], 0) and fits(start[1:], place + 1))
+        lost += (len(whole) + bool(end)) if numbers - {place} else 0
+    return lost
 
 
 def looks_like_data(header, kinds, types):
@@ -344,7 +356,8 @@ def rows_to_question(long_rows, short_rows, swallowed, totals):
         notes.append(f"{sum(cells.values())} rows may be totals of the others, such as {shown} in {column}. If they are, leave "
                      "all of them out, or adding up counts twice")
     if swallowed:
-        notes.append(f"about {swallowed} rows are missing: a stray or missing quote put them inside one cell. "
+        notes.append(f"about {swallowed} row{'s seem' if swallowed > 1 else ' seems'} to be missing, put inside one cell by a "
+                     "stray quote. "
                      "Say so, and have the file fixed before giving a total")
     if long_rows:
         notes.append(f"{long_rows} rows have more cells than the header; the extra cells were left out")
@@ -353,16 +366,15 @@ def rows_to_question(long_rows, short_rows, swallowed, totals):
     return notes
 
 
-def last_row_adds_up(con, table, columns):
+def last_row_adds_up(con, table, numbers):
     """A total often stands in the last row, under any name or none."""
-    numbers = [name for name, (_, kind, _, _) in columns.items() if kind in ("integer", "number")]
     if not numbers:
         return []
     count, *sums = con.execute(f"SELECT count(*), {', '.join(f'sum({quoted(name)})' for name in numbers)} FROM {quoted(table)}"
                                ).fetchone()
     last = con.execute(f"SELECT {', '.join(map(quoted, numbers))} FROM {quoted(table)} ORDER BY rowid DESC LIMIT 1").fetchone()
     same = [name for name, whole, value in zip(numbers, sums, last or ())
-            if count > 3 and value and math.isclose(whole - value, value, rel_tol=1e-9, abs_tol=.005)]
+            if count > 3 and value and isinstance(value, (int, float)) and math.isclose(whole - value, value, rel_tol=1e-9, abs_tol=.005)]
     return [f"the last row may be a total: its {same[0]} is the sum of the rows above. If it is, leave it out"] if same else []
 
 
@@ -393,7 +405,7 @@ def load_table(con, table, path):
     con.executemany(f"INSERT INTO {quoted(table)} VALUES ({', '.join('?' * len(readers))})", (
         [read(cell) for read, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in rows))
     if not any("may be totals" in note for note in notes):
-        notes += last_row_adds_up(con, table, columns)
+        notes += last_row_adds_up(con, table, [name for name, (_, kind, _, _) in columns.items() if kind in ("integer", "number")])
     return {"file": path.name, "notes": notes, "columns": {
         name: {"type": kind, **({"header": label} if label != name else {}), **({"note": note} if note else {})}
         for name, (label, kind, note, _) in columns.items()}}
@@ -478,6 +490,7 @@ def connect(path, seconds):
     con.text_factory = lambda raw: raw.decode("utf-8", "replace")
     con.execute("PRAGMA query_only = ON")
     con.execute("PRAGMA trusted_schema = OFF")
+    con.execute(f"PRAGMA hard_heap_limit = {MAX_MEMORY}")
     stop = time.monotonic() + seconds
     con.set_progress_handler(lambda: time.monotonic() > stop, 10_000)
     return con
@@ -528,6 +541,28 @@ def describe_column(con, table, name, kind, rows):
     return about
 
 
+def totals_in(con, table, columns):
+    """Rows of a database table that add up the others. A CSV file is looked at while it is read."""
+    found = {}
+    for name in columns:
+        column = quoted(name)
+        labels = con.execute(f"SELECT {column}, count(*) FROM {quoted(table)} WHERE typeof({column}) = 'text' AND ({column} LIKE "
+                             f"'%total%' OR {column} LIKE '%summe%' OR {column} LIKE 'gesamt%') GROUP BY 1 LIMIT 50").fetchall()
+        labels = Counter({plain(label, 40): count for label, count in labels if A_TOTAL.fullmatch(label.strip())})
+        if labels:
+            found[name] = labels
+    if found:
+        return rows_to_question(0, 0, 0, found)
+    is_view = con.execute("SELECT type = 'view' FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
+    numbers = [name for name, declared in columns.items() if re.search("INT|REAL|FLOA|DOUB|NUM|DEC", declared, re.I)]
+    try:
+        return [] if is_view else last_row_adds_up(con, table, numbers)
+    except sqlite3.OperationalError as error:
+        if str(error) == "interrupted":
+            raise
+        return []   # a table without row numbers has no last row
+
+
 def describe(con, tables, loaded):
     """Each table's rows and columns. A table too large to look through in time keeps only its columns."""
     result = []
@@ -540,8 +575,9 @@ def describe(con, tables, loaded):
             about["rows"] = con.execute(f"SELECT count(*) FROM {quoted(table)}").fetchone()[0]
             for column in about["columns"]:
                 column.update(describe_column(con, table, column["name"], column["type"], about["rows"]))
-        except sqlite3.Error as error:
-            reason = "it is too large" if str(error) == "interrupted" else error
+            about["notes"] += totals_in(con, table, columns) if table not in loaded else []
+        except (sqlite3.Error, MemoryError) as error:
+            reason = "it is too large" if str(error) == "interrupted" or isinstance(error, MemoryError) else error
             about["notes"].append(f"not looked through in full: {reason}")
         result.append({key: value for key, value in about.items() if value != []})
     return result
@@ -709,7 +745,7 @@ def command_run(project, options):
         try:
             cursor = con.execute(request["sql"], request["parameters"])
             rows = cursor.fetchmany(request["limit"] + 1)
-        except (sqlite3.Error, sqlite3.Warning, ValueError, OverflowError) as error:
+        except (sqlite3.Error, sqlite3.Warning, ValueError, OverflowError, MemoryError) as error:
             raise explain(error, request, record, tables) from None
         if cursor.description is None:
             raise AskError("There is no query to run. Send one SELECT.")
@@ -834,6 +870,8 @@ def explain(error, request, record, tables):
                         "strftime('%Y-%m', column).", did_you_mean=nearest(name, FUNCTIONS))
     if record["refused"] or "one statement" in text:
         return AskError("Only one SELECT that reads the opened data can run here. Nothing was changed.")
+    if isinstance(error, MemoryError):
+        return AskError("The query needed too much memory, so it was stopped. Read fewer rows or shorter values.")
     if text == "interrupted":
         return AskError(f"The query was stopped after {request['seconds']} seconds. "
                         "Read fewer rows, or check the joins.")

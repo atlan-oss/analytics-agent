@@ -389,7 +389,18 @@ class MisreadFilesTest(AskCase):
         rows = [f"{i},Person {i},{i}" for i in range(1, 41)]
         rows[9], rows[14] = '10,"Person 10,10', '15,"Person 15,15'
         table, _ = self.open_csv("id,name,amount\n" + "\n".join(rows) + "\n")
-        self.assertIn("rows are missing", str(table["notes"]))
+        self.assertIn("to be missing", str(table["notes"]))
+
+    def test_a_stray_quote_in_two_rows_next_to_each_other_is_reported(self):
+        rows = [f"{i},Person {i},{i}" for i in range(1, 11)]
+        rows[6], rows[7] = '7,"Person 7,7', '8,"Person 8,8'
+        table, _ = self.open_csv("id,name,amount\n" + "\n".join(rows) + "\n")
+        self.assertIn("about 1 row", str(table["notes"]))
+
+    def test_an_address_or_a_note_over_several_lines_is_no_problem(self):
+        for cell in ("12 High St\nLeeds, UK", "First, a word\nthen, another", "1 spoon, twice\n3 cups, daily"):
+            table, _ = self.open_csv(f'id,text,amount\n1,"{cell}",5\n2,ok,6\n')
+            self.assertNotIn("notes", table, cell)
 
     def test_amounts_as_excel_writes_them_for_accounts(self):
         self.open_csv('item,net\na," $1,234.50 "\nb," $(34.50)"\nc," $-   "\n')
@@ -481,6 +492,23 @@ class OpenDatabaseTest(AskCase):
         self.assertIn("counts each as 0", self.query("SELECT avg(a) FROM t")["note"])
         for sql in ("SELECT sum(a) FROM t", "SELECT max(day) FROM t"):
             self.assertNotIn("note", self.query(sql), sql)
+
+    def test_total_rows_in_a_database_are_reported(self):
+        for last, word in (("'Grand Total'", "Grand Total"), ("'Alles'", "last row")):
+            table, = self.good("open", self.database(f"{word[:4]}.db", "CREATE TABLE t (region TEXT, amount REAL); INSERT INTO t "
+                                                     f"VALUES ('N', 1.5), ('S', 2.5), ('E', 4), ({last}, 8);"))["tables"]
+            self.assertIn(word, str(table["notes"]))
+        table, = self.good("open", self.database("fine.db", "CREATE TABLE t (region TEXT, amount REAL); INSERT INTO t VALUES "
+                                                 "('N', 1.5), ('S', 2.5), ('E', 4), ('W', 9);"))["tables"]
+        self.assertNotIn("notes", table)
+
+    def test_a_query_cannot_take_all_the_memory(self):
+        self.good("open", self.database())
+        with closing(sqlite3.connect(":memory:")) as con:
+            if not con.execute("PRAGMA hard_heap_limit = 900000000").fetchone()[0]:
+                self.skipTest("this SQLite has no memory limit")
+        sql = "SELECT length(group_concat(printf('%60000000d', a.id), '')) FROM orders a, orders b"
+        self.assertIn("memory", self.bad("run", send={"sql": sql})["error"])
 
     def test_generated_columns_and_quoted_views_can_be_used(self):
         reply = self.good("open", self.database(

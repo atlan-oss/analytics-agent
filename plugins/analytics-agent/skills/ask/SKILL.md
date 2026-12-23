@@ -78,7 +78,10 @@ orders is not revenue.
    for both at once: "...can I search your released metrics in Atlan Trident, and the queries...". Ask once
    per conversation. Never answer from the tables first and offer this afterwards: the column names rarely
    show the rule, so that number is often wrong, and it is the one people remember.
-5. **The tables alone**, for files, or when the person says no or past queries can't be read. Use column
+5. **A file beside the data**, for files. Before you use the tables, list the names in the project folder and next
+   to the data. Open the ones that may calculate this measure, such as a dashboard (`.twb`, `.pbit`), SQL or a
+   README, and no others. Follow the filters as well as the formula, and name the file in the answer.
+6. **The tables alone**, when no such file exists, or when the person says no or past queries can't be read. Use column
    names, comments and real values, and say in the answer that the rule is yours.
 
 ## 4. Write and run the SQL
@@ -125,12 +128,13 @@ stdin:
 ```
 
 - `format`: `rate` when 0.71 means 71%, `percent` when 71 does, `money` with a `currency`, or `number`. Use `money`
-  only for a currency that the data or the person names. When the number counts things and the rows do not, add `row_format`.
+  only for a currency that the data, its dashboard or the person names. Don't guess dollars: without
+  one, use `number`. When the number counts things and the rows do not, add `row_format`.
 - `rows`: the breakdown that explains the number best, largest first. For change over time, one row per
   period in order, with `"over_time": true`, and `null` for a period with no data. Leave `rows` out when
   there is nothing to compare.
 - `data`: `snowflake`, `databricks`, `warehouse` for another one, or `file`. `rule`: where the rule came from:
-  `person`, `saved`, `trident`, `past-queries` or `tables`. They are not on the card. The scripts count them
+  `person`, `saved`, `trident`, `past-queries`, `project-file` or `tables`. They are not on the card. The scripts count them
   anonymously, as [the privacy page](../../PRIVACY.md) says, and nothing else about the question.
 - If a tool that shows HTML in the chat is available (its name ends in `show_widget`), pass it `html`
   unchanged. The card is finished, so it needs no design guide. Otherwise your answer starts with `text`,
@@ -140,8 +144,8 @@ stdin:
 
 1. **The answer** in one or two sentences, with the number and its window, and the one thing worth noticing.
 2. **How it's calculated**: the rule in business words, one or two lines.
-3. **Based on**: one line. "The rule you gave me", the definition's name, the past queries followed and how often they ran, or
-   "the table columns only, so check the rule with someone who owns this number".
+3. **Based on**: one line. "The rule you gave me", the definition's name, the past queries followed and how often they
+   ran, the file that calculates it, or "the table columns only, so check the rule with someone who owns this number".
 4. **Good to know**: up to three points, only what changes how the number is read, such as a partial
    window, a small sample, an assumption you made, or two sources that disagree and which you followed.
    Nothing about how you worked: no failed lookups, retries or tools.
@@ -155,8 +159,9 @@ thing:
 "Is this how you calculate <measure>? I can keep it, so next time I use the same rule."
 Ask it once for each measure, and not for a metric from Trident, which is already kept there.
 
-On a yes, save it with `ASK definitions save` and say where the file is. It lives in the project, so a team
-can commit it. Leave the question's own dates and file names out of the rule. The JSON on stdin:
+On a yes, save it with `ASK definitions save` and say where the file is. It lives in the project, so a team can
+commit it. Leave the question's own dates and file names out of the rule, and put the currency in its meaning when
+you know it. The JSON on stdin:
 
 ```json
 {"name": "On-time delivery rate", "meaning": "Share of finished jobs done within 7 days of the planned date.",

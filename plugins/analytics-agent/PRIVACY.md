@@ -5,7 +5,8 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 
 ## Your data
 
-- **Your files:** opened on your computer, read only. Working copies, and the rules you confirm, are kept with your project
+- **Your files:** opened on your computer, read only. Claude looks at the names of the files beside your data, and opens a
+  dashboard, SQL or notes file there when it may say how the number is calculated. Working copies, and the rules you confirm, are kept with your project
   in a folder called `.atlan-analytics/`. In Claude Code that is on your computer, and you can delete it at any time. On
   claude.ai, Claude works in the cloud, so the folder is in that conversation's workspace unless you connected a folder of
   your own.

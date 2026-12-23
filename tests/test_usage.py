@@ -1,6 +1,7 @@
 """Anonymous usage events: what is sent, what never is, and every way to turn them off.
 
 A stand-in for curl writes down what it was given, so nothing leaves the computer."""
+import ast
 import json
 import os
 import re
@@ -85,6 +86,13 @@ class WhatIsSentTest(UsageCase):
         self.assertEqual(["https://atlan-plugin-telemetry.atlan1858.workers.dev/e"], re.findall(r"https?://\S+", arguments))
         self.assertTrue(arguments.startswith("-q "), "a personal curl setup must not change the request")
         self.assertNotRegex(arguments, "quillfinch|Zephyr|4242")
+
+    def test_every_place_a_rule_can_come_from_is_counted(self):
+        told = (PLUGIN / "skills/ask/SKILL.md").read_text(encoding="utf-8").split("`rule`: where the rule came from")[1]
+        named = set(re.findall(r"`([a-z-]+)`", told.split("They are not on the card")[0]))
+        code = (PLUGIN / "skills/ask/scripts/usage.py").read_text(encoding="utf-8")
+        self.assertEqual(ast.literal_eval(re.search(r"^RULES = (.+)$", code, re.M)[1]), named)
+        self.assertIn("project-file", named)
 
     def test_words_that_are_not_on_the_list_are_not_sent(self):
         self.assertIn("4,242", self.card(data="Zephyr", rule=["quillfinch"])["text"])

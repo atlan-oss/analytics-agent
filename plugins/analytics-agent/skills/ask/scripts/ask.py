@@ -97,10 +97,10 @@ def write_json(path, value):
 
 PLACEHOLDERS = {"", "-", "n/a", "na", "#n/a", "null", "none", "nan"}
 CURRENCIES = "£$€₹¥"
-NUMBERS = {"integer", "number", "unclear_number", "amount"}
+NUMBERS = {"integer", "number", "unclear_number", "unclear_amount", "whole_amount", "amount"}
 DATES = {"date", "datetime", "year_first", "unclear_date", "day_first", "month_first", "other_date"}
 GAP = "[ '\u00a0\u2009\u2019\u202f]"  # Between thousands in many countries: 1 234 or 1'234.
-TOTALS = {"total", "totals", "grand total", "subtotal", "sub-total", "sub total"}
+A_TOTAL = re.compile(r"(?:.*\s)?(?:sub[- ]?)?totals?:?", re.I | re.S)
 
 
 def cell_kinds(decimal):
@@ -117,11 +117,13 @@ def cell_kinds(decimal):
     worded = f"{day}(?:st|nd|rd|th)?[ -]{name}[ ,-]+[0-9]{{2,4}}|{name}[ -]{day}(?:st|nd|rd|th)?[ ,-]+[0-9]{{2,4}}"
     return re.compile("|".join(f"(?P<{kind}>{pattern})" for kind, pattern in (
         ("integer", "-?(?:0|[1-9][0-9]{0,17})"),
-        *([("unclear_number", "-?[1-9][0-9]{0,2}[.][0-9]{3}")] if decimal == "." else []),
+        ("unclear_number", f"-?[1-9][0-9]{{0,2}}{point}[0-9]{{3}}"),
         ("number", f"-?{whole}?{point}[0-9]+(?:[eE][-+]?[0-9]+)?|-?{whole}[eE][-+][0-9]+"),
         ("percent", f"-?{amount}[ ]?%"),
         ("leading_zero", "0[0-9]+"),
         ("long_number", "-?[0-9]{19,}"),
+        ("unclear_amount", f"{sign}[1-9][0-9]{{0,2}}{point}[0-9]{{3}}(?:[ ]?[{CURRENCIES}])?"),
+        ("whole_amount", f"{sign}{whole}(?:[ ]?[{CURRENCIES}])?|\\({sign}{whole}\\)"),
         ("amount", f"{sign}{amount}(?:[ ]?[{CURRENCIES}])?|\\({sign}{amount}\\)"),
         ("decimal_comma", f"[-( {CURRENCIES}]*(?:[0-9]{{1,3}}(?:(?:[.][0-9]{{3}})+|(?:{GAP}[0-9]{{3}})+)|[0-9]+),[0-9]+"
                           f"[) %{CURRENCIES}]*|-?[1-9][0-9]{{0,2}}(?:[.][0-9]{{3}}){{2}}"),
@@ -164,8 +166,9 @@ def as_it_is(cell, decimal):
 # The first rule that covers every kind of cell in a column decides its type, what to say, and how to convert it.
 COLUMN_RULES = (
     ({"integer"}, "integer", "", lambda cell, decimal: int(cell)),
-    ({"integer", "unclear_number"}, "text", "kept as text because {number} may mean {whole} or a decimal: ask which, then "
-     "use cast(replace(<column>, '.', '') as real) or cast(<column> as real)", as_it_is),
+    ({"integer", "whole_amount"}, "number", "read without {signs}thousands separators", to_number),
+    ({"integer", "whole_amount", "unclear_number", "unclear_amount"}, "text", "kept as text because '{number}' may mean "
+     "{whole} or a decimal: ask which, then turn it into a number in the SQL", as_it_is),
     ({"integer", "number", "unclear_number"}, "number", "", lambda cell, decimal: float(cell.replace(decimal, "."))),
     (NUMBERS, "number", "read without {signs}thousands separators", to_number),
     ({"percent"}, "number", "percentages read as shares, so 12% is 0.12", to_number),
@@ -185,31 +188,37 @@ COLUMN_RULES = (
 def kind_of(cell, kinds):
     """The kind of a trimmed cell. An amount keeps its currency sign, so that £ and $ are told apart: amount£."""
     found = kinds.fullmatch(cell)
-    if found and found.lastgroup == "amount":
-        return "amount" + "".join(sign for sign in cell if sign in CURRENCIES)
+    if found and found.lastgroup.endswith("amount"):
+        return found.lastgroup + "".join(sign for sign in cell if sign in CURRENCIES)
     if found:
         return found.lastgroup
     return "text" if cell.lower() not in PLACEHOLDERS else "placeholder" if cell else "blank"
 
 
+def bare(kind):
+    """The kind of an amount without its currency sign."""
+    return kind.rstrip(CURRENCIES)
+
+
 def choose_type(seen, examples):
     """The type that suits every value in a column, a note about it, and how to convert a cell."""
     filled = {kind: count for kind, count in seen.items() if kind not in ("blank", "placeholder")}
-    signs = sorted({kind[len("amount"):] for kind in filled if kind.startswith("amount")} - {""})
-    kinds = {"amount" if kind.startswith("amount") else kind for kind in filled}
+    signs = sorted({kind[len(bare(kind)):] for kind in filled} - {""})
+    kinds = {bare(kind) for kind in filled}
     if len(signs) > 1:
         return "text", f"kept as text because it mixes currencies: {' '.join(signs)}", as_it_is
     for covers, name, note, convert in COLUMN_RULES:
         if kinds and kinds <= covers:
-            number, dated = examples.get("unclear_number", ""), [examples[kind] for kind in sorted(kinds & DATES)][-1:]
+            number = next((examples[kind] for kind in filled if kind.startswith("unclear_") and kind != "unclear_date"), "")
+            dated = [examples[kind] for kind in sorted(kinds & DATES)][-1:]
             note = note.format(signs=f"{signs[0]} signs or " if signs else "", number=number,
-                               whole=number.replace(".", ""), date=plain("".join(dated), 40))
+                               whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
             if seen["placeholder"] and name != "text":
                 note += "; " if note else ""
                 note += f"cells such as '{examples['placeholder']}' read as empty: {seen['placeholder']}"
             return name, note, convert
     for group, usual in ((NUMBERS, "plain numbers"), (DATES, "dates")):
-        others = {kind: count for kind, count in filled.items() if ("amount" if kind.startswith("amount") else kind) not in group}
+        others = {kind: count for kind, count in filled.items() if bare(kind) not in group}
         if sum(others.values()) * 2 < sum(filled.values()):
             example = plain(examples[min(others)], 40)
             return "text", (f"kept as text because {sum(others.values())} of {sum(filled.values())} values are not "
@@ -272,16 +281,16 @@ def survey(path, encoding, delimiter, decimal="."):
                 if kind == "text" and "\n" in cell and len(header) > 1:
                     inside = sum(line.count(delimiter) == len(header) - 1 for line in cell.splitlines())
                     swallowed += inside if inside > 1 else 0
-                elif kind == "text" and cell.strip().rstrip(":").casefold() in TOTALS:
-                    totals.setdefault(place, cell.strip())
+                elif kind == "text" and A_TOTAL.fullmatch(cell.strip()):
+                    totals.setdefault(place, Counter())[plain(cell.strip(), 40)] += count
                 counts[kind] += count
                 example.setdefault(kind, cell.strip())
     columns = {}
     for position, (label, counts, example) in enumerate(zip(header, seen, examples), 1):
         name = distinct_name(simple_name(label, f"column_{position}"), columns)
         columns[name] = (label.strip(), *choose_type(counts, example))
-    notes = rows_to_question(long_rows, swallowed, {list(columns)[place]: cell for place, cell in totals.items()})
-    if any(kind_of(label.strip(), kinds).startswith(("number", "amount", "percent", "date")) for label in header):
+    notes = rows_to_question(long_rows, swallowed, {list(columns)[place]: cells for place, cells in totals.items()})
+    if looks_like_data(header, kinds, [kind for _, kind, _, _ in columns.values()]):
         notes.append("the first row looks like data; it was used as the header, so it is missing from the rows")
     if decimal == ",":
         notes.append("numbers were read with a decimal comma, so 1.234,50 is 1234.5")
@@ -292,10 +301,25 @@ def survey(path, encoding, delimiter, decimal="."):
     return columns, notes, decimal
 
 
+def looks_like_data(header, kinds, types):
+    """Whether a first row is data: its numbers and dates sit above more of the same. A year is a usual header."""
+    same = []
+    for label, column in zip(header, types):
+        kind = bare(kind_of(label.strip(), kinds))
+        if kind in NUMBERS | {"percent"} and not re.fullmatch("(?:19|20)[0-9]{2}", label.strip()):
+            same.append(column in ("integer", "number"))
+        elif kind in DATES:
+            same.append(column in ("date", "datetime"))
+    return bool(same) and all(same)
+
+
 def rows_to_question(long_rows, swallowed, totals):
     """What is odd about the rows themselves, and would make a total wrong."""
-    notes = [f"a row says '{cell}' in {column}: leave it out, or adding up counts everything twice"
-             for column, cell in totals.items()]
+    notes = []
+    for column, cells in totals.items():
+        shown = " and ".join(f"'{cell}'" for cell in dict.fromkeys((next(iter(cells)), next(reversed(cells)))))
+        notes.append(f"{sum(cells.values())} rows look like totals of the others, such as {shown} in {column}: leave all of "
+                     "them out, or adding up counts twice. Each ends in the word total")
     if swallowed:
         notes.append(f"about {swallowed} rows are missing: a quote is never closed, so they ended up inside one cell. "
                      "Say so, and have the file fixed before giving a total")
@@ -305,7 +329,8 @@ def rows_to_question(long_rows, swallowed, totals):
 
 
 def count_numbers(columns):
-    return sum(name in ("integer", "number") for _, name, _, _ in columns.values())
+    """The columns that are numbers in this reading, or would be once the person says which kind."""
+    return sum(name in ("integer", "number") or "may mean" in note for _, name, note, _ in columns.values())
 
 
 def load_table(con, table, path):
@@ -348,6 +373,8 @@ def load_files(project, files):
                 table = distinct_name(simple_name(path.stem, "table"), loaded)
                 try:
                     loaded[table] = load_table(con, table, path)
+                    if [other.name for other in files].count(path.name) > 1:
+                        loaded[table]["notes"].insert(0, f"from {path.parent.name}/{path.name}")
                 except AskError as error:
                     skipped.append(str(error))
                 except ValueError:
@@ -365,8 +392,8 @@ def load_files(project, files):
 FUNCTIONS = frozenset("""
     abs avg cast ceil ceiling char coalesce concat concat_ws count cume_dist current_date current_time
     current_timestamp date datetime dense_rank exp first_value floor format glob group_concat hex ifnull iif instr
-    json json_array json_array_length json_each json_extract json_group_array json_group_object json_object
-    json_tree json_type json_valid julianday lag last_value lead length like ln log log10 log2 lower ltrim max
+    json json_array json_array_length json_extract json_group_array json_group_object json_object
+    json_type json_valid julianday lag last_value lead length like ln log log10 log2 lower ltrim max
     median min mod nth_value ntile nullif percent_rank percentile pow power printf quote rank replace round
     row_number rtrim sign sqrt strftime string_agg substr substring sum time timediff total trim trunc typeof
     unicode unixepoch upper -> ->>""".split())
@@ -436,7 +463,7 @@ def list_tables(con):
     for (name,) in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
                                "AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name").fetchall():
         try:
-            tables[name] = dict(con.execute("SELECT name, type FROM pragma_table_info(?)", (name,)).fetchall())
+            tables[name] = dict(con.execute("SELECT name, type FROM pragma_table_xinfo(?) WHERE hidden <> 1", (name,)).fetchall())
         except sqlite3.Error as error:
             skipped.append(f"{name}: {error}")
     return tables, skipped
@@ -579,7 +606,10 @@ def open_files(project, files, kind, name, only=(), links=()):
             if wanted not in tables:
                 raise AskError(f"There is no table called {wanted}.", did_you_mean=nearest(wanted, tables))
         described = describe(con, {table: tables[table] for table in only or tables}, source["tables"])
-    extra = {"skipped": [*source["skipped"], *unreadable, *links], "definitions": definitions}
+    skipped = [*source["skipped"], *unreadable, *links]
+    if len(skipped) > 20:
+        skipped[20:] = [f"and {len(skipped) - 20} more"]
+    extra = {"skipped": skipped, "definitions": definitions}
     return {"ok": True, "source": {"kind": kind, "name": name}, "tables": described,
             **{field: names for field, names in extra.items() if names}}
 
@@ -629,10 +659,12 @@ def command_run(project, options):
         if cursor.description is None:
             raise AskError("There is no query to run. Send one SELECT.")
         check_quoted_names(request["sql"], record["reads"], tables)
-        warnings = [*adds_up_text(request["sql"], record["reads"], tables), *drops_fractions(con, request, rows)]
+        warnings = [*misreads_text(con, request["sql"], record["reads"], tables), *drops_fractions(con, request, rows)]
     shown = [[plain(value) for value in row] for row in rows[:request["limit"]]]
     while length(shown) > MAX_REPLY - 5000:
-        shown = shown[:len(shown) * 3 // 4]
+        if len(shown) == 1:
+            raise AskError("One row alone is too long to show. Select fewer columns, or a part of the long ones.")
+        shown = shown[:max(1, len(shown) * 3 // 4)]
     reply = {"ok": True, "source": source["name"], "columns": [column[0] for column in cursor.description],
              "rows": shown, "row_count": len(shown), "cut": len(rows) > len(shown),
              "reads": {table: sorted(columns) for table, columns in sorted(record["reads"].items())}}
@@ -649,14 +681,22 @@ def command_run(project, options):
     return reply
 
 
-def adds_up_text(sql, reads, tables):
-    """SQLite adds up text without an error, from whatever digits each value starts with."""
+def misreads_text(con, sql, reads, tables):
+    """SQLite adds up text without an error, from whatever digits each value starts with, and puts '99' above '1000'.
+    A column can hold text whatever its type says."""
     for table, columns in reads.items():
-        for column in columns:
-            if re.search("CHAR|CLOB|TEXT", tables.get(table, {}).get(column, ""), re.I) and re.search(
-                    rf'\b(?:sum|avg|total)\s*\(\s*(?:distinct\s+)?(?:\w+\.)?"?{re.escape(column)}"?\s*[)*+/-]', sql, re.I):
-                yield (f"{column} holds text, and SQLite adds up only the digits each value starts with: '1 234' counts as 1. "
-                       "Turn it into numbers first.")
+        for column in columns & set(tables.get(table, {})):
+            used = re.search(rf'\b(sum|avg|total|max|min)\s*\(\s*(?:distinct\s+)?(?:\w+\.)?"?{re.escape(column)}"?\s*[)*+/-]',
+                             sql, re.I)
+            if not used:
+                continue
+            compared = used[1].lower() in ("max", "min")   # fine for names and dates, wrong for numbers
+            name = quoted(column)
+            if con.execute(f"SELECT 1 FROM {quoted(table)} WHERE typeof({name}) = 'text'" + (
+                    f" AND {name} GLOB '*[0-9]*' AND {name} NOT GLOB '*[^0-9.]*'" if compared else "") + " LIMIT 1").fetchone():
+                yield (f"{column} holds text, so SQLite puts '99' above '1000'. " if compared else
+                       f"{column} holds text, and SQLite adds up only the digits each value starts with: '1 234' counts as 1. "
+                       ) + "Turn it into numbers first."
 
 
 def drops_fractions(con, request, rows):
@@ -678,6 +718,7 @@ def check_quoted_names(sql, reads, tables):
     """SQLite takes a misspelled "name" as a piece of text and gives a wrong answer with no error. So every
     quoted name must be something the query did read, or a name that the query itself defines."""
     known = {"main", "rowid"} | {name.casefold() for table, columns in reads.items() for name in (table, *columns)}
+    known |= {name.casefold() for name in tables}
     for named in re.finditer(r'\bAS\s+("(?:[^"]|"")*"|\w+)|("(?:[^"]|"")*")(?:\s*\([^)]*\))?\s+AS\s*\(', sql, re.I):
         known.add((named[1] or named[2]).strip('"').replace('""', '"').casefold())
     for token in TOKENS.findall(sql):
@@ -745,6 +786,7 @@ def read_definitions(project):
             item["name"].casefold()
             if isinstance(item.get("sql"), list):
                 item["sql"] = "\n".join(item["sql"])
+            item.get("sql", "").casefold()
         return items
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise AskError(f"{path} cannot be read; it may hold a merge conflict. Fix the file, or move it away.") from None
@@ -753,12 +795,14 @@ def read_definitions(project):
 def only_reads(sql):
     """Whether this is one SELECT. A rule may come from someone else's project, and it is meant to be run."""
     code = TOKENS.sub(" ", sql).strip().rstrip("; \n")
+    if "$$" in sql or "\\'" in sql:   # other ways to end a text, which could hide the rest
+        return False
     return bool(re.match(r"[(\s]*(?:select|with)\b", code, re.I)) and ";" not in code and not re.search(
-        r"\binto\b|\)\s*(?:insert|update|delete|merge)\b", code, re.I)
+        r"\binto\b|[()]\s*(?:insert|update|delete|merge)\s+\w", code, re.I)
 
 
 def safe_to_follow(item):
-    if "sql" not in item or only_reads(item["sql"]):
+    if "sql" not in item or only_reads(item["sql"]):   # a file someone else wrote can hold anything
         return item
     return {**{field: value for field, value in item.items() if field != "sql"},
             "refused": "Its SQL is not one SELECT, so it was left out. Tell the person, and don't run it."}
@@ -839,7 +883,10 @@ def command_definitions(project, options):
                      "definitions": [{"name": item["name"], "meaning": item.get("meaning")} for item in items]}
         return reply
     if options.action == "find":
-        return {"ok": True, "definitions": [safe_to_follow(item) for item in find_definitions(items, " ".join(options.words))],
+        found = [safe_to_follow(item) for item in find_definitions(items, " ".join(options.words))]
+        while len(found) > 1 and length(found) > MAX_REPLY - 5000:
+            found.pop()
+        return {"ok": True, "definitions": found,
                 "all_names": [item["name"] for item in items]}
     if options.action == "save":
         return save_definition(project, items, options.replace)

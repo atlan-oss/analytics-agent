@@ -45,6 +45,13 @@ class TheNumber(unittest.TestCase):
                                (.9999999999, '100%'), (0, '0%'), (.07, '7.0%'), (.714, '71%')):
             self.assertIn(f': {written}', shown(value) + ' ')
 
+    def test_growth_of_many_times_says_how_to_show_it(self):
+        self.assertIn('2500', card({'title': 'T', 'value': 25.0, 'format': 'rate'}, ok=False)['error'])
+
+    def test_a_small_amount_never_reads_as_nothing(self):
+        self.assertIn('$0.004', card({'title': 'T', 'value': .004, 'format': 'money', 'currency': 'USD'})['text'])
+        self.assertIn('0.0007', card({'title': 'T', 'value': .0007, 'format': 'number'})['text'])
+
     def test_a_percentage_under_one_says_how_to_show_it(self):
         self.assertIn('0.004', card({'title': 'T', 'value': .4, 'format': 'percent'}, ok=False)['error'])
 

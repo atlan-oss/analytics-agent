@@ -59,8 +59,10 @@ def notes(root, ref):
     """(path, level, text) of each waiting note, the larger changes first."""
     found = []
     for path in git(root, 'ls-tree', '--name-only', ref, NOTES).splitlines():
-        if not path.endswith('.md') or path == NOTES + 'README.md':
+        if path == NOTES + 'README.md':
             continue
+        if not re.fullmatch(NOTES + r'[A-Za-z0-9._-]+\.md', path):
+            raise Refused(f'{path}: name a note with letters, digits and dashes, ending in .md.')
         first, _, text = git(root, 'show', f'{ref}:{path}').partition('\n')
         level = first[len('release:'):].strip() if first.startswith('release:') else ''
         if level == 'major':
@@ -198,15 +200,19 @@ def ask_to_merge(title, version, said, api):
 
 
 def publish(root='.', api=github):
-    version, commit = version_at(root, 'HEAD'), None
+    version, commits = version_at(root, 'HEAD'), []
     if is_out(version, api):
         return f'{version} is already out.'
-    for older in git(root, 'rev-list', '--first-parent', 'HEAD').splitlines():   # the merge that set this version
-        if version_at(root, older) != version:
+    for commit in git(root, 'rev-list', '--first-parent', 'HEAD').splitlines():
+        if version_at(root, commit) != version:
             break
-        commit = older
-    if not api(f'actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha={commit}')['total_count']:
-        return f'CI has not passed on the commit that sets {version}. It is released as soon as it does.'
+        commits.append(commit)
+    # A merge can put several commits on main, and CI runs on the last. Later changes to the plugin bring a new note.
+    waiting = notes(root, commits[-1])
+    commit = next((commit for commit in commits if notes(root, commit) == waiting and api(
+        f'actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha={commit}')['total_count']), None)
+    if not commit:
+        return f'CI has not passed on {version} yet. It is released as soon as it does.'
     said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
     point(STABLE, commit, api)
     made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': commit,

@@ -21,7 +21,7 @@
     "csv"
   ],
   "icon": "./assets/logo.svg",
-  "privacyPolicyUrl": "https://github.com/atlan-oss/analytics-agent/blob/main/plugins/analytics-agent/PRIVACY.md",
+  "privacyPolicyUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/plugins/analytics-agent/PRIVACY.md",
   "supportUrl": "https://github.com/atlan-oss/analytics-agent/issues",
-  "documentationUrl": "https://github.com/atlan-oss/analytics-agent/blob/main/plugins/analytics-agent/README.md"
+  "documentationUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/plugins/analytics-agent/README.md"
 }

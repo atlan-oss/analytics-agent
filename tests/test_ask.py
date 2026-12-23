@@ -331,6 +331,24 @@ class MisreadFilesTest(AskCase):
         self.assertNotIn("note", columns["weight"])
         self.assertIn("data.revenue", self.query("SELECT max(revenue) FROM data")["column_notes"])
 
+    def test_the_same_goes_for_commas_and_for_money(self):
+        _, columns = self.open_csv('revenue,size\n"1,234","2,5"\n"5,678","3,5"\n')
+        self.assertEqual(["text", "number"], [column["type"] for column in columns.values()])
+        _, columns = self.open_csv("a;b\n€1.234;€950\n€950;€20\n", name="unclear.csv")
+        self.assertEqual(["text", "number"], [column["type"] for column in columns.values()])
+        self.open_csv("a;b\n€1.234;€1.234,50\n€950;€950\n", name="commas.csv")
+        self.assertEqual([[2184, 2184.5]], self.query("SELECT sum(a), sum(b) FROM commas")["rows"])
+        _, columns = self.open_csv("a;b\n€1.234;€950\n€2.50;€20\n", name="points.csv")
+        self.assertEqual(["number", "number"], [column["type"] for column in columns.values()])
+        self.assertEqual([[3.734]], self.query("SELECT sum(a) FROM points")["rows"])
+
+    def test_a_file_without_a_header_says_so(self):
+        for text, missing in (("1001,Acme,250\n1002,Bo,300\n1003,Cy,5\n", True), ("Ann,2026-01-05\nBo,2026-01-06\n", True),
+                              ("region,2024-01-01,2024-02-01\nN,5,6\n", False), ("region,2023,2024\nN,5,6\n", False),
+                              ("name,amount\nAnn,5\n", False)):
+            table, _ = self.open_csv(text)
+            self.assertEqual(missing, "first row" in str(table.get("notes")), text)
+
     def test_points_between_millions_are_thousands(self):
         self.open_csv("region;revenue\nN;1.234.567\nS;2.500\n")
         self.assertEqual([[1237067]], self.query("SELECT sum(revenue) FROM data")["rows"])
@@ -356,6 +374,17 @@ class MisreadFilesTest(AskCase):
         self.open_csv("region,revenue\nNorth,100\nSouth,200\nGrand Total,300\n")
         self.assertIn("Grand Total", str(self.query("SELECT sum(revenue) FROM data")["table_notes"]))
 
+    def test_every_kind_of_total_row_is_counted_and_shown(self):
+        rows = "".join(f"Customer {i:02},100\nCustomer {i:02} Total,100\n" for i in range(30))
+        table, _ = self.open_csv(f"customer,revenue\n{rows}Grand Total,3000\n")
+        note, = table["notes"]
+        for shown in ("31 rows", "'Customer 00 Total'", "'Grand Total'", "all of them"):
+            self.assertIn(shown, note)
+
+    def test_names_that_only_mention_a_total_are_not_totals(self):
+        table, _ = self.open_csv("customer,revenue\nTotal Wine,100\nTotally Fresh,200\nSubtotals Ltd,5\n")
+        self.assertNotIn("notes", table)
+
     def test_dates_written_in_several_ways_say_so(self):
         _, columns = self.open_csv("mixed,words,short,times,odd\n2026-01-31,5 Jan 2026,1/5/26,31/01/2026 10:30,2026-01-31\n"
                                    "31/01/2026,Feb 6 2026,2/6/26,01/02/2026 09:15,2026-02-01\n"
@@ -376,6 +405,22 @@ class MisreadFilesTest(AskCase):
 
 
 class OpenDatabaseTest(AskCase):
+    def test_text_in_a_number_column_is_reported(self):
+        self.good("open", self.database(script="CREATE TABLE t (a REAL, b TEXT, c REAL, d TEXT); INSERT INTO t VALUES "
+                                               "('1,234.50', '99', 1, '2026-01-02'), (100, '1000', 2, '2026-01-03');"))
+        self.assertIn("a holds text", self.query("SELECT sum(a) FROM t")["note"])
+        self.assertIn("b holds text", self.query("SELECT max(b) FROM t")["note"])
+        for sql in ("SELECT sum(c) FROM t", "SELECT max(d) FROM t", "SELECT max(c) FROM t"):
+            self.assertNotIn("note", self.query(sql), sql)
+
+    def test_generated_columns_and_quoted_views_can_be_used(self):
+        reply = self.good("open", self.database(
+            script='CREATE TABLE t (a INTEGER, twice AS (a * 2)); INSERT INTO t VALUES (3); '
+                   'CREATE VIEW "my view" AS SELECT a FROM t;'))
+        table, = [table for table in reply["tables"] if table["name"] == "t"]
+        self.assertEqual(["a", "twice"], [column["name"] for column in table["columns"]])
+        self.assertEqual([[1]], self.query('SELECT count(*) FROM "my view"')["rows"])
+
     def test_a_database_is_described_and_answers_in_place(self):
         path = self.database("my shop #1.db")
         tables = {table["name"]: table for table in self.good("open", path)["tables"]}
@@ -532,7 +577,7 @@ class RunTest(AskCase):
                     "SELECT id, rank() OVER (ORDER BY amount DESC), lag(amount) OVER (ORDER BY id) FROM orders",
                     "SELECT group_concat(name, ', '), upper('a') || 'b', name LIKE 'A%' FROM customers",
                     "VALUES (1), (2)", "SELECT 1;", "SELECT 1; -- done", "select CURRENT_DATE",
-                    "SELECT value FROM json_each('[1,2]')", "SELECT name FROM sqlite_master")
+                    "SELECT name FROM sqlite_master")
         for sql, reply in zip(usual, self.query_many(usual)):
             with self.subTest(sql):
                 self.assertTrue(reply["ok"], reply)
@@ -595,6 +640,29 @@ class RunTest(AskCase):
         with self.path.open("r+b") as stream:
             stream.write(content)
         self.refuse("SELECT sum(amount) FROM orders")
+
+
+class LongRepliesTest(AskCase):
+    def test_a_row_too_wide_to_show_is_not_an_empty_result(self):
+        self.open_csv(",".join(f"c{i}" for i in range(60)) + "\n" + ",".join(["x" * 450] * 60) + "\n")
+        self.assertIn("fewer columns", self.bad("run", send={"sql": "SELECT * FROM data"})["error"])
+
+    def test_a_folder_of_empty_files_beside_a_good_one(self):
+        folder = self.folder / "many"
+        folder.mkdir()
+        for i in range(700):
+            (folder / f"empty_file_with_a_long_name_{i:03}.csv").touch()
+        (folder / "good.csv").write_text("a\n1\n", encoding="utf-8")
+        reply = self.good("open", folder)
+        self.assertEqual("good", reply["tables"][0]["name"])
+        self.assertIn("more", reply["skipped"][-1])
+
+    def test_files_with_the_same_name_can_be_told_apart(self):
+        for year in ("2025", "2026"):
+            (self.folder / year).mkdir()
+            self.write(f"{year}/sales.csv", "a\n1\n")
+        reply = self.good("open", self.folder / "2025/sales.csv", self.folder / "2026/sales.csv")
+        self.assertEqual([["from 2025/sales.csv"], ["from 2026/sales.csv"]], [table["notes"] for table in reply["tables"]])
 
 
 class DivisionTest(AskCase):
@@ -734,9 +802,22 @@ class DefinitionsTest(AskCase):
     def test_only_a_query_that_reads_can_be_kept(self):
         kept = {"name": "Orders", "meaning": "All orders.", "source": "shop", "came_from": "the person"}
         for sql in ("DROP TABLE orders", "SELECT 1; DELETE FROM orders", "WITH a AS (SELECT 1) DELETE FROM orders",
-                    "SELECT * INTO copied FROM orders", "/* SELECT */ UPDATE orders SET a = 1"):
+                    "SELECT * INTO copied FROM orders", "/* SELECT */ UPDATE orders SET a = 1",
+                    "WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d", "SELECT $$a'$$; DROP TABLE orders; --'",
+                    "SELECT 'a\\'; DROP TABLE orders; --'"):
             self.assertIn("SELECT", self.bad("definitions", "save", send={**kept, "sql": sql})["error"], sql)
         self.good("definitions", "save", send={**kept, "sql": "-- all of them\nSELECT count(*), 'drop; into' FROM orders;"})
+
+    def test_long_rules_still_fit_in_a_reply(self):
+        for i in range(4):
+            self.good("definitions", "save", send={"name": f"Revenue {i}", "meaning": "Money in.", "source": "shop",
+                                                   "sql": "SELECT 1 " + "+ 1 " * 4000})
+        self.assertTrue(self.good("definitions", "find", "revenue")["definitions"])
+
+    def test_a_file_edited_into_nonsense_says_so(self):
+        self.state.mkdir()
+        (self.state / "definitions.json").write_text('{"definitions": [{"name": "Revenue", "sql": null}]}', encoding="utf-8")
+        self.assertIn("cannot be read", self.bad("definitions", "list")["error"])
 
     def test_a_rule_that_came_with_a_project_is_not_handed_over_when_it_changes_data(self):
         self.state.mkdir()

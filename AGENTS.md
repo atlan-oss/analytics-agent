@@ -49,9 +49,10 @@ released. So merging a change to `main` reaches nobody until a release, and both
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and
    the changelog. The run's summary has the pull request, or a link that opens it with one click.
 3. A code owner who did not open it approves it, and one of you merges it. When CI passes on `main`, `stable` moves to
-   that commit and the release is published with the tag `analytics-agent--v1.2.0`. If that fails, run the failed job again.
+   that commit and the release is published with the tag `analytics-agent--v1.2.0`. If CI or that job fails, run it again.
 
-If something is merged while a release waits, press the button again to include it. To undo a release, revert the change
+If something is merged while a release waits, press the button again to include it. If its checks then don't start, click
+"Approve workflows to run" on the pull request. To undo a release, revert the change
 on `main` with a note, and release again.
 
 **A major version is a release owner's decision, never a note's and never Claude's.** Release owners are the people on the
@@ -63,4 +64,5 @@ After they say yes to that version, run `gh workflow run release.yml`, and open 
 summary. Never fill in the field for a major version, and never approve or merge it for them.
 
 `stable` belongs to the release job. Never push to it, and keep it protected from deletion and force pushes. On `main`,
-require the `check` and `test` checks before merging.
+require the `check` and `test` checks before merging, and branches that are up to date, so that a release never carries a
+change it does not name.

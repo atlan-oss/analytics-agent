@@ -63,7 +63,8 @@ The connector may be able to change data. This skill never asks it to.
   table_schema = '<schema>' and table_name = '<table>'`
 - **Past queries:** `system.query.history`, when the person can read system tables. Text
   `statement_text`, user `executed_by_user_id`, start `start_time`. Filter `execution_status =
-  'FINISHED' and statement_type = 'SELECT'` and group by `statement_text`.
+  'FINISHED' and statement_type = 'SELECT'`. A daily report has a new date in it each day, so group by the text
+  without its values: `regexp_replace(statement_text, "'[^']*'|[0-9]+", '?')`. Use that as the `shape` too.
 
 ## Another warehouse
 

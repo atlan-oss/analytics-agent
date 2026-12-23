@@ -21,7 +21,7 @@ class FakeGitHub:
 
     def __init__(self, root):
         self.root, self.releases, self.pull = root, {}, None
-        self.fail_on, self.ci_passed = None, True
+        self.fail_on, self.ci_failed = None, set()
 
     def git(self, *args, send=None, index=None):
         return subprocess.run(['git', '-c', 'user.name=bot', '-c', 'user.email=bot@example.com', *args], cwd=self.root,
@@ -44,7 +44,7 @@ class FakeGitHub:
         if self.fail_on and path.startswith(self.fail_on) and method == 'POST':
             raise release.Refused('GitHub Actions is not permitted to create or approve pull requests')
         if path.startswith('actions/workflows/ci.yml/runs?'):
-            return {'total_count': int(self.ci_passed)}
+            return {'total_count': int(path.split('head_sha=')[1] not in self.ci_failed)}
         if path.startswith('releases/tags/'):
             return self.releases.get(path.split('/')[-1])
         if path == 'releases':
@@ -161,6 +161,12 @@ class CheckingAPullRequest(Repo):
             self.write('changelog.d/bad.md', text)
             self.refused('bad.md')
 
+    def test_a_note_that_would_never_be_read_is_refused(self):
+        for name in ('fix.txt', 'réads.md', 'two words.md'):
+            self.write(f'changelog.d/{name}', 'release: patch\n\n- A fix.\n')
+            self.refused('letters, digits and dashes')
+            (self.root / 'changelog.d' / name).unlink()
+
     def test_nobody_edits_the_version_by_hand(self):
         base = self.change('a')
         for version in ('1.0.1', '1.1.0', '3.0.0', '0.9.0'):
@@ -275,9 +281,25 @@ class PublishingIt(Repo):
         self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), released)
 
     def test_it_waits_until_ci_has_passed(self):
-        self.github.ci_passed = False
+        self.github.ci_failed.add(self.first)
         self.assertIn('CI has not passed', self.publish())
         self.assertEqual(self.github.releases, {})
+
+    def test_merged_as_several_commits_it_releases_the_last_one(self):
+        """A rebase merge puts every commit on main, and CI runs only on the last."""
+        self.write('README.md', 'the second commit of the same pull request')
+        last = self.commit()
+        self.github.ci_failed.add(self.first)
+        self.assertIn('Released 1.0.0', self.publish())
+        self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), last)
+
+    def test_a_note_merged_beside_a_release_does_not_hold_it_up(self):
+        self.publish()
+        self.change('a')
+        self.prepare()
+        self.change('late')
+        self.merge()
+        self.assertIn('Released 1.0.1', self.publish())
 
     def test_one_that_stopped_halfway_is_finished_by_running_it_again(self):
         self.github.fail_on = 'releases'

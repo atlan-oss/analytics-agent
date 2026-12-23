@@ -49,7 +49,8 @@ columns, filter the same way and order by `exec`.
   status. You see its most run version. Before you take a filter value from it, list the versions: the same
   search for that `shape`, grouped by the text.
 - **Counts, never names.** Select how many people ran a query, never who. Cut each text to
-  4,000 characters: generated SQL runs to tens of kilobytes.
+  4,000 characters: generated SQL runs to tens of kilobytes. The filters are often at the end, so before you
+  follow a query that was cut, read the rest of it.
 - **Nothing matches**: widen once at a time: the table names alone, then the column names. The person agreed to
   30 days, so ask before you go back further.
 - **Keep it bounded on the warehouse's own history.** Each search of `ACCOUNT_USAGE` or a
@@ -74,7 +75,7 @@ Read the set, not one query:
 - the key they count or dedupe on, and the exact category labels.
 
 A filter that appears in most queries on a measure is part of its definition. When patterns
-disagree, take the most run and most recent one, and keep the disagreement for **Good to
+disagree, take the most recent one that several people run, and give the other one's number under **Good to
 know**. Use the table the past queries read, not a raw table that looks like it: the two
 refresh on different days and give numbers a few percent apart. Keep the two or three queries
 you relied on, with their run counts.

@@ -14,8 +14,11 @@ In a Claude Code terminal:
 /plugin install analytics-agent --marketplace atlan-oss/analytics-agent
 ```
 
-In the Claude desktop app or claude.ai: **Customize**, **Plugins**, **Add marketplace**, `atlan-oss/analytics-agent`, then
-add **Analytics Agent**.
+In the Claude desktop app or claude.ai: **Customize**, **Plugins**, **Add**, **Add marketplace**,
+`atlan-oss/analytics-agent`, then add **Analytics Agent**.
+
+To open files in Claude Code you need Python 3.9 or later. Macs with developer tools and most Linux computers have it. On
+Windows, install it from [python.org](https://www.python.org/downloads/). Warehouse questions work without it.
 
 ## Try it
 
@@ -34,7 +37,8 @@ You can also type `/analytics-agent:ask`.
 | **Atlan Trident**, if you have already connected it | Your team's released metrics first, if you say yes |
 
 When you confirm how a number is calculated, it can keep that rule and use it next time. The rules are saved in your
-project, in `.atlan-analytics/`, where a team can commit them.
+project, in `.atlan-analytics/`, where a team can commit them. On claude.ai they last as long as the conversation, unless
+you connected a folder, so use Claude Code for rules you want to keep.
 
 ## What it runs, reads and changes
 

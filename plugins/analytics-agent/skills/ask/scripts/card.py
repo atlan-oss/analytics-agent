@@ -52,7 +52,8 @@ def problem(card):
     for how, sizes in ((card['format'], [abs(card['value'])]),
                        (card.get('row_format', card['format']), [abs(r[1]) for r in rows if r[1] is not None])):
         if how == 'rate' and max(sizes, default=0) > 20:
-            return 'A rate is a fraction, so 0.71 is 71%. These numbers look like percentages already: use percent.'
+            return ('A rate is a fraction, so 0.71 is 71%. If 25 means 25%, use percent as it is. If it means 25 times, '
+                    'use percent with 2500.')
         if how == 'percent' and 0 < max(sizes, default=0) <= 1:
             return ('Percentages of 1 or less look like fractions. If 0.4 means 40%, use rate as it is. If it means 0.4%, '
                     'divide by 100 and use rate: 0.004.')
@@ -75,8 +76,10 @@ def shown(card, value):
     for step, letter in ((1e9, 'B'), (1e6, 'M')):
         if size >= step:
             return f'{sign}{unit}{size / step:.1f}{letter}'
-    whole = size >= 100 or float(size).is_integer()
-    return f'{sign}{unit}{size:,.{0 if whole else 2}f}'
+    digits = 0 if size >= 100 or float(size).is_integer() else 2
+    while digits < 8 and 0 < size < 1 and abs(round(size, digits) - size) > size * .05:
+        digits += 1   # a price of 0.004 must not read as nothing
+    return f'{sign}{unit}{size:,.{digits}f}'
 
 
 def span(card, rows):

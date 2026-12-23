@@ -6,11 +6,12 @@ metrics there.
 
 - **Atlan Trident, only if you connected it and agree:** the search sends the name of what you want to measure, such as
   "on-time delivery rate", to your organization's Trident under your own sign-in. It never sends your data or the answer.
-- **Kept on your computer:** working copies of the files you open, and the rules you confirm, in `.atlan-analytics/`
-  in your project. Delete that folder to remove them.
+- **Kept with your project:** working copies of the files you open, and the rules you confirm, in a folder called
+  `.atlan-analytics/`. In Claude Code that is on your computer, and you can delete it at any time. On claude.ai, Claude
+  works in the cloud, so the folder is in that conversation's workspace unless you connected a folder of your own.
 - **Your warehouse:** questions go from Claude to your warehouse through the connector or command line tool you already
   use, under your own sign-in. The plugin never asks for or stores a password, key or token.
-- **Past queries:** read only after you agree. It reads the query text, how often it ran and how many people ran it. To
+- **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
   count people, your warehouse compares user names, and only the count comes back.
 - **Your questions, data and answers** stay in your Claude conversation, under your agreement with Anthropic.
 - Anthropic shows publishers install and usage totals for a listed plugin. Atlan sees those totals.

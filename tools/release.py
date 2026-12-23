@@ -136,6 +136,8 @@ def check_pr(base, root='.', author=''):
     changed = git(root, 'diff', '--name-only', base, 'HEAD', '--', PLUGIN)
     added = git(root, 'diff', '--name-only', '--diff-filter=A', base, 'HEAD', '--', NOTES)
     if changed and not [name for name in added.splitlines() if not name.endswith('README.md')]:
+        if not git(root, 'tag', '--list', f'{NAME}--v{after}'):   # a fix that a release waits for
+            return f'{after} is not out yet, so this becomes part of {after}.'
         raise Refused(f'This changes the plugin but has no note. {HOW}')
     return f'This goes out with the next release, {next_version(after, found)}.' if found else 'This adds nothing to release.'
 

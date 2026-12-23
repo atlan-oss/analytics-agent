@@ -73,8 +73,8 @@ def shown(card, value):
     size, sign = abs(value), '-' if value < 0 else ''
     unit = card['currency'].strip() if card['format'] == 'money' else ''
     unit = SYMBOLS.get(unit.upper(), unit + ' ' if unit.isalpha() else unit)
-    for step, letter in ((1e9, 'B'), (1e6, 'M')):
-        if size >= step:
+    for step, letter in ((1e12, 'T'), (1e9, 'B'), (1e6, 'M')):
+        if size >= step * .99995:   # 999,950,000 is 1.0B, not 1000.0M
             return f'{sign}{unit}{size / step:.1f}{letter}'
     digits = 0 if size >= 100 or float(size).is_integer() else 2
     while digits < 8 and 0 < size < 1 and abs(round(size, digits) - size) > size * .05:
@@ -116,11 +116,13 @@ def periods(card, rows):
         return (f'<text x="{x:.0f}" y="{at:.0f}" text-anchor="{side}" font-size="12" '
                 f'fill="var(--text-{colour})">{escape(text)}</text>')
     named = range(len(rows)) if len(rows) <= SHOWN else (0, last // 2, last)
-    marks, points = [], []
+    marks, lines = [], [[]]
     for i, (label, value, _) in enumerate(rows):
         x = step * (i + .5)
-        if value is not None:
-            points.append((x, y(value)))
+        if value is None:
+            lines.append([])   # a line stops at a gap
+        else:
+            lines[-1].append((x, y(value)))
             if few:
                 marks.append(f'<rect x="{x - step * .32:.1f}" y="{min(y(value), y(0)):.1f}" width="{step * .64:.1f}" '
                              f'height="{abs(value) * scale:.1f}" fill="var(--fill-{"danger" if value < 0 else "accent"})"/>')
@@ -129,8 +131,10 @@ def periods(card, rows):
         if i in named:
             marks.append(word(i, 162, label, 'secondary'))
     if not few:
-        marks.append(f'<polyline fill="none" stroke="var(--fill-accent)" stroke-width="2" points="'
-                     f'{" ".join(f"{x:.0f},{at:.1f}" for x, at in points)}"/>')
+        for line in filter(None, lines):
+            marks.append(f'<polyline fill="none" stroke="var(--fill-accent)" stroke-width="2" points="'
+                         f'{" ".join(f"{x:.0f},{at:.1f}" for x, at in line)}"/>' if len(line) > 1 else
+                         f'<circle cx="{line[0][0]:.0f}" cy="{line[0][1]:.1f}" r="2.5" fill="var(--fill-accent)"/>')
     return (f'<svg viewBox="0 0 480 168" style="display:block;margin-top:10px" role="img" aria-label="{escape(card["title"])}">'
             f'<line x2="480" y1="{y(0):.1f}" y2="{y(0):.1f}" stroke="var(--border-strong)"/>{"".join(marks)}</svg>')
 

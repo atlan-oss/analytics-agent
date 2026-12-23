@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -35,7 +34,7 @@ jobs:
         run: python3 tools/release.py check-pr "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - name: What the Release button would release
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         run: python3 tools/release.py preview | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       # Pinned: the validator's rules move with Claude Code. Raise it on purpose.

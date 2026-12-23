@@ -48,6 +48,10 @@ class TheNumber(unittest.TestCase):
     def test_growth_of_many_times_says_how_to_show_it(self):
         self.assertIn('2500', card({'title': 'T', 'value': 25.0, 'format': 'rate'}, ok=False)['error'])
 
+    def test_very_large_amounts(self):
+        for value, written in ((999_950_000, '1.0B'), (1.5e12, '1.5T'), (949_000_000, '949.0M')):
+            self.assertIn(written, card({'title': 'T', 'value': value, 'format': 'number'})['text'])
+
     def test_a_small_amount_never_reads_as_nothing(self):
         self.assertIn('$0.004', card({'title': 'T', 'value': .004, 'format': 'money', 'currency': 'USD'})['text'])
         self.assertIn('0.0007', card({'title': 'T', 'value': .0007, 'format': 'number'})['text'])
@@ -145,6 +149,11 @@ class OverTime(unittest.TestCase):
         text = card(self.TREND)['text']
         for shown in ('Aug', '£7,510', 'Oct', '£17,449'):
             self.assertIn(shown, text)
+
+    def test_a_line_stops_at_a_gap(self):
+        rows = [[f'M{i}', None if i in (5, 6, 8) else i] for i in range(1, 25)]
+        html = card({**self.TREND, 'rows': rows})['html']
+        self.assertEqual((html.count('<polyline'), html.count('<circle')), (2, 1))
 
     def test_a_month_with_no_data_is_a_gap_not_a_zero(self):
         made = card({**self.TREND, 'rows': [['Aug', 7510], ['Sep', None], ['Oct', 17449]]})

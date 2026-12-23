@@ -49,7 +49,8 @@ released. So merging a change to `main` reaches nobody until a release, and both
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and
    the changelog. The run's summary has the pull request, or a link that opens it with one click.
 3. A code owner who did not open it approves it, and one of you merges it. When CI passes on `main`, `stable` moves to
-   that commit and the release is published with the tag `analytics-agent--v1.2.0`. If CI or that job fails, run it again.
+   that commit and the release is published with the tag `analytics-agent--v1.2.0`. If CI or that job fails, re-run its failed
+   jobs. If the plugin itself is at fault, merge a fix without a note: it becomes part of the version that is not out yet.
 
 If something is merged while a release waits, press the button again to include it. If its checks then don't start, click
 "Approve workflows to run" on the pull request. To undo a release, revert the change

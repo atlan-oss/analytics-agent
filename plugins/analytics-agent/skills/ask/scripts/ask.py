@@ -97,18 +97,20 @@ def write_json(path, value):
 
 PLACEHOLDERS = {"", "-", "n/a", "na", "#n/a", "null", "none", "nan"}
 CURRENCIES = "£$€₹¥"
-NUMBERS = {"integer", "number", "unclear_number", "unclear_amount", "whole_amount", "amount"}
+NUMBERS = {"integer", "number", "shortened", "unclear_number", "unclear_amount", "whole_amount", "amount"}
 DATES = {"date", "datetime", "year_first", "unclear_date", "day_first", "month_first", "other_date"}
 GAP = "[ '\u00a0\u2009\u2019\u202f]"  # Between thousands in many countries: 1 234 or 1'234.
-A_TOTAL = re.compile(r"(?:.*\s)?(?:sub[- ]?)?totals?:?|(?:grand )?total (?:[0-9]{4}|\(.*\)|(?:for|of) .*)", re.I | re.S)
+A_TOTAL = re.compile(r"(?:.*\s)?(?:sub|sous)?[- ]?totals?:?|(?:grand )?total\b.*|(?:zwischen)?summe:?|gesamt(?:summe|ergebnis)?:?",
+                     re.I | re.S)
 
 
-def cell_kinds(decimal):
+def cell_kinds(decimal, delimiter):
     """A pattern that names the kind of value in a cell, where decimals are written with `decimal`."""
     point, comma = (r"\.", ",") if decimal == "." else (",", r"\.")
     whole = "(?:0|[1-9][0-9]*)"
     grouped = f"[1-9][0-9]{{0,2}}(?:(?:{comma}[0-9]{{2,3}})*{comma}[0-9]{{3}}|(?:{GAP}[0-9]{{3}})+)"
     amount = f"(?:{grouped}|{whole})(?:{point}[0-9]+)?"
+    either = "[.,]" if decimal == "." and delimiter == ";" else point   # such a file often comes from where 1,5 is a decimal
     sign = f"(?:-?[{CURRENCIES}]?[ ]?|[{CURRENCIES}][ ]?-)"
     day, month, year = "(?:0?[1-9]|[12][0-9]|3[01])", "(?:0?[1-9]|1[0-2])", "[0-9]{4}"
     iso_date = "[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])"
@@ -117,16 +119,17 @@ def cell_kinds(decimal):
     worded = f"{day}(?:st|nd|rd|th)?[ -]{name}[ ,-]+[0-9]{{2,4}}|{name}[ -]{day}(?:st|nd|rd|th)?[ ,-]+[0-9]{{2,4}}"
     return re.compile("|".join(f"(?P<{kind}>{pattern})" for kind, pattern in (
         ("integer", "-?(?:0|[1-9][0-9]{0,17})"),
+        ("shortened", f"-?[1-9]{point}[0-9]+[eE][+][0-9]{{2}}"),
         ("unclear_number", f"-?[1-9][0-9]{{0,2}}{point}[0-9]{{3}}"),
         ("number", f"-?{whole}?{point}[0-9]+(?:[eE][-+]?[0-9]+)?|-?{whole}[eE][-+][0-9]+"),
         ("percent", f"-?{amount}[ ]?%"),
         ("leading_zero", "0[0-9]+"),
         ("long_number", "-?[0-9]{19,}"),
-        ("unclear_amount", f"{sign}[1-9][0-9]{{0,2}}{point}[0-9]{{3}}(?:[ ]?[{CURRENCIES}])?"),
-        ("whole_amount", f"{sign}{whole}(?:[ ]?[{CURRENCIES}])?|\\({sign}{whole}\\)"),
-        ("amount", f"{sign}{amount}(?:[ ]?[{CURRENCIES}])?|\\({sign}{amount}\\)"),
+        ("unclear_amount", f"{sign}[1-9][0-9]{{0,2}}{either}[0-9]{{3}}(?:[ ]?[{CURRENCIES}])?-?"),
+        ("whole_amount", f"{sign}{whole}(?:[ ]?[{CURRENCIES}])?-?|\\({sign}{whole}\\)"),
+        ("amount", f"{sign}{amount}(?:[ ]?[{CURRENCIES}])?-?|(?:[{CURRENCIES}][ ]?)?\\({sign}{amount}\\)"),
         ("decimal_comma", f"[-( {CURRENCIES}]*(?:[0-9]{{1,3}}(?:(?:[.][0-9]{{3}})+|(?:{GAP}[0-9]{{3}})+)|[0-9]+),[0-9]+"
-                          f"[) %{CURRENCIES}]*|-?[1-9][0-9]{{0,2}}(?:[.][0-9]{{3}}){{2}}"),
+                          f"[) %{CURRENCIES}-]*|-?[1-9][0-9]{{0,2}}(?:[.][0-9]{{3}}){{2}}"),
         ("date", iso_date),
         ("datetime", f"{iso_date}[T ]{clock}"),
         ("unclear_date", f"{month}[/.-]{month}[/.-]{year}"),
@@ -139,8 +142,8 @@ def cell_kinds(decimal):
 def to_number(cell, decimal):
     """Read 1234, 1,234.50, £6, (250) or 12.5%. A percentage becomes a share: 12.5% is 0.125."""
     plain = cell.replace("." if decimal == "," else ",", "").replace(decimal, ".")
-    value = float(re.sub(f"[{CURRENCIES}()%]|{GAP}", "", plain))
-    value = -abs(value) if cell.startswith("(") else value
+    value = float(re.sub(f"[{CURRENCIES}()%]|{GAP}", "", plain.rstrip("-")))
+    value = -abs(value) if "(" in cell or cell.endswith("-") else value
     return round(value / 100, 12) if cell.endswith("%") else value
 
 
@@ -170,7 +173,9 @@ COLUMN_RULES = (
     ({"integer", "whole_amount", "unclear_number", "unclear_amount"}, "text", "kept as text because '{number}' may mean "
      "{whole} or a decimal: ask which, then turn it into a number in the SQL", as_it_is),
     ({"integer", "number", "unclear_number"}, "number", "", lambda cell, decimal: float(cell.replace(decimal, "."))),
-    (NUMBERS, "number", "read without {signs}thousands separators", to_number),
+    ({"integer", "number", "unclear_number", "shortened"}, "number", "values such as '{short}' lost digits when the file was "
+     "saved: don't count or match them", lambda cell, decimal: float(cell.replace(decimal, "."))),
+    (NUMBERS - {"shortened"}, "number", "read without {signs}thousands separators", to_number),
     ({"percent"}, "number", "percentages read as shares, so 12% is 0.12", to_number),
     (NUMBERS | {"percent", "decimal_comma"}, "text", "kept as text because it mixes ways of writing numbers", as_it_is),
     ({"date"}, "date", "", as_it_is),
@@ -185,6 +190,11 @@ COLUMN_RULES = (
     ({"integer", "long_number"}, "text", "kept as text because some numbers are too long to hold exactly", as_it_is))
 
 
+def says_nothing(cell):
+    """Blank, or a placeholder such as n/a, or - with a currency sign."""
+    return cell.strip(f" {CURRENCIES}").lower() in PLACEHOLDERS
+
+
 def kind_of(cell, kinds):
     """The kind of a trimmed cell. An amount keeps its currency sign, so that £ and $ are told apart: amount£."""
     found = kinds.fullmatch(cell)
@@ -192,7 +202,7 @@ def kind_of(cell, kinds):
         return found.lastgroup + "".join(sign for sign in cell if sign in CURRENCIES)
     if found:
         return found.lastgroup
-    return "text" if cell.lower() not in PLACEHOLDERS else "placeholder" if cell else "blank"
+    return "text" if not says_nothing(cell) else "placeholder" if cell else "blank"
 
 
 def bare(kind):
@@ -212,7 +222,7 @@ def choose_type(seen, examples):
             number = next((examples[kind] for kind in filled if kind.startswith("unclear_") and kind != "unclear_date"), "")
             dated = [examples[kind] for kind in sorted(kinds & DATES)][-1:]
             note = note.format(signs=f"{signs[0]} signs or " if signs else "", number=number,
-                               whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
+                               short=examples.get("shortened", ""), whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
             if seen["placeholder"] and name != "text":
                 note += "; " if note else ""
                 note += f"cells such as '{examples['placeholder']}' read as empty: {seen['placeholder']}"
@@ -271,25 +281,23 @@ def survey(path, encoding, delimiter, decimal="."):
     header = next(rows, None)
     if header is None:
         raise AskError(f"{path.name} is empty.")
-    kinds, seen, examples, long_rows = cell_kinds(decimal), [Counter() for _ in header], [{} for _ in header], 0
-    swallowed, totals = 0, {}
+    kinds, seen, examples = cell_kinds(decimal, delimiter), [Counter() for _ in header], [{} for _ in header]
+    long_rows, short_rows, inside, totals = 0, 0, [], {}
     for batch in iter(lambda: list(islice(rows, 5000)), []):
-        long_rows += sum(len(row) > len(header) for row in batch)
+        long_rows += sum(any(cell.strip() for cell in row[len(header):]) for row in batch)
+        short_rows += sum(len(row) < len(header) for row in batch)
         for place, (counts, example, cells) in enumerate(zip(seen, examples, zip_longest(*batch, fillvalue=""))):
             for cell, count in Counter(cells).items():
                 kind = kind_of(cell.strip(), kinds)
                 if kind == "text" and "\n" in cell and len(header) > 1:
-                    inside = sum(line.count(delimiter) == len(header) - 1 for line in cell.splitlines())
-                    swallowed += inside if inside > 1 else 0
+                    inside += [line for line in cell.splitlines() if line.count(delimiter) == len(header) - 1]
                 elif kind == "text" and A_TOTAL.fullmatch(cell.strip()):
                     totals.setdefault(place, Counter())[plain(cell.strip(), 40)] += count
                 counts[kind] += count
                 example.setdefault(kind, cell.strip())
-    columns = {}
-    for position, (label, counts, example) in enumerate(zip(header, seen, examples), 1):
-        name = distinct_name(simple_name(label, f"column_{position}"), columns)
-        columns[name] = (label.strip(), *choose_type(counts, example))
-    notes = rows_to_question(long_rows, swallowed, {list(columns)[place]: cells for place, cells in totals.items()})
+    columns = name_columns(header, seen, examples)
+    notes = rows_to_question(long_rows, short_rows, rows_in_a_cell(inside, columns, kinds, delimiter),
+                             {list(columns)[place]: cells for place, cells in totals.items()})
     if looks_like_data(header, kinds, [kind for _, kind, _, _ in columns.values()]):
         notes.append("the first row looks like data; it was used as the header, so it is missing from the rows")
     if decimal == ",":
@@ -299,6 +307,21 @@ def survey(path, encoding, delimiter, decimal="."):
         if count_numbers(other[0]) > count_numbers(columns):
             return other
     return columns, notes, decimal
+
+
+def name_columns(header, seen, examples):
+    columns = {}
+    for position, (label, counts, example) in enumerate(zip(header, seen, examples), 1):
+        name = distinct_name(simple_name(label, f"column_{position}"), columns)
+        columns[name] = (label.strip(), *choose_type(counts, example))
+    return columns
+
+
+def rows_in_a_cell(lines, columns, kinds, delimiter):
+    """How many lines inside a cell are rows of the file, with a number wherever a row has one. The rest is a long text."""
+    numbers = [place for place, (_, kind, _, _) in enumerate(columns.values()) if kind in ("integer", "number")]
+    return sum(bool(numbers) and all(bare(kind_of(cells[place].strip(' "'), kinds)) in NUMBERS | {"percent"} for place in numbers)
+               for cells in (line.split(delimiter) for line in lines))
 
 
 def looks_like_data(header, kinds, types):
@@ -313,19 +336,34 @@ def looks_like_data(header, kinds, types):
     return bool(same) and all(same)
 
 
-def rows_to_question(long_rows, swallowed, totals):
+def rows_to_question(long_rows, short_rows, swallowed, totals):
     """What is odd about the rows themselves, and would make a total wrong."""
     notes = []
     for column, cells in totals.items():
         shown = " and ".join(f"'{cell}'" for cell in dict.fromkeys((next(iter(cells)), next(reversed(cells)))))
-        notes.append(f"{sum(cells.values())} rows look like totals of the others, such as {shown} in {column}: leave all of "
-                     "them out, or adding up counts twice")
+        notes.append(f"{sum(cells.values())} rows may be totals of the others, such as {shown} in {column}. If they are, leave "
+                     "all of them out, or adding up counts twice")
     if swallowed:
-        notes.append(f"about {swallowed} rows are missing: a quote is never closed, so they ended up inside one cell. "
+        notes.append(f"about {swallowed} rows are missing: a stray or missing quote put them inside one cell. "
                      "Say so, and have the file fixed before giving a total")
     if long_rows:
         notes.append(f"{long_rows} rows have more cells than the header; the extra cells were left out")
+    if short_rows:
+        notes.append(f"{short_rows} rows have fewer cells than the header, which can mean a line break inside a value")
     return notes
+
+
+def last_row_adds_up(con, table, columns):
+    """A total often stands in the last row, under any name or none."""
+    numbers = [name for name, (_, kind, _, _) in columns.items() if kind in ("integer", "number")]
+    if not numbers:
+        return []
+    count, *sums = con.execute(f"SELECT count(*), {', '.join(f'sum({quoted(name)})' for name in numbers)} FROM {quoted(table)}"
+                               ).fetchone()
+    last = con.execute(f"SELECT {', '.join(map(quoted, numbers))} FROM {quoted(table)} ORDER BY rowid DESC LIMIT 1").fetchone()
+    same = [name for name, whole, value in zip(numbers, sums, last or ())
+            if count > 3 and value and math.isclose(whole - value, value, rel_tol=1e-9, abs_tol=.005)]
+    return [f"the last row may be a total: its {same[0]} is the sum of the rows above. If it is, leave it out"] if same else []
 
 
 def count_numbers(columns):
@@ -349,11 +387,13 @@ def load_table(con, table, path):
     def reader(kind, convert):
         if kind == "text":
             return lambda cell: cell.strip() or None
-        return lambda cell: None if cell.strip().lower() in PLACEHOLDERS else convert(cell.strip(), decimal)
+        return lambda cell: None if says_nothing(cell.strip()) else convert(cell.strip(), decimal)
     readers = [reader(kind, convert) for _, kind, _, convert in columns.values()]
     rows = islice(read_rows(path, encoding, delimiter), 1, None)
     con.executemany(f"INSERT INTO {quoted(table)} VALUES ({', '.join('?' * len(readers))})", (
         [read(cell) for read, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in rows))
+    if not any("may be totals" in note for note in notes):
+        notes += last_row_adds_up(con, table, columns)
     return {"file": path.name, "notes": notes, "columns": {
         name: {"type": kind, **({"header": label} if label != name else {}), **({"note": note} if note else {})}
         for name, (label, kind, note, _) in columns.items()}}
@@ -375,10 +415,10 @@ def load_files(project, files):
                     loaded[table] = load_table(con, table, path)
                     if [other.name for other in files].count(path.name) > 1:
                         loaded[table]["notes"].insert(0, f"from {path.parent.name}/{path.name}")
-                except AskError as error:
-                    skipped.append(str(error))
-                except ValueError:
-                    raise AskError(f"{path.name} changed while it was read. Open it again.") from None
+                except (AskError, OSError, ValueError) as error:
+                    con.execute(f"DROP TABLE IF EXISTS {quoted(table)}")
+                    skipped.append(str(error) if isinstance(error, AskError) else f"{path.name}: {error.strerror}"
+                                   if isinstance(error, OSError) else f"{path.name} changed while it was read. Open it again.")
             if not loaded:
                 raise AskError(" ".join(skipped))
             con.execute("COMMIT")
@@ -511,6 +551,10 @@ def length(reply):
     return len(json.dumps(reply, ensure_ascii=False))
 
 
+def at_most(items, most):
+    return items if len(items) <= most else [*items[:most], f"and {len(items) - most} more"]
+
+
 def shorten(reply):
     """Leave out detail, step by step, until the reply is short enough to be read whole."""
     for keep in (("name", "type", "header", "note", "values"), ("name", "type", "note"), ("name",), ()):
@@ -520,7 +564,7 @@ def shorten(reply):
         for table in reply["tables"]:
             columns = [{field: column[field] for field in keep if field in column} for column in table.pop("columns")]
             table.update({"columns": columns} if keep else {})
-    while length(reply) > MAX_REPLY:
+    while length(reply) > MAX_REPLY and len(reply["tables"]) > 1:
         half = len(reply["tables"]) // 2
         reply["note"] = f"Only the first {half} tables are listed. For another: open PATH --table NAME"
         del reply["tables"][half:]
@@ -600,7 +644,7 @@ def kind_of_files(files):
 
 def open_files(project, files, kind, name, only=(), links=()):
     """Make files ready to query and describe them. Files that have not changed are not loaded again."""
-    definitions = [item["name"] for item in read_definitions(project)]
+    definitions = at_most([item["name"] for item in read_definitions(project)], 50)
     source = {"version": LOAD_VERSION, "kind": kind, "name": name, "files": [fingerprint(path, kind) for path in files]}
     try:
         before = opened(project)[0]
@@ -620,10 +664,7 @@ def open_files(project, files, kind, name, only=(), links=()):
             if wanted not in tables:
                 raise AskError(f"There is no table called {wanted}.", did_you_mean=nearest(wanted, tables))
         described = describe(con, {table: tables[table] for table in only or tables}, source["tables"])
-    skipped = [*source["skipped"], *unreadable, *links]
-    if len(skipped) > 20:
-        skipped[20:] = [f"and {len(skipped) - 20} more"]
-    extra = {"skipped": skipped, "definitions": definitions}
+    extra = {"skipped": at_most([*source["skipped"], *unreadable, *links], 20), "definitions": definitions}
     return {"ok": True, "source": {"kind": kind, "name": name}, "tables": described,
             **{field: names for field, names in extra.items() if names}}
 
@@ -695,22 +736,39 @@ def command_run(project, options):
     return reply
 
 
+def added_up(sql):
+    """What stands inside each sum, avg and total of a query, without its texts and comments."""
+    code = TOKENS.sub(lambda token: token[0] if token[0][0] == '"' else " ", sql)
+    for call in re.finditer(r"\b(?:sum|avg|total)\s*\(", code, re.I):
+        depth, end = 1, call.end()
+        while depth and end < len(code):
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            end += 1
+        yield code[call.end():end]
+
+
 def misreads_text(con, sql, reads, tables):
     """SQLite adds up text without an error, from whatever digits each value starts with, and puts '99' above '1000'.
     A column can hold text whatever its type says."""
-    for table, columns in reads.items():
-        for column in columns & set(tables.get(table, {})):
-            used = re.search(rf'\b(sum|avg|total|max|min)\s*\(\s*(?:distinct\s+)?(?:\w+\.)?"?{re.escape(column)}"?\s*[)*+/-]',
-                             sql, re.I)
-            if not used:
-                continue
-            compared = used[1].lower() in ("max", "min")   # fine for names and dates, wrong for numbers
-            name = quoted(column)
-            if con.execute(f"SELECT 1 FROM {quoted(table)} WHERE typeof({name}) = 'text'" + (
-                    f" AND {name} GLOB '*[0-9]*' AND {name} NOT GLOB '*[^0-9.]*'" if compared else "") + " LIMIT 1").fetchone():
-                yield (f"{column} holds text, so SQLite puts '99' above '1000'. " if compared else
-                       f"{column} holds text, and SQLite adds up only the digits each value starts with: '1 234' counts as 1. "
-                       ) + "Turn it into numbers first."
+    parts = list(added_up(sql))
+    for table, column in ((table, column) for table in reads for column in reads[table] & set(tables.get(table, {}))):
+        name, word = quoted(column), rf'(?<!\w)"?{re.escape(column)}"?(?!\w)'
+        values = f"FROM {quoted(table)} WHERE typeof({name}) = 'text' AND"
+        used = [part for part in parts if re.search(rf"{word}(?!\s*(?:[=<>!]|(?:like|in|is|not|between)\b))", part, re.I)]
+        if used and not any(re.search(rf"\breplace\s*\([^)]*{word}", part, re.I) for part in used):
+            # A value with digits and more, but not a date, which a condition inside the sum may use.
+            odd = con.execute(f"SELECT {name} {values} {name} GLOB '*[0-9]*' AND ltrim({name}, ' +-') GLOB '*[^0-9.]*' "
+                              f"AND {name} NOT GLOB '*[0-9][-/:][0-9]*' LIMIT 1").fetchone()
+            if odd:
+                yield (f"{column} holds text such as '{plain(odd[0], 40)}', and SQLite adds up only the digits a value starts "
+                       "with, also after cast(). Take everything else out with replace() first.")
+        if re.search(rf"\bavg\s*\(\s*(?:\w+\.)?{word}\s*\)", sql, re.I) and con.execute(
+                f"SELECT 1 {values} {name} NOT GLOB '*[0-9]*' LIMIT 1").fetchone():
+            yield f"{column} holds values that are not numbers, such as an empty text, and avg() counts each as 0. Leave them out."
+        if re.search(rf"\b(?:max|min)\s*\(\s*(?:distinct\s+)?(?:\w+\.)?{word}\s*\)", sql, re.I) and con.execute(
+                f"SELECT count(DISTINCT length({name})) > 1 {values} {name} GLOB '*[0-9]*' AND {name} NOT GLOB '*[^0-9.]*'"
+        ).fetchone()[0]:
+            yield f"{column} holds text, so SQLite puts '99' above '1000'. Turn it into numbers first."
 
 
 def drops_fractions(con, request, rows):
@@ -735,6 +793,8 @@ def check_quoted_names(sql, reads, tables):
     known |= {name.casefold() for name in tables}
     for named in re.finditer(r'\bAS\s+("(?:[^"]|"")*"|\w+)|("(?:[^"]|"")*")(?:\s*\([^)]*\))?\s+AS\s*\(', sql, re.I):
         known.add((named[1] or named[2]).strip('"').replace('""', '"').casefold())
+    for listed in re.finditer(r"\(([^()]*)\)\s*AS\s*\(", sql, re.I):   # WITH totals("Month", "Net") AS (
+        known |= {name[1:-1].casefold() for name in re.findall(r'"[^"]*"', listed[1])}
     for token in TOKENS.findall(sql):
         name = token[1:-1].replace('""', '"')
         if token.startswith('"') and name.casefold() not in known:

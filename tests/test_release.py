@@ -49,6 +49,7 @@ class FakeGitHub:
             return self.releases.get(path.split('/')[-1])
         if path == 'releases':
             self.releases[body['tag_name']] = body
+            self.git('tag', body['tag_name'], body['target_commitish'])
             return {'html_url': 'https://example.com/' + body['tag_name']}
         if path == 'git/trees':
             return self.tree(body)
@@ -141,8 +142,18 @@ class CheckingAPullRequest(Repo):
         self.assertIn('Merging this releases 1.0.0', self.check(base=self.empty))
 
     def test_a_change_to_the_plugin_needs_a_note(self):
+        self.publish()
         self.write('plugins/analytics-agent/skills/ask/SKILL.md', 'new')
         self.refused('changelog.d')
+
+    def test_a_fix_to_a_version_that_is_not_out_yet_needs_no_note(self):
+        """Otherwise a release whose CI fails on main could never be repaired."""
+        self.github.ci_failed.add(self.first)
+        self.assertIn('CI has not passed', self.publish())
+        self.write('plugins/analytics-agent/skills/ask/SKILL.md', 'fixed')
+        self.assertIn('part of 1.0.0', self.check())
+        self.assertIn('Released 1.0.0', self.publish())
+        self.assertEqual(self.git('show', REMOTE + 'stable:plugins/analytics-agent/skills/ask/SKILL.md'), 'fixed')
 
     def test_a_note_says_which_version_it_goes_out_with(self):
         self.change('faster', 'minor')

@@ -366,6 +366,56 @@ class MisreadFilesTest(AskCase):
         self.assertIn("quote", " ".join(table["notes"]))
         self.assertIn("quote", str(self.query("SELECT sum(amount) FROM data")["table_notes"]))
 
+    def test_comments_with_lines_like_rows_are_not_missing_rows(self):
+        ticket = '"Hello, I need help, please\nIt broke, again, today\nThanks, Ann, Leeds"'
+        table, _ = self.open_csv("id,text,status\n" + "".join(f"{i},{ticket},open\n" for i in range(50)))
+        self.assertEqual((50, None), (table["rows"], table.get("notes")))
+
+    def test_a_row_cut_short_by_a_line_break_is_reported(self):
+        table, _ = self.open_csv("id,name,amount\n1,Ann,5\n2,Bo\nSmith,7\n")
+        self.assertIn("fewer cells", str(table["notes"]))
+
+    def test_a_minus_after_the_number(self):
+        self.open_csv("item;net\na;1.234,50\nb;1.000,00-\nc;34,50-\n")
+        self.assertEqual([[200]], self.query("SELECT sum(net) FROM data")["rows"])
+
+    def test_a_comma_in_a_file_with_semicolons_may_be_a_decimal(self):
+        _, columns = self.open_csv("item;kg\na;1,125\nb;2,500\n")
+        self.assertIn("may mean", columns["kg"]["note"])
+        _, columns = self.open_csv('item,kg\na,"1,125"\nb,"2,500"\n')
+        self.assertEqual("number", columns["kg"]["type"])
+
+    def test_two_stray_quotes_that_swallow_rows_are_reported(self):
+        rows = [f"{i},Person {i},{i}" for i in range(1, 41)]
+        rows[9], rows[14] = '10,"Person 10,10', '15,"Person 15,15'
+        table, _ = self.open_csv("id,name,amount\n" + "\n".join(rows) + "\n")
+        self.assertIn("rows are missing", str(table["notes"]))
+
+    def test_amounts_as_excel_writes_them_for_accounts(self):
+        self.open_csv('item,net\na," $1,234.50 "\nb," $(34.50)"\nc," $-   "\n')
+        self.assertEqual([[1200, 2]], self.query("SELECT sum(net), count(net) FROM data")["rows"])
+
+    def test_numbers_that_lost_their_digits_are_not_used_to_count(self):
+        _, columns = self.open_csv("id,n\n1.23457E+14,5\n1.23457E+14,6\n")
+        self.assertIn("lost digits", columns["id"]["note"])
+
+    def test_extra_commas_at_the_end_are_no_problem(self):
+        table, _ = self.open_csv("a,b\n1,2,,\n3,4,,\n")
+        self.assertNotIn("notes", table)
+
+    def test_a_currency_before_the_number_is_noticed(self):
+        self.open_csv('item,net\na,"USD 1,234.50"\nb,Rs. 20\n')
+        self.assertIn("USD 1,234.50", self.query("SELECT sum(net) FROM data")["note"])
+
+    def test_text_is_noticed_anywhere_inside_a_sum(self):
+        self.open_csv('status,day,amount,qty\npaid,2026-01-05 10:00,"1,234.50 USD",1\nopen,2026-01-06 11:00,20 USD,2\n')
+        for sql in ("SELECT sum(cast(amount AS REAL)) FROM data", "SELECT sum(amount * qty) FROM data",
+                    "SELECT 1.0 * sum(CASE WHEN status = 'paid' THEN amount END) FROM data"):
+            self.assertIn("1,234.50 USD", self.query(sql)["note"], sql)
+        for sql in ("SELECT sum(cast(replace(replace(amount, ',', ''), ' USD', '') AS REAL)) FROM data",
+                    "SELECT sum(CASE WHEN status = 'paid' AND day > '2026' THEN qty END) FROM data"):
+            self.assertNotIn("note", self.query(sql), sql)
+
     def test_a_long_comment_is_not_taken_for_missing_rows(self):
         table, _ = self.open_csv('id,name,note\n1,Ann,"12 High St\nLondon, UK\nCall first"\n2,Bo,ok\n')
         self.assertNotIn("notes", table)
@@ -380,13 +430,24 @@ class MisreadFilesTest(AskCase):
         note, = table["notes"]
         for shown in ("31 rows", "'Customer 00 Total'", "'Grand Total'", "all of them"):
             self.assertIn(shown, note)
-        for label in ("Total 2026", "Total (all regions)", "Totals:", "Total for North"):
+        for label in ("Total 2026", "Total (all regions)", "Totals:", "Total for North", "Total Income", "Total général",
+                      "Sous-total", "Gesamtergebnis", "Zwischensumme", "Summe"):
             table, _ = self.open_csv(f"region,revenue\nNorth,100\n{label},100\n")
             self.assertIn(label, str(table["notes"]))
 
-    def test_names_that_only_mention_a_total_are_not_totals(self):
-        table, _ = self.open_csv("customer,revenue\nTotal Wine,100\nTotally Fresh,200\nSubtotals Ltd,5\n")
+    def test_a_name_that_only_looks_like_a_total_is_a_question_not_a_fact(self):
+        table, _ = self.open_csv("customer,revenue\nTotally Fresh,200\nSubtotals Ltd,5\nSummer Shop,7\nBo,9\n")
         self.assertNotIn("notes", table)
+        table, _ = self.open_csv("customer,revenue\nTotal Wine,100\nAnn,200\n")
+        self.assertIn("may be totals", table["notes"][0])
+
+    def test_a_last_row_that_adds_up_the_others_is_reported_whatever_it_is_called(self):
+        for last in ("", "Alles", "sum"):
+            self.open_csv(f"region,revenue,visits\nN,100.10,1\nS,200.20,2\nE,5,9\n{last},305.30,12\n")
+            self.assertIn("last row", str(self.query("SELECT sum(revenue) FROM data")["table_notes"]), last)
+        for rows in ("1,5\n2,5\n3,5\n4,5\n5,5\n", "1,0\n2,0\n3,0\n4,0\n"):
+            table, _ = self.open_csv("id,amount\n" + rows)
+            self.assertNotIn("notes", table)
 
     def test_dates_written_in_several_ways_say_so(self):
         _, columns = self.open_csv("mixed,words,short,times,odd\n2026-01-31,5 Jan 2026,1/5/26,31/01/2026 10:30,2026-01-31\n"
@@ -414,6 +475,11 @@ class OpenDatabaseTest(AskCase):
         self.assertIn("a holds text", self.query("SELECT sum(a) FROM t")["note"])
         self.assertIn("b holds text", self.query("SELECT max(b) FROM t")["note"])
         for sql in ("SELECT sum(c) FROM t", "SELECT max(d) FROM t", "SELECT max(c) FROM t"):
+            self.assertNotIn("note", self.query(sql), sql)
+        self.good("open", self.database("two.db", "CREATE TABLE t (a TEXT, day TEXT); INSERT INTO t VALUES "
+                                                  "('5', '20260102'), ('', '20260103');"))
+        self.assertIn("counts each as 0", self.query("SELECT avg(a) FROM t")["note"])
+        for sql in ("SELECT sum(a) FROM t", "SELECT max(day) FROM t"):
             self.assertNotIn("note", self.query(sql), sql)
 
     def test_generated_columns_and_quoted_views_can_be_used(self):
@@ -597,6 +663,9 @@ class RunTest(AskCase):
             with self.subTest(sql):
                 self.assertTrue(reply["ok"], reply)
 
+    def test_quoted_names_in_a_with_list_can_be_used(self):
+        self.assertEqual([["a", 1]], self.query('WITH m("Mon", "N") AS (VALUES (\'a\', 1)) SELECT "Mon", "N" FROM m')["rows"])
+
     def test_misspelled_names_get_suggestions(self):
         reply = self.refuse("SELECT statsu FROM orders")
         self.assertIn("statsu", reply["error"])
@@ -671,6 +740,23 @@ class LongRepliesTest(AskCase):
         reply = self.good("open", folder)
         self.assertEqual("good", reply["tables"][0]["name"])
         self.assertIn("more", reply["skipped"][-1])
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a file that can't be read")
+    def test_a_file_that_cannot_be_read_does_not_stop_the_others(self):
+        folder = self.folder / "mixed"
+        folder.mkdir()
+        for name in ("a.csv", "b.csv"):
+            (folder / name).write_text("x\n1\n", encoding="utf-8")
+        (folder / "a.csv").chmod(0)
+        reply = self.good("open", folder)
+        self.assertEqual((["b"], 1), ([table["name"] for table in reply["tables"]], len(reply["skipped"])))
+
+    def test_a_project_with_very_many_rules_still_opens(self):
+        self.state.mkdir()
+        (self.state / "definitions.json").write_text(json.dumps({"definitions": [
+            {"name": f"A rule with a rather long name, number {i}", "meaning": "x", "formula": "x"} for i in range(900)]}),
+            encoding="utf-8")
+        self.assertIn("more", self.good("open", self.write("a.csv", "a\n1\n"))["definitions"][-1])
 
     def test_files_with_the_same_name_can_be_told_apart(self):
         for year in ("2025", "2026"):

@@ -35,7 +35,10 @@ The connector may be able to change data. This skill never asks it to.
   2. `snowflake.account_usage.query_history`, when the role can read it. Text `query_text`, user
      `user_name`, start `start_time`. Filter `execution_status = 'SUCCESS' and query_type = 'SELECT'`
      and group by `query_parameterized_hash`.
-  3. The person's own last seven days, which needs no grant:
+  3. The same view in another database, when that history is refused: `select database_name from
+     <db>.information_schema.databases`, then the search in 1 for each of them, in one statement joined with
+     `union all`. Leave out `SNOWFLAKE` and `SNOWFLAKE_SAMPLE_DATA`.
+  4. The person's own last seven days, which needs no grant:
 
      ```sql
      select left(mode(query_text), 4000) as sql, count(*) as runs, count(distinct query_text) as versions,
@@ -61,9 +64,11 @@ The connector may be able to change data. This skill never asks it to.
   `table_name` and `comment`.
 - **Columns:** `select column_name, data_type, comment from <catalog>.information_schema.columns where
   table_schema = '<schema>' and table_name = '<table>'`
-- **Past queries:** `system.query.history`, when the person can read system tables. If the text reads
-  `<REDACTED>`, which it does unless an admin gave them access, treat the history as one you can't read. Text
-  `statement_text`, user `executed_by_user_id`, start `start_time`. Filter `execution_status =
+- **Past queries:** first look for a view an admin has made of query texts without user names, in every catalog at
+  once: `select table_catalog, table_schema from system.information_schema.views where table_name =
+  'query_shapes'`. Its columns are `sql`, `exec` (runs) and `users` (how many people). Without one, use
+  `system.query.history`, when the person can read system tables. If the text reads `<REDACTED>`, which it does
+  unless an admin gave them access, treat the history as one you can't read. Text `statement_text`, user `executed_by_user_id`, start `start_time`. Filter `execution_status =
   'FINISHED' and statement_type = 'SELECT'`. A daily report has a new date in it each day, so group by the text
   without its values: `regexp_replace(statement_text, "'[^']*'|[0-9]+", '?')`. Use that as the `shape` too.
 

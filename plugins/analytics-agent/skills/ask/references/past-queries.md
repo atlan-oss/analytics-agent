@@ -1,6 +1,6 @@
 # No definition covers it: read past queries before writing SQL
 
-Read when step 3 of the skill found no confirmed definition or released metric that measures the
+Read when step 3 of the skill found no confirmed definition, released metric or project file that measures the
 question, and a warehouse query tool is in reach.
 
 A question is short. The rules behind it (which records count, which status, which date, which

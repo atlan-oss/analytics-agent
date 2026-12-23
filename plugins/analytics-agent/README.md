@@ -47,7 +47,7 @@ you connected a folder, so use Claude Code for rules you want to keep.
 | | |
 |---|---|
 | Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
-| Reads | The files you name, a dashboard, SQL or notes file beside them that may say how the number is calculated, and the warehouse you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
+| Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
 | Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project |
 | Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
 

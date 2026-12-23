@@ -17,7 +17,8 @@ correct and careful comes before clever.
 
 ## Rules
 
-- **The rule comes before the number.** The skill asks to read past queries before it gives any number. Don't reorder that.
+- **The rule comes before the number.** The skill looks for a kept rule, then a project file, then asks to read past
+  queries, all before it gives any number. Don't reorder that.
 - **Read only.** It sends a warehouse single SELECT statements. `ask.py` opens files read-only and allows only the
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.

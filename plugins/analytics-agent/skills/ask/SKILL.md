@@ -70,17 +70,18 @@ orders is not revenue.
    --replace`.
 3. **A released metric in Atlan Trident**, only when its tools are already connected here and the person agrees.
    See [Trident](references/trident.md). For files, only when they ask for a team metric.
-4. **Past queries**, for a warehouse. Follow [past queries](references/past-queries.md) once the person
-   agrees. **Ask first: as soon as you know which warehouse, before you look at its tables, and with no number
+4. **A file in the project that calculates it**: a dashboard (`.twb`, `.pbit`), a dbt or LookML model, SQL or a
+   README. Look by name and by the measure's words, in the project folder and next to the data only. Open the
+   ones that may calculate this measure, and no others. Follow the filters as well as the formula, and name the
+   file in the answer. For a warehouse, first check that its tables and columns are there.
+5. **Past queries**, for a warehouse. Follow [past queries](references/past-queries.md) once the person
+   agrees. **Ask first: as soon as no file has the rule, before you look at the tables, and with no number
    or finding yet. End your turn on the question:** "Before I answer, can I look at the queries your team ran
    in the last 30 days, to see how they calculate this? I read the query text, how often each ran and by how
    many people. I don't look up who, though the text itself can contain names." With Trident connected, ask
    for both at once: "...can I search your released metrics in Atlan Trident, and the queries...". Ask once
    per conversation. Never answer from the tables first and offer this afterwards: the column names rarely
    show the rule, so that number is often wrong, and it is the one people remember.
-5. **A file beside the data**, for files. Before you use the tables, list the names in the project folder and next
-   to the data. Open the ones that may calculate this measure, such as a dashboard (`.twb`, `.pbit`), SQL or a
-   README, and no others. Follow the filters as well as the formula, and name the file in the answer.
 6. **The tables alone**, when no such file exists, or when the person says no or past queries can't be read. Use column
    names, comments and real values, and say in the answer that the rule is yours.
 

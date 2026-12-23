@@ -24,8 +24,8 @@ number matches the one your team uses, and shows it, so you can check.
 
 ## How it works
 
-1. **Finds the rule.** One you gave or confirmed before, one in a dashboard or SQL file next to your data, or how your team's
-   past queries calculate it, if you agree. If there is none, it uses the tables and says that the rule is its own.
+1. **Finds the rule.** One you gave or confirmed before, one in a dashboard, dbt model or SQL file in your project, or how
+   your team's past queries calculate it, if you agree. If there is none, it uses the tables and says that the rule is its own.
 2. **Checks the number.** It compares it with your team's own query, looks for double counting and unfinished periods, and
    points out what would make a file's total wrong.
 3. **Answers the same way every time:** the number, the rule behind it, and what it is based on.

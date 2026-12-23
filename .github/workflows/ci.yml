@@ -4,67 +4,76 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
+concurrency:
+  # A newer push replaces a pull request's run. On main every commit is checked, so that a release never waits in vain.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  validate:
-    runs-on: ubuntu-latest
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate manifests and skills
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: python3 tools/check.py
+      - name: What merging this leads to
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 tools/release.py check-pr "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-        run: |
-          python3 - <<'PY'
-          import json, re, sys
-          from pathlib import Path
+      - name: What the Release button would release
+        if: github.event_name != 'pull_request'
+        run: python3 tools/release.py preview | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      # Pinned: the validator's rules move with Claude Code. Raise it on purpose.
+      - run: npm install --global @anthropic-ai/claude-code@2.1.330
+      - run: make validate
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          extra_args: --only-verified
 
-          errors = []
+  # The scripts run on people's own computers, on whatever Python is there.
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]   # the newest Linux image has no Python 3.9
+        python: ['3.9', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      # No .gitattributes does this, because the directory may refuse one.
+      - name: Keep line endings as they are
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests
 
-          for path in [
-              ".claude-plugin/plugin.json",
-              ".claude-plugin/marketplace.json",
-              ".codex-plugin/plugin.json",
-              "hooks/hooks.json",
-          ]:
-              p = Path(path)
-              if not p.is_file():
-                  errors.append(f"{path}: file is missing")
-                  continue
-              try:
-                  json.loads(p.read_text(encoding="utf-8"))
-              except json.JSONDecodeError as e:
-                  errors.append(f"{path}: invalid JSON ({e})")
-
-          skills = Path("skills")
-          dirs = sorted(d for d in skills.iterdir() if d.is_dir()) if skills.is_dir() else []
-          if not dirs:
-              errors.append("skills/: no skill folders found")
-
-          for d in dirs:
-              md = d / "SKILL.md"
-              if not md.is_file():
-                  errors.append(f"{d}: SKILL.md is missing")
-                  continue
-              m = re.match(r"^---\n(.*?)\n---\n", md.read_text(encoding="utf-8"), re.S)
-              if not m:
-                  errors.append(f"{md}: frontmatter is missing")
-                  continue
-              fm = {}
-              for line in m.group(1).splitlines():
-                  if ":" in line:
-                      k, v = line.split(":", 1)
-                      fm[k.strip()] = v.strip()
-              if fm.get("name") != d.name:
-                  errors.append(f"{md}: name '{fm.get('name')}' does not match folder '{d.name}'")
-              if not fm.get("description"):
-                  errors.append(f"{md}: description is missing")
-
-          if errors:
-              print("\n".join(errors))
-              sys.exit(1)
-          print("All manifests and skills are valid.")
-          PY
+  # One name to require before merging, whatever the list above holds.
+  test:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.tests.result }}

@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Release the plugin. Standard library, git and the gh command line tool only.
+
+    release.py check-pr BASE    what merging a pull request leads to, or why it can't merge
+    release.py preview          what the Release button would prepare now
+    release.py prepare          the Release button: make the pull request that sets the next version on main
+    release.py publish          after a merge: release the version on main, if it is not out yet
+
+Each change to the plugin brings a note in changelog.d/. The Release button turns the waiting notes into one
+pull request that sets the version and the changelog. Merging it moves the stable branch to that commit, tags it
+and publishes the notes. People and Claude's directory follow stable, so main and stable never name a version
+differently. Notes only lead to patch and minor versions: a major one is a release owner's decision.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from urllib.parse import quote
+
+NAME = 'analytics-agent'
+PLUGIN = f'plugins/{NAME}'
+MANIFEST = f'{PLUGIN}/.claude-plugin/plugin.json'
+CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
+STABLE, BRANCH = 'stable', 'release/next'
+LEVELS = ('patch', 'minor')
+HOW = ('Add a note in changelog.d/ that says what changes for the people who use the plugin. '
+       'changelog.d/README.md shows how.')
+
+
+class Refused(Exception):
+    """A pull request or a release that can't go ahead, with what to do about it."""
+
+
+def git(root, *args):
+    return subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, encoding='utf-8').stdout.strip()
+
+
+def github(path, method='GET', body=None):
+    """One GitHub API call, as the workflow's own token. None when there is nothing at that address."""
+    ran = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/{path}', '--method', method,
+                          *(['--input', '-'] if body else [])],
+                         input=json.dumps(body) if body else None, capture_output=True, encoding='utf-8')
+    if ran.returncode and method == 'GET' and 'HTTP 404' in ran.stderr:
+        return None
+    if ran.returncode:
+        raise Refused(f'{method} {path}: {ran.stderr.strip()}')
+    return json.loads(ran.stdout) if ran.stdout.strip() else {}
+
+
+def version_at(root, ref):
+    try:
+        return json.loads(git(root, 'show', f'{ref}:{MANIFEST}'))['version']
+    except subprocess.CalledProcessError:
+        return None
+
+
+def notes(root, ref):
+    """(path, level, text) of each waiting note, the larger changes first."""
+    found = []
+    for path in git(root, 'ls-tree', '--name-only', ref, NOTES).splitlines():
+        if not path.endswith('.md') or path == NOTES + 'README.md':
+            continue
+        first, _, text = git(root, 'show', f'{ref}:{path}').partition('\n')
+        level = first[len('release:'):].strip() if first.startswith('release:') else ''
+        if level == 'major':
+            raise Refused(f'{path}: a note can only lead to a patch or minor version. Ask a release owner whether this is a '
+                          'major one. AGENTS.md says how that goes.')
+        if level not in LEVELS or not text.strip():
+            raise Refused(f'{path}: start with "release: patch" or "release: minor", then a blank line, then the note.')
+        found.append((path, level, text.strip()))
+    return sorted(found, key=lambda note: -LEVELS.index(note[1]))
+
+
+def next_version(version, found):
+    major, minor, patch = map(int, version.split('.'))
+    return f'{major}.{minor + 1}.0' if any(level == 'minor' for _, level, _ in found) else f'{major}.{minor}.{patch + 1}'
+
+
+def next_major(version):
+    return f'{int(version.split(".")[0]) + 1}.0.0'
+
+
+def with_version(manifest, version):
+    return re.sub(r'("version": ")[^"]+', rf'\g<1>{version}', manifest, count=1)
+
+
+def section(changelog, version):
+    """What the changelog says about a version."""
+    found = re.search(rf'^## {re.escape(version)}\n(.*?)(?=^## |\Z)', changelog, re.M | re.S)
+    return found[1].strip() if found else ''
+
+
+def owners(root, ref):
+    """Who can decide a major version: the owners of the file that holds the version."""
+    for line in git(root, 'show', f'{ref}:.github/CODEOWNERS').splitlines():
+        if line.startswith('/' + MANIFEST):
+            return [name.lstrip('@').casefold() for name in line.split()[1:]]
+    raise Refused(f'.github/CODEOWNERS names nobody for /{MANIFEST}.')
+
+
+def owner_only(root, ref, who):
+    allowed = owners(root, ref)
+    if who.casefold() not in allowed:
+        raise Refused(f'Only {" or ".join("@" + name for name in allowed)} can decide on a major version.')
+
+
+def check_release(root, base, before, after, author):
+    """A pull request that changes the version is the one the Release button made, and holds nothing else."""
+    major = after == next_major(before)
+    if notes(root, 'HEAD') or not major and after != next_version(before, notes(root, base)):
+        raise Refused('Only the Release button sets the version. If it made this pull request, something was merged since: '
+                      'press Release again to include it.')
+    if major and author != 'github-actions[bot]':   # the button asked already
+        owner_only(root, base, author)
+    others = [name for name in git(root, 'diff', '--name-only', base, 'HEAD').splitlines()
+              if name not in (MANIFEST, CHANGELOG) and not name.startswith(NOTES)]
+    was, now = (git(root, 'show', f'{ref}:{MANIFEST}') for ref in (base, 'HEAD'))
+    if others or with_version(was, after) != now:
+        raise Refused(f'A release only sets the version and the changelog. Move the rest out: {", ".join(others) or MANIFEST}')
+    if not section(git(root, 'show', f'HEAD:{CHANGELOG}'), after):
+        raise Refused(f'{CHANGELOG} says nothing about {after}.')
+    return f'Merging this releases {after}{", a MAJOR version" if major else ""}.'
+
+
+def check_pr(base, root='.', author=''):
+    base = git(root, 'merge-base', base, 'HEAD')
+    before, after = version_at(root, base), version_at(root, 'HEAD')
+    if before is None:
+        return f'Merging this releases {after}, the first version.'
+    if before != after:
+        return check_release(root, base, before, after, author)
+    found = notes(root, 'HEAD')
+    changed = git(root, 'diff', '--name-only', base, 'HEAD', '--', PLUGIN)
+    added = git(root, 'diff', '--name-only', '--diff-filter=A', base, 'HEAD', '--', NOTES)
+    if changed and not [name for name in added.splitlines() if not name.endswith('README.md')]:
+        raise Refused(f'This changes the plugin but has no note. {HOW}')
+    return f'This goes out with the next release, {next_version(after, found)}.' if found else 'This adds nothing to release.'
+
+
+def joined(found):
+    return '\n'.join(text for _, _, text in found)
+
+
+def preview(root='.'):
+    version, found = version_at(root, 'HEAD'), notes(root, 'HEAD')
+    if not found:
+        return f'Nothing to release since {version}.'
+    return f'The next release is {next_version(version, found)}:\n\n{joined(found)}'
+
+
+def is_out(version, api):
+    return bool(api(f'releases/tags/{NAME}--v{version}'))
+
+
+def point(branch, commit, api, force=False):
+    if api(f'git/ref/heads/{branch}'):
+        api(f'git/refs/heads/{branch}', 'PATCH', {'sha': commit, 'force': force})
+    else:
+        api('git/refs', 'POST', {'ref': f'refs/heads/{branch}', 'sha': commit})
+
+
+def prepare(root='.', api=github, breaks='', who=''):
+    head, before, found = git(root, 'rev-parse', 'HEAD'), version_at(root, 'HEAD'), notes(root, 'HEAD')
+    if not is_out(before, api):
+        raise Refused(f'{before} is not out yet. Wait until its release has finished.')
+    breaks = ' '.join(breaks.split())
+    if breaks:
+        owner_only(root, 'HEAD', who)
+    elif not found:
+        raise Refused(preview(root))
+    after = next_major(before) if breaks else next_version(before, found)
+    said = '\n\n'.join(filter(None, [breaks and f'**Major: {breaks}**', joined(found)]))
+    title, _, older = git(root, 'show', f'HEAD:{CHANGELOG}').partition('\n\n')
+    files = {MANIFEST: with_version(git(root, 'show', f'HEAD:{MANIFEST}'), after) + '\n',
+             CHANGELOG: f'{title}\n\n## {after}\n\n{said}\n\n{older}\n'}
+    tree = api('git/trees', 'POST', {'base_tree': git(root, 'rev-parse', 'HEAD^{tree}'), 'tree': [
+        *({'path': path, 'mode': '100644', 'type': 'blob', 'content': text} for path, text in files.items()),
+        *({'path': path, 'mode': '100644', 'type': 'blob', 'sha': None} for path, _, _ in found)]})['sha']
+    # GitHub signs a commit that a workflow's token makes without naming an author.
+    commit = api('git/commits', 'POST', {'message': f'Release {after}', 'tree': tree, 'parents': [head]})['sha']
+    point(BRANCH, commit, api, force=True)
+    return ask_to_merge(f'Release {after}{" (major)" if breaks else ""}', after, said, api)
+
+
+def ask_to_merge(title, version, said, api):
+    """Open the release pull request, bring the open one up to date, or give a link that opens it."""
+    repository = os.environ.get('GITHUB_REPOSITORY', '')
+    about = {'title': title, 'body': f'Merging this releases Analytics Agent {version} to everyone who uses it.\n\n{said}'}
+    pull = next(iter(api(f'pulls?state=open&base=main&head={repository.split("/")[0]}:{BRANCH}') or []), None)
+    try:
+        made = api(f'pulls/{pull["number"]}', 'PATCH', about) if pull else \
+            api('pulls', 'POST', {**about, 'head': BRANCH, 'base': 'main'})
+    except Refused:   # the organization may not let a workflow open one
+        return (f'{title} is ready. Open this and click "Create pull request": https://github.com/{repository}/compare/'
+                f'main...{BRANCH}?expand=1&title={quote(title)}&body={quote(about["body"][:3000])}')
+    return f'{title} is ready to approve and merge: {made["html_url"]}'
+
+
+def publish(root='.', api=github):
+    version, commit = version_at(root, 'HEAD'), None
+    if is_out(version, api):
+        return f'{version} is already out.'
+    for older in git(root, 'rev-list', '--first-parent', 'HEAD').splitlines():   # the merge that set this version
+        if version_at(root, older) != version:
+            break
+        commit = older
+    if not api(f'actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha={commit}')['total_count']:
+        return f'CI has not passed on the commit that sets {version}. It is released as soon as it does.'
+    said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
+    point(STABLE, commit, api)
+    made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': commit,
+                                    'name': f'Analytics Agent {version}', 'body': said})
+    return f'Released {version}: {made["html_url"]}'
+
+
+def main(arguments):
+    try:
+        if arguments[:1] == ['check-pr'] and len(arguments) == 2:
+            print(check_pr(arguments[1], author=os.environ.get('PR_AUTHOR', '')))
+        elif arguments == ['preview']:
+            print(preview())
+        elif arguments == ['prepare']:
+            print(prepare(breaks=os.environ.get('BREAKS', ''), who=os.environ.get('WHO', '')))
+        elif arguments == ['publish']:
+            print(publish())
+        else:
+            print(__doc__)
+            return 2
+    except Refused as problem:
+        print(problem)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

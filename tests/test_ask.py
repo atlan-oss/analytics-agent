@@ -380,6 +380,9 @@ class MisreadFilesTest(AskCase):
         note, = table["notes"]
         for shown in ("31 rows", "'Customer 00 Total'", "'Grand Total'", "all of them"):
             self.assertIn(shown, note)
+        for label in ("Total 2026", "Total (all regions)", "Totals:", "Total for North"):
+            table, _ = self.open_csv(f"region,revenue\nNorth,100\n{label},100\n")
+            self.assertIn(label, str(table["notes"]))
 
     def test_names_that_only_mention_a_total_are_not_totals(self):
         table, _ = self.open_csv("customer,revenue\nTotal Wine,100\nTotally Fresh,200\nSubtotals Ltd,5\n")
@@ -445,6 +448,18 @@ class OpenDatabaseTest(AskCase):
         self.good("open", path)
         self.assertEqual([[2]], self.query("SELECT count(*) FROM orders")["rows"])
         self.assertEqual((["shop.db"], before), (os.listdir(path.parent), path.read_bytes()))
+
+    def test_a_copy_with_changes_still_waiting_beside_it_is_not_half_read(self):
+        live, copy = self.database("live/shop.db"), self.folder / "copy"
+        copy.mkdir()
+        with closing(sqlite3.connect(str(live))) as con:
+            con.execute("PRAGMA journal_mode = WAL")
+            con.execute("INSERT INTO orders VALUES (4,'paid',1,1)")
+            con.commit()
+            for name in ("shop.db", "shop.db-wal"):
+                shutil.copy(live.parent / name, copy / name)
+        self.assertIn("not closed", self.bad("open", copy / "shop.db")["error"])
+        self.assertEqual(["shop.db", "shop.db-wal"], sorted(os.listdir(copy)))
 
     def test_changes_waiting_in_a_live_database_are_seen(self):
         path = self.database()
@@ -682,6 +697,13 @@ class DivisionTest(AskCase):
 
 
 class StateTest(AskCase):
+    def test_a_record_from_another_copy_of_the_project_is_not_followed(self):
+        self.open_csv("a\n1\n")
+        copied = self.folder / "copied"
+        shutil.copytree(self.project, copied)
+        self.project = copied
+        self.assertIn("Open it again", self.bad("run", send={"sql": "SELECT * FROM data"})["error"])
+
     def test_a_record_that_names_no_file_opens_nothing(self):
         self.open_csv("a\n1\n")
         record = self.state / "source.json"
@@ -804,9 +826,11 @@ class DefinitionsTest(AskCase):
         for sql in ("DROP TABLE orders", "SELECT 1; DELETE FROM orders", "WITH a AS (SELECT 1) DELETE FROM orders",
                     "SELECT * INTO copied FROM orders", "/* SELECT */ UPDATE orders SET a = 1",
                     "WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d", "SELECT $$a'$$; DROP TABLE orders; --'",
-                    "SELECT 'a\\'; DROP TABLE orders; --'"):
+                    "SELECT 'a\\'; DROP TABLE orders; --'", "SELECT sum(a) FROM orders // it's net\n; DROP TABLE orders; -- '",
+                    "SELECT 1\n!source https://example.com/x.sql", "SELECT 1 ->> DELETE FROM orders", "SELECT 1\nSQL\nrm x"):
             self.assertIn("SELECT", self.bad("definitions", "save", send={**kept, "sql": sql})["error"], sql)
         self.good("definitions", "save", send={**kept, "sql": "-- all of them\nSELECT count(*), 'drop; into' FROM orders;"})
+        self.good("definitions", "save", "--replace", send={**kept, "sql": "SELECT a->>'b', 'https://x' FROM orders"})
 
     def test_long_rules_still_fit_in_a_reply(self):
         for i in range(4):

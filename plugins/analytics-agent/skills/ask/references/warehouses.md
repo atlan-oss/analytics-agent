@@ -40,7 +40,7 @@ The connector may be able to change data. This skill never asks it to.
      ```sql
      select left(mode(query_text), 4000) as sql, count(*) as runs, count(distinct query_text) as versions,
             max(start_time) as last_run, query_parameterized_hash as shape
-     from table(<db>.information_schema.query_history(
+     from table(<db>.information_schema.query_history_by_user(
             end_time_range_start => dateadd('hour', -167, current_timestamp()), result_limit => 10000))
      where execution_status = 'SUCCESS' and query_type = 'SELECT'
        and (query_text ilike '%<business word>%' or query_text ilike '%<likely table>%')
@@ -57,11 +57,12 @@ The connector may be able to change data. This skill never asks it to.
   it with `databricks api post /api/2.0/sql/statements -p <profile> --json @<file>`, then delete the file. Ask
   for the warehouse id if it is missing. Read a `PENDING` one with `databricks api get
   /api/2.0/sql/statements/<statement_id> -p <profile>`.
-- **Find tables:** the same search on `<catalog>.information_schema.tables`, with `ilike` on
+- **Find tables:** the same search without `row_count` on `<catalog>.information_schema.tables`, with `ilike` on
   `table_name` and `comment`.
 - **Columns:** `select column_name, data_type, comment from <catalog>.information_schema.columns where
   table_schema = '<schema>' and table_name = '<table>'`
-- **Past queries:** `system.query.history`, when the person can read system tables. Text
+- **Past queries:** `system.query.history`, when the person can read system tables. If the text reads
+  `<REDACTED>`, which it does unless an admin gave them access, treat the history as one you can't read. Text
   `statement_text`, user `executed_by_user_id`, start `start_time`. Filter `execution_status =
   'FINISHED' and statement_type = 'SELECT'`. A daily report has a new date in it each day, so group by the text
   without its values: `regexp_replace(statement_text, "'[^']*'|[0-9]+", '?')`. Use that as the `shape` too.

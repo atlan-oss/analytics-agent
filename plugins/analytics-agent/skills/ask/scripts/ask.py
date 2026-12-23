@@ -100,7 +100,7 @@ CURRENCIES = "£$€₹¥"
 NUMBERS = {"integer", "number", "unclear_number", "unclear_amount", "whole_amount", "amount"}
 DATES = {"date", "datetime", "year_first", "unclear_date", "day_first", "month_first", "other_date"}
 GAP = "[ '\u00a0\u2009\u2019\u202f]"  # Between thousands in many countries: 1 234 or 1'234.
-A_TOTAL = re.compile(r"(?:.*\s)?(?:sub[- ]?)?totals?:?", re.I | re.S)
+A_TOTAL = re.compile(r"(?:.*\s)?(?:sub[- ]?)?totals?:?|(?:grand )?total (?:[0-9]{4}|\(.*\)|(?:for|of) .*)", re.I | re.S)
 
 
 def cell_kinds(decimal):
@@ -319,7 +319,7 @@ def rows_to_question(long_rows, swallowed, totals):
     for column, cells in totals.items():
         shown = " and ".join(f"'{cell}'" for cell in dict.fromkeys((next(iter(cells)), next(reversed(cells)))))
         notes.append(f"{sum(cells.values())} rows look like totals of the others, such as {shown} in {column}: leave all of "
-                     "them out, or adding up counts twice. Each ends in the word total")
+                     "them out, or adding up counts twice")
     if swallowed:
         notes.append(f"about {swallowed} rows are missing: a quote is never closed, so they ended up inside one cell. "
                      "Say so, and have the file fixed before giving a total")
@@ -428,7 +428,11 @@ def connect(path, seconds):
     if not start.startswith(b"SQLite format 3\0"):
         raise AskError(f"{path.name} is not a SQLite database.")
     # SQLite adds two files beside a database in WAL mode, even to read it, unless told that it will not change.
-    settled = start[18] == 2 and not path.with_name(path.name + "-wal").exists()
+    waiting, in_use = (path.with_name(path.name + end).exists() for end in ("-wal", "-shm"))
+    if waiting and not in_use:
+        raise AskError(f"{path.name} was not closed properly: a file beside it, ending in -wal, holds changes that are not in it "
+                       "yet. Open and close it once in the app it belongs to, then try again.")
+    settled = start[18] == 2 and not waiting
     con = sqlite3.connect(address(path) + "?mode=ro" + ("&immutable=1" if settled else ""),
                           uri=True, isolation_level=None)
     con.text_factory = lambda raw: raw.decode("utf-8", "replace")
@@ -533,14 +537,22 @@ def fingerprint(path, kind):
     return {"path": str(path), "size": about.st_size, "changed": about.st_mtime_ns}
 
 
+def this_copy(project):
+    """This very folder on this computer. A copy of it, such as a cloned project, has another number."""
+    about = (project / STATE_FOLDER).stat()
+    return f"{about.st_dev}-{about.st_ino}"
+
+
 def opened(project):
     """What is open, and the database that holds it. The record may come from someone else's copy of the
-    project, so a file counts only if it is the very file that was opened on this computer."""
+    project, so nothing it names is touched unless it was written here, for the very file that is there now."""
     path = state_file(project, "source.json")
     if not path.exists():
         raise AskError("Nothing is open yet. Run `open` with the path of a CSV or SQLite file.")
     try:
         source = json.loads(path.read_text(encoding="utf-8"))
+        if source["written_in"] != this_copy(project):
+            raise ValueError
         files, kind = [Path(file["path"]) for file in source["files"]], source["kind"]
         same = files and [fingerprint(file, kind) for file in files] == source["files"]
         database = files[0] if kind == "sqlite" else state_file(project, "data.sqlite")
@@ -601,7 +613,9 @@ def open_files(project, files, kind, name, only=(), links=()):
     database = files[0] if kind == "sqlite" else state_file(project, "data.sqlite")
     with closing(connect(database, DESCRIBE_SECONDS)) as con:
         tables, unreadable = list_tables(con)
-        write_json(state_file(project, "source.json"), source)
+        path = state_file(project, "source.json")
+        path.parent.mkdir(exist_ok=True)
+        write_json(path, {**source, "written_in": this_copy(project)})
         for wanted in only:
             if wanted not in tables:
                 raise AskError(f"There is no table called {wanted}.", did_you_mean=nearest(wanted, tables))
@@ -794,8 +808,9 @@ def read_definitions(project):
 
 def only_reads(sql):
     """Whether this is one SELECT. A rule may come from someone else's project, and it is meant to be run."""
-    code = TOKENS.sub(" ", sql).strip().rstrip("; \n")
-    if "$$" in sql or "\\'" in sql:   # other ways to end a text, which could hide the rest
+    code = re.sub(TOKENS.pattern + r"|//[^\n]*", " ", sql, flags=re.S).strip().rstrip("; \n")
+    # Other ways to end a text, a client's own commands, and the end of the text that a shell sends.
+    if "$$" in sql or "\\'" in sql or re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"->>\s*\w", code):
         return False
     return bool(re.match(r"[(\s]*(?:select|with)\b", code, re.I)) and ";" not in code and not re.search(
         r"\binto\b|[()]\s*(?:insert|update|delete|merge)\s+\w", code, re.I)

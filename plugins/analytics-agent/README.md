@@ -33,7 +33,7 @@ You can also type `/analytics-agent:ask`.
 | Your data | How it finds the rule |
 |---|---|
 | **CSV and SQLite files** | The columns and values in your files, and any rule you have confirmed |
-| **Snowflake and Databricks**, through a connector or command line tool you already use | The queries your team already runs, if you say yes, then the tables |
+| **Snowflake and Databricks**, through a connector or command line tool you already use | The queries your team already runs, if you say yes and your role can read them, then the tables |
 | **Atlan Trident**, if you have already connected it | Your team's released metrics first, if you say yes |
 
 When you confirm how a number is calculated, it can keep that rule and use it next time. The rules are saved in your
@@ -45,7 +45,7 @@ you connected a folder, so use Claude Code for rules you want to keep.
 | | |
 |---|---|
 | Runs | Two small Python scripts that come with the plugin: one reads your files, one draws the answer card. They need Python 3.9 or later and install nothing. Nothing runs in the background |
-| Reads | The files you name, and the warehouse you choose. Past queries only after you agree: their text, how often they ran and how many people ran them, never who |
+| Reads | The files you name, and the warehouse you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
 | Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project |
 | Sends | Nothing to Atlan, unless you connected Atlan Trident yourself and agree to a search there. See [PRIVACY.md](PRIVACY.md) |
 

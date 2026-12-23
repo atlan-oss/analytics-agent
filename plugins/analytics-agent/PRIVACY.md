@@ -12,7 +12,8 @@ metrics there.
 - **Your warehouse:** questions go from Claude to your warehouse through the connector or command line tool you already
   use, under your own sign-in. The plugin never asks for or stores a password, key or token.
 - **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
-  count people, your warehouse compares user names, and only the count comes back.
+  count people, your warehouse compares user names, and only the count comes back. The text comes as it was written, so it
+  can hold a name or email that someone typed or a dashboard tool added.
 - **Your questions, data and answers** stay in your Claude conversation, under your agreement with Anthropic.
 - Anthropic shows publishers install and usage totals for a listed plugin. Atlan sees those totals.
 

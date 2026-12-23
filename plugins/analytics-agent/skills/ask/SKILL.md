@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Get a number from data and show how it was calculated, as a card. Use for any question about a CSV or SQLite file or a warehouse: totals, rates, trends, breakdowns, 'how do we calculate this?'. Load it before reading the file. Not for changing data."
+description: "Get a number from data and show how it was calculated, as a card. Use when a question needs a number from a CSV or SQLite file or a warehouse: totals, rates, trends, 'how do we calculate this?'. Load it before reading the file. Not for changing data."
 ---
 
 # Ask your data
@@ -9,8 +9,9 @@ Give the number, the rule behind it, and what it rests on. The rule matters most
 count, which date, which status, which exclusions. Find how the team already calculates the number
 before writing your own version of it.
 
-`ASK` below is `python3 "<this skill's folder>/scripts/ask.py"`. It opens files, and needs nothing but Python 3.9
-or later. A warehouse is reached with the person's own tools.
+`ASK` below is short for `python3 "<this skill's folder>/scripts/ask.py"`. Write it out in full in every command: kept
+in a shell variable, it fails. It opens files, and needs nothing but Python 3.9 or later. A warehouse is reached
+with the person's own tools.
 
 - **Windows:** use `python`, or `py -3`. PowerShell has no heredoc: to send JSON, run
   `$OutputEncoding = [Text.UTF8Encoding]::new()`, then pipe a here-string (`@'`, the JSON, `'@ | python ...`, each
@@ -62,19 +63,21 @@ Stop at the first of these that measures what was asked. A shared word is not a 
 orders is not revenue.
 
 1. **A rule the person gave**, in the question or earlier in this conversation.
-2. **A definition saved in this project**: `ASK definitions find "<measure>"`. Follow its rule, and change only the
-   window and the breakdown. It may be a teammate's, so name it in the answer. If a table, column or value it uses
-   is gone, say what changed, and ask before replacing it with `ASK definitions save --replace`.
+2. **A definition saved in this project**: `ASK definitions find "<measure>"`. Follow its rule, and change
+   only the window and the breakdown. It may be a teammate's, so name it in the answer, and read its SQL
+   first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column
+   or value it uses is gone, say what changed, and ask before replacing it with `ASK definitions save
+   --replace`.
 3. **A released metric in Atlan Trident**, only when its tools are already connected here and the person agrees.
    See [Trident](references/trident.md). For files, only when they ask for a team metric.
 4. **Past queries**, for a warehouse. Follow [past queries](references/past-queries.md) once the person
-   agrees. **Ask first: as soon as you know which warehouse, before you look at its tables, and with no
-   number or finding yet. End your turn on the question:** "Before I answer, can I look at the queries your
-   team ran in the last 30 days, to see how they calculate this? I read the query text, how often it ran and
-   how many people ran it, not who." With Trident connected, ask for both at once: "...can I search your
-   released metrics in Atlan Trident, and the queries...". Ask once per conversation. Never answer from the
-   tables first and offer this afterwards: the column names rarely show the rule, so that number is often
-   wrong, and it is the one people remember.
+   agrees. **Ask first: as soon as you know which warehouse, before you look at its tables, and with no number
+   or finding yet. End your turn on the question:** "Before I answer, can I look at the queries your team ran
+   in the last 30 days, to see how they calculate this? I read the query text, how often each ran and by how
+   many people. I don't look up who, though the text itself can contain names." With Trident connected, ask
+   for both at once: "...can I search your released metrics in Atlan Trident, and the queries...". Ask once
+   per conversation. Never answer from the tables first and offer this afterwards: the column names rarely
+   show the rule, so that number is often wrong, and it is the one people remember.
 5. **The tables alone**, for files, or when the person says no or past queries can't be read. Use column
    names, comments and real values, and say in the answer that the rule is yours.
 
@@ -101,7 +104,8 @@ orders is not revenue.
   one before. If the change goes away, say so. Then break it down one dimension at a time and give the largest parts.
   Say "goes with", not "because", unless an experiment shows it.
 
-If a check fails, fix the SQL and run it again before answering.
+If a check fails, fix the SQL and run it again before answering. If nothing in the data measures what was asked, or
+the true result is empty, say so in text, name what is missing, and stop: no card, and no other number in its place.
 
 ## 6. Answer
 
@@ -119,8 +123,8 @@ stdin:
  "rows": [["Residential", 1.0, "2 of 2"], ["Civic", 0.667, "2 of 3"], ["Farm", 0.5, "1 of 2"]]}
 ```
 
-- `format`: `rate` when 0.71 means 71%, `percent` when 71 does, `money` with a `currency`, or `number`. When the
-  number counts things and the rows do not, add `row_format`.
+- `format`: `rate` when 0.71 means 71%, `percent` when 71 does, `money` with a `currency`, or `number`. Use `money`
+  only for a currency that the data or the person names. When the number counts things and the rows do not, add `row_format`.
 - `rows`: the breakdown that explains the number best, largest first. For change over time, one row per
   period in order, with `"over_time": true`, and `null` for a period with no data. Leave `rows` out when
   there is nothing to compare.

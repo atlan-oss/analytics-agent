@@ -8,7 +8,8 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 - **Your files:** opened on your computer, read only. It looks in your project folder and beside your data for a
   dashboard, dbt or LookML model, SQL or notes file that may say how the number is calculated, and opens it.
 - **What it keeps:** working copies, and the rules you confirm, are kept with your project in a folder called
-  `.atlan-analytics/`. In Claude Code that is on your computer, and you can delete it at any time. On
+  `.atlan-analytics/`. If you ask it to remember where you share things, it writes the workspace to `.atlan/share.json`.
+  In Claude Code both are on your computer, and you can delete them at any time. On
   claude.ai, Claude works in the cloud, so the folder is in that conversation's workspace unless you connected a folder of
   your own.
 - **Your warehouse:** questions go from your AI tool to your warehouse through the connector or command line tool you already

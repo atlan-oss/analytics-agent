@@ -35,10 +35,12 @@ Not signed in: help them once, then carry on with what they asked. Take the firs
 If they stop, or the sign-in page says their company isn't on Trident yet, say that the rule is safe in their project and can be
 shared later. Don't ask again in this conversation.
 
-**Calls:** make the first one through `mcp__call_read_tool`, with the tool's name, its `arguments` and an `objective`. Send the
-`session_id` it returns, and a `rationale`, with every call after it. Other people at their company can read both texts, so write
-"Use a shared metric" or "Share a metric with the team", never the question, a number or SQL. A tool below that isn't listed here
-runs through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`.
+**Calls:** make the first one through `mcp__call_read_tool`, with the tool's name, its `arguments` and an `objective`, or with
+`mcp__search_tools`. Send the `session_id` it returns, and a `rationale`, with every call after it. Other people at their company can
+read both texts, so write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use our
+warehouse", never the question, a number or SQL. A tool below that isn't listed here
+runs through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`. `TRIDENT` below is
+`python3 "<this skill's folder>/scripts/trident.py"`.
 
 ## Find a released metric
 
@@ -55,17 +57,23 @@ If nothing measures the question, carry on with past queries.
 
 ## Share a rule with the team
 
-Only a rule that the person confirmed and that is saved in the project.
+For one rule, which the person confirmed and which is saved in the project.
 
-1. **Where.** Ask which workspace, by display name. From `registry__list_workspaces`, offer up to three where `can_manage` is true,
-   and the personal one. If they name another, find it with `query`. Say who can use it once it's saved: "anyone at your company who
+1. **Where.** If the project has `.atlan/share.json`, propose its `workspace` and `workspace_id`: "Save it in <workspace>, as usual?" It
+   can also hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing else from it.
+   Otherwise, ask which workspace, by display name. Call `registry__list_workspaces` with `kind` `default` and `limit` 500, and `select`
+   `["personal_workspace_id", "items[].id", "items[].display_name", "items[].can_manage", "items[].visibility"]` beside the arguments.
+   Offer up to three where `can_manage` is true, and the personal one. If they manage none, or none fits, ask what their team's
+   workspace is called and find it in the list. Say who can use it once it's saved: "anyone at your company who
    opens that workspace" when its `visibility` is `public`, "its members" when it isn't, and "only you" for the personal one. If they
    wanted their team to have it and choose the personal one, say that the team won't see it there.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
 3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
    `examples`. `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is a `ratio`, a sum over
-   a count. `output.datatype` is `decimal` or `integer`. When the data is a file, `dialect` is `sqlite`, and the description ends with the file it belongs to: "Calculated on tickets.sqlite."
+   a count. `output.datatype` is `decimal` or `integer`. `timeframe_column` is the date the rule uses, also when it is in a joined table:
+   leave it out when there is none. When the data is a file, `dialect` is `sqlite`, and the description ends with the file it belongs
+   to: "Calculated on tickets.sqlite."
 
 ```json
 {"kind": "metric", "metadata": {
@@ -83,7 +91,8 @@ Only a rule that the person confirmed and that is saved in the project.
     "examples": [{"source": "analytics-agent", "question": "What is our on-time delivery rate?", "sql": "SELECT ..."}]}}}
 ```
 
-   Leave `joins` out when the SQL has none. A refusal names the field to correct: correct it and send it once more.
+   Leave `joins` out when the SQL has none. A refusal names the field to correct: correct it and send it once more. A `conflict`, or a
+   refused `definition.version`, means that the workspace already has a metric with this name: go back to step 2.
 4. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`, then send the changed definition with
    `registry__append_artifact_version`, that `artifact_id` and its `etag` as `if_match`. Raise `version` by one.
 5. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
@@ -111,20 +120,30 @@ stays up to date, share its rule instead, and say so when that fits better.
 ```
 
    The same `source_id` again makes a new version of the same answer.
-4. Say its title, the workspace and who can open it. They find it in Atlan by that title. If a Slack or email tool is connected here,
-   offer once to tell someone, and show the message before you send it.
+4. Say its title, the workspace and who can open it. With their company's name in Atlan's web address, from `org` in
+   `.atlan/share.json` or an address they gave, add the link that `TRIDENT link <org> <output id> <workspace id> "<title>"` prints.
+   Without it, say that they find it in Atlan by its title. Never guess it.
+5. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
+6. Without a `.atlan/share.json`, offer once: "Shall I remember this workspace for next time? Paste the address of your Atlan page too,
+   and I can add a link." On a yes, write it: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations"}`.
 
 ## Save many at once
 
-For more than five rules, or a file of metrics made by another tool. The file goes straight to Trident, so its content never
-passes through this conversation. `UPLOAD` is `python3 "<this skill's folder>/scripts/upload.py"`.
+For more than five rules, or a list of metrics the person has from another tool. The file goes straight to Trident.
 
-1. Write the items to a JSON file in `.atlan-analytics/`: `{"items": [...]}`, each one the `metadata` of the save above, all for one
-   workspace, at most 100. Show the names and the count, and wait for a yes.
-2. `UPLOAD prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
-3. `UPLOAD send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
-4. Call `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`.
-5. Each item has its own result. Say how many were saved, and name each one that wasn't with its reason. Correct and send only those.
-   For a kept rule, run `ASK definitions shared` with its id.
+1. Ask where, as in step 1 for one rule. Then list the metrics that workspace has: `registry__list_artifacts` with `kind` `metric`, the
+   `workspace_id` and `limit` 500, and `select` `["items[].name", "items[].id"]`.
+2. Write a short script that reads the kept rules, or the person's file, and writes `.atlan-analytics/upload.json`: `{"items": [...]}`,
+   each one the `metadata` of the save above, all for one workspace, at most 100. Don't type the items out yourself.
+3. For a list from another tool, run each formula once on the data in use, with its filter. Leave out what fails, and say why. If you can't
+   reach that data, say that the formulas aren't checked.
+4. Show the names and the count, and wait for a yes. Name the ones the workspace already has, and leave them out unless the person wants
+   to update them: that is step 4 for one rule.
+5. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
+6. `TRIDENT send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
+7. Call `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`.
+8. Each item has its own result. Say how many were saved, and name each one that wasn't with its reason. Correct and send only those.
+   If the reply was lost, go through steps 5 to 7 again with the same file: it makes no copies. For a kept rule, run
+   `ASK definitions shared` with its id. Then delete `upload.json`.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Save many items to Atlan Trident at once, without putting them through the conversation.
+"""Save many items to Atlan Trident at once, without putting them through the conversation, and link to a saved answer.
 
-    upload.py prepare FILE WORKSPACE_ID    check a file of {"items": [...]} and print what to ask Trident for
-    upload.py send UPLOAD LINK             send it to the link that Trident gave, once
+    trident.py prepare FILE WORKSPACE_ID               check a file of {"items": [...]} and print what to ask Trident for
+    trident.py send UPLOAD LINK                        send it to the link that Trident gave, once
+    trident.py link COMPANY OUTPUT_ID WORKSPACE_ID TITLE   print the link that opens a saved answer in the Atlan app
 
 Trident gives a place for one file, and only to someone who knows a secret made here. The secret stays in a private
 temporary folder: Trident is told its fingerprint, and curl gets it on stdin, so it is in no reply and no command.
@@ -17,9 +18,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
-ORIGIN = "https://api.atlan.com"
+ORIGIN, APP = "https://api.atlan.com", "https://app.atlan.com/"
 LINK = re.compile(r"/file/v1/files/token-uploads/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}")
 START, MOST_ITEMS, MOST_BYTES = "atlan-upload-", 100, 8 * 1024 * 1024
 
@@ -78,12 +80,22 @@ def send(upload, link):
     return {"ok": True, "status": status}
 
 
+def link(company, output, workspace, title):
+    company = re.fullmatch(re.escape(APP) + r"([\w-]+)(?:[/?#].*)?|([\w-]+)", company, re.ASCII)
+    if not company or not re.fullmatch(r"output_\w+", output, re.ASCII):
+        raise Refused("Give the address of the person's Atlan page, such as https://app.atlan.com/acme, and the output's id.")
+    # The app shows the workspace and the title to someone who has to join the workspace first.
+    path = f"/{company[1] or company[2]}/library/{output}?" + urlencode({"sharedFrom": workspace, "sharedName": title[:200]})
+    return {"ok": True, "link": f"{APP}?open={quote(path, safe='')}"}
+
+
 def main():
-    commands = {"prepare": prepare, "send": send}
+    commands = {"prepare": (prepare, 2), "send": (send, 2), "link": (link, 4)}
     try:
-        if len(sys.argv) != 4 or sys.argv[1] not in commands:
-            raise Refused("Usage: upload.py prepare FILE WORKSPACE_ID, then upload.py send UPLOAD LINK")
-        reply = commands[sys.argv[1]](*sys.argv[2:])
+        command, count = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, 0))
+        if not command or len(sys.argv) != count + 2:
+            raise Refused("Usage: trident.py prepare FILE WORKSPACE_ID | send UPLOAD LINK | link COMPANY OUTPUT_ID WORKSPACE_ID TITLE")
+        reply = command(*sys.argv[2:])
     except Refused as error:
         reply = {"ok": False, "error": str(error)}
     print(json.dumps(reply))

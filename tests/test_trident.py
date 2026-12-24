@@ -1,4 +1,4 @@
-"""Saving many items to Atlan Trident at once: what leaves the computer, to where, and what never shows.
+"""Saving many items to Atlan Trident at once, and links to it: what leaves the computer, to where, and what never shows.
 
 A stand-in for curl writes down what it was given, so nothing leaves the computer."""
 import hashlib
@@ -11,13 +11,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/ask/scripts/upload.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/ask/scripts/trident.py"
 TEAM = "workspace_01team"
 LINK = "/file/v1/files/token-uploads/org_1/key_1"
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in for curl is a shell script")
-class UploadTest(unittest.TestCase):
+class TridentTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.folder, True)
@@ -78,6 +78,14 @@ class UploadTest(unittest.TestCase):
             self.assertFalse(self.run_it("send", ready["upload"], link)[0]["ok"], link)
         self.assertFalse((self.folder / "args").exists())
         self.assertFalse(self.run_it("send", "../../project", LINK)[0]["ok"])
+
+    def test_a_link_opens_the_saved_answer(self):
+        path = "%2Facme%2Flibrary%2Foutput_01abc%3FsharedFrom%3Dworkspace_01team%26sharedName%3DQ3%2Bchurn%2B%2526%2Bgrowth"
+        for company in ("acme", "https://app.atlan.com/acme", "https://app.atlan.com/acme/registry?view=all"):
+            reply, _ = self.run_it("link", company, "output_01abc", TEAM, "Q3 churn & growth")
+            self.assertEqual({"ok": True, "link": "https://app.atlan.com/?open=" + path}, reply)
+        for company, saved in (("https://example.com/acme", "output_01abc"), ("a/../b", "output_01abc"), ("", "output_01abc"), ("acme", "../x")):
+            self.assertFalse(self.run_it("link", company, saved, TEAM, "Q3")[0]["ok"], company)
 
     def test_a_refusal_says_what_to_do_and_keeps_the_file(self):
         ready, _ = self.run_it("prepare", self.items(), TEAM)

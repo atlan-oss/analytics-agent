@@ -174,7 +174,7 @@ you know it. The JSON on stdin:
 On a correction, change the rule, run it again, give the new number, and ask again. Save nothing without
 a yes.
 
-**Share it.** Once the rule is saved, offer this one time in a conversation:
+**Share it.** When a rule was saved just now, offer this one time in a conversation:
 "Want your team to use the same rule? I can save it to Atlan Trident, where people and AI tools look up your team's metrics."
 On a yes, follow [Trident](references/trident.md), which also covers signing in. On a no, or no answer, leave it. When a rule with a
 `trident` id changes, ask instead: "This rule is in Atlan Trident too. Update it there?" Asked to send or share an answer itself, or

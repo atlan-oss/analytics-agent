@@ -35,8 +35,8 @@ runs through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`.
 
 ## Find a released metric
 
-1. Search with `extension__metric__search_metrics`: the measure as `query`, `semantic: true`, `include_definition: true` and
-   `definition_limit: 2`.
+1. Search with `extension__metric__search_metrics`: `semantic: true`, `include_definition: true`, `definition_limit: 2`, and as
+   `query` the measure's short name, such as "average ticket price". The person's whole question finds much less.
 2. Keep a metric only if its name or formula measures what was asked. An empty search does not prove
    there is none: try once more with `semantic: false`.
 3. Use a released version only. Skip a rejected or withdrawn one.
@@ -57,8 +57,8 @@ Only a rule that the person confirmed and that is saved in the project.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
 3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
-   `examples`. `aggregation.type` is `sum`, `count`, `count_distinct`, `average`, `ratio`, `min`, `max` or `custom`. When the data is a
-   file, `dialect` is `sqlite`, and the description ends with the file it belongs to: "Calculated on tickets.sqlite."
+   `examples`. `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is a `ratio`, a sum over
+   a count. `output.datatype` is `decimal` or `integer`. When the data is a file, `dialect` is `sqlite`, and the description ends with the file it belongs to: "Calculated on tickets.sqlite."
 
 ```json
 {"kind": "metric", "metadata": {
@@ -69,7 +69,7 @@ Only a rule that the person confirmed and that is saved in the project.
     "spec_version": "1.0-draft.4", "version": 1, "dialect": "snowflake",
     "formula": "COUNT_IF(j.actual_end_date <= DATEADD(day, 7, j.planned_date)) / COUNT(*)",
     "aggregation": {"type": "ratio", "zero_denominator": "null"},
-    "output": {"alias": "on_time_delivery_rate", "datatype": "number"},
+    "output": {"alias": "on_time_delivery_rate", "datatype": "decimal"},
     "source": {"entity": "jobs", "alias": "j", "table": "OPERATIONS.PUBLIC.JOBS", "timeframe_column": "j.actual_end_date"},
     "joins": [{"name": "s", "to": "OPERATIONS.PUBLIC.SITES", "sql": "s.site_id = j.site_id", "cardinality": "many_to_one", "origin": "analytics-agent"}],
     "mandatory_filters": ["j.status = 'complete'"], "exclusions": ["cancelled jobs"],

@@ -391,6 +391,12 @@ class ThisRepository(unittest.TestCase):
             entry, = json.loads((ROOT / name).read_text(encoding='utf-8'))['plugins']
             self.assertEqual((entry['source'].get('path'), entry['source']['ref']), (None, release.STABLE), name)
 
+    def test_claude_code_updates_without_an_ssh_key(self):
+        """With a "github" source it installs over HTTPS, but updates over SSH, which fails for most people."""
+        entry, = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))['plugins']
+        self.assertEqual(('url', 'https://github.com/atlan-oss/analytics-agent.git'),
+                         (entry['source']['source'], entry['source'].get('url')))
+
 
 if __name__ == '__main__':
     unittest.main()

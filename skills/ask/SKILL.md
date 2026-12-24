@@ -169,7 +169,7 @@ Show the SQL when asked. Never quote a past query or say who ran it.
 When the answer used a rule that is not saved yet, end with this question and no other, so a "yes" means one
 thing:
 "Is this how you calculate <measure>? I can keep it, so next time I use the same rule."
-Ask it once for each measure, and not for a metric from Trident, which is already kept there.
+Ask it once for each measure, and not for an official definition or a metric from Trident: the team keeps those already.
 
 On a yes, save it with `ASK definitions save` and say where the file is. It lives in the project, so a team can
 commit it. Leave the question's own dates and file names out of the rule, and put the currency in its meaning when

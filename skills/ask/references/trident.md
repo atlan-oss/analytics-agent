@@ -28,9 +28,10 @@ Not signed in: help them once, then carry on with what they asked.
 If they stop, or the sign-in page says their company isn't on Trident yet, say that the rule is safe in their project and can be
 shared later. Don't ask again in this conversation.
 
-**Every call:** the first one needs an `objective`, which other people at their company can read. Write "Use a shared metric" or
-"Share a metric with the team", never the question, a number or SQL. Send the `session_id` it returns with the calls after it. When a tool
-below isn't listed, run it through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`.
+**Calls:** make the first one through `mcp__call_read_tool`, with the tool's name, its `arguments` and an `objective`. Send the
+`session_id` it returns, and a `rationale`, with every call after it. Other people at their company can read both texts, so write
+"Use a shared metric" or "Share a metric with the team", never the question, a number or SQL. A tool below that isn't listed here
+runs through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`.
 
 ## Find a released metric
 
@@ -49,12 +50,15 @@ If nothing measures the question, carry on with past queries.
 
 Only a rule that the person confirmed and that is saved in the project.
 
-1. **Where.** `registry__list_workspaces` gives the workspaces. Ask which one, by display name, and say what it means: "Everyone in
-   that workspace can use it as soon as it's saved." Name the personal one as "only you".
-2. **Already there?** Search for the measure as above, with that `workspace_id`. If a metric already measures it, say so, show how it
+1. **Where.** Ask which workspace, by display name. From `registry__list_workspaces`, offer up to three where `can_manage` is true,
+   and the personal one. If they name another, find it with `query`. Say who can use it once it's saved: "anyone at your company who
+   opens that workspace" when its `visibility` is `public`, "its members" when it isn't, and "only you" for the personal one. If they
+   wanted their team to have it and choose the personal one, say that the team won't see it there.
+2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
 3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
-   `examples`:
+   `examples`. `aggregation.type` is `sum`, `count`, `count_distinct`, `average`, `ratio`, `min`, `max` or `custom`. When the data is a
+   file, `dialect` is `sqlite`, and the description ends with the file it belongs to: "Calculated on tickets.sqlite."
 
 ```json
 {"kind": "metric", "metadata": {
@@ -78,4 +82,5 @@ Only a rule that the person confirmed and that is saved in the project.
 5. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
 6. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
 
-If a call is refused because of access, say which workspace refused and offer another. Never save anywhere they didn't choose.
+To give it to another workspace later, share it again from step 1. If a call is refused because of access, say which workspace
+refused and offer another. Never save anywhere they didn't choose.

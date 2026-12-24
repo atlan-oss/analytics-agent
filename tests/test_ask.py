@@ -661,7 +661,7 @@ class RunTest(AskCase):
             "PRAGMA query_only = OFF", "PRAGMA journal_mode = WAL", "PRAGMA writable_schema = ON",
             "PRAGMA table_info(orders)", "SELECT * FROM pragma_table_info('orders')",
             "SELECT * FROM pragma_query_only", "SELECT * FROM pragma_database_list",
-            "SELECT load_extension('/tmp/evil')", "SELECT readfile('/etc/passwd')", "SELECT writefile('x', 'y')",
+            "SELECT load_extension('/tmp/evil')", "SELECT readfile('/srv/private/notes.txt')", "SELECT writefile('x', 'y')",
             "SELECT fts3_tokenizer('simple')", "SELECT fts3_tokenizer('x', x'00')", "SELECT zeroblob(900000000)",
             "SELECT * FROM orders; DROP TABLE orders", "SELECT 1; SELECT 2", "SELECT 1;; DELETE FROM orders",
             "/* SELECT */ DELETE FROM orders", "-- SELECT\nDELETE FROM orders", "EXPLAIN DELETE FROM orders",
@@ -739,7 +739,7 @@ class RunTest(AskCase):
 
     def test_bad_requests(self):
         self.side_by_side(lambda sent: self.bad("run", send=sent), (
-            "", "SELECT 1", "[]", "{}", '{"sql": 1}', '{"sql": "SELECT 1", "file": "/etc/passwd"}', "[" * 100_000,
+            "", "SELECT 1", "[]", "{}", '{"sql": 1}', '{"sql": "SELECT 1", "file": "/srv/private/notes.txt"}', "[" * 100_000,
             b"\xff\xfe\x00", '{"sql": "SELECT 1", "seconds": 0}'))
 
     def test_nothing_open(self):

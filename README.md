@@ -29,7 +29,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 2. **Checks the number.** It compares it with your team's own query, looks for double counting and unfinished periods, and
    points out what would make a file's total wrong.
 3. **Answers the same way every time:** the number, the rule behind it, and what it is based on.
-4. **Keeps the rule** once you confirm it, in your project, where a team can share it.
+4. **Keeps the rule** once you confirm it, in your project. If you want, it also saves it to Atlan Trident, so your whole team
+   gets the same number.
 
 ## What it works with
 
@@ -44,7 +45,7 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 | **Dashboards** | Tableau workbooks (`.twb`) and Power BI templates (`.pbit`) in your project |
 | **Models and SQL** | dbt and LookML models, SQL files and notes in your project |
 | **Past queries** | The ones your team already runs, if you say yes and your role can read them |
-| **Atlan Trident** | Your team's released metrics, if you have already connected it and say yes |
+| **Atlan Trident** | Your team's released metrics, if you are signed in to it and say yes |
 
 It only reads your data.
 
@@ -115,13 +116,17 @@ When you confirm how a number is calculated, it can keep that rule and use it ne
 project, in `.atlan-analytics/`, where a team can commit them. Where your tool works in the cloud, as claude.ai does, they
 last as long as the conversation, unless you connected a folder.
 
+**To share a rule with your team**, say yes when it offers, or ask: "save this rule to Atlan Trident". It asks you to sign in the first
+time, and which workspace to use. You need an Atlan Trident account for this, and for nothing else here.
+
 ## What it runs, reads, changes and sends
 
 | | |
 |---|---|
 | Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
-| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project |
+| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule, it saves that rule to the Atlan Trident workspace you choose |
+| Connects | To Atlan Trident, at `api.atlan.com`, only after you sign in |
 | Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
 
 It only sends SELECT statements. Your connector may be able to do more, so use a read-only role if you want that enforced.
@@ -147,6 +152,7 @@ that folder.
 | It answers without the card | It may not have used the plugin. Ask again by name: "use Analytics Agent" |
 | The number looks wrong | Say what is wrong with the rule. It recalculates and can keep the corrected rule |
 | It can't read past queries | Your role may not have access. It carries on from the tables and says so |
+| `atlan-trident` needs sign-in | Only sharing a rule or using your team's metrics needs it. Leave it, or type `/mcp` in Claude Code to sign in |
 | It can't find your warehouse or database | Add its connector to your AI tool, or sign in to its command line tool, then ask again |
 | "python3 not found" | Install Python 3.9 or later to open files and see the card. Other questions work without it, in text |
 

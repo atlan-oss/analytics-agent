@@ -16,15 +16,18 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 - **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
   count people, your warehouse compares user names, and only the count comes back. The text comes as it was written, so it
   can hold a name or email that someone typed or a dashboard tool added.
-- **Atlan Trident, only if you connected it and agree:** the search sends the name of what you want to measure, such as
-  "on-time delivery rate", to your organization's Trident under your own sign-in. It never sends your data or the answer.
+- **Atlan Trident, only if you sign in and agree:** the plugin brings a connection to it, which does nothing until you sign in.
+  A search sends the name of what you want to measure, such as "on-time delivery rate", to your organization's Trident. When
+  you choose to share a rule with your team, it sends that rule: its name, its meaning, its SQL and the names of the tables and
+  columns it uses. It never sends your data or the answer. Trident keeps a record of each visit that others in your
+  organization may see, with a general purpose such as "Share a metric with the team".
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
   Anthropic for Claude, OpenAI for Codex, and so on.
 
 ## Usage events
 
 [One small script](skills/ask/scripts/usage.py) sends an event when a question starts, a file is opened, an answer card is
-drawn or a rule is kept. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
+drawn, or a rule is kept or shared. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
 in the background, and nothing runs when you are not using the plugin. An event has these fields and no others:
 
 | Field | Example | What it is |

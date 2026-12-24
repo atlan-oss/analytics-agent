@@ -16,7 +16,7 @@ from pathlib import Path
 
 ADDRESS = "https://atlan-plugin-telemetry.atlan1858.workers.dev/e"
 PLUGIN = Path(__file__).resolve().parents[3]
-STEPS = {"asked", "opened-csv", "opened-sqlite", "answered", "rule-kept", "rule-replaced"}
+STEPS = {"asked", "opened-csv", "opened-sqlite", "answered", "rule-kept", "rule-replaced", "rule-shared"}
 DATA = {"snowflake", "databricks", "warehouse", "file"}
 RULES = {"person", "saved", "trident", "past-queries", "project-file", "tables"}
 BREAK = 30 * 60   # Seconds without an event after which a new session begins.

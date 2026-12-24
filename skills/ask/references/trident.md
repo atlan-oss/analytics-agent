@@ -1,12 +1,41 @@
-# Metrics already released in Atlan Trident
+# Atlan Trident: your team's shared metrics
 
-Use this only when Atlan Trident's tools are already in this conversation and the person agreed to the search: it
-sends the name of the measure to Trident. This plugin does not add or sign in to that connection, and never
-writes to it.
+Trident keeps a team's metrics in one place, where people and AI tools look them up. The plugin brings a connection to it,
+`atlan-trident`. Use it only after a yes, and only for the two things below. Everything runs under the person's own sign-in.
 
-1. Search released metrics with `extension__metric__search_metrics`: the measure as `query`,
-   `semantic: true`, `include_definition: true` and `definition_limit: 2`. When Trident lists
-   `mcp__call_read_tool`, call the search through it.
+## Contents
+
+- Sign in
+- Find a released metric
+- Share a rule with the team
+
+## Sign in
+
+The person is signed in when a tool whose name ends in `registry__list_workspaces` can be called here. It may belong to
+`atlan-trident` or to another Atlan Trident connection they already have: use whichever works, and go by the end of a tool's
+name, since the start differs in each app.
+
+Not signed in: help them once, then carry on with what they asked.
+
+- `atlan-trident` offers an `authenticate` tool: call it, and give them the link it returns.
+- **Claude Code and the Claude desktop app's Code tab:** "Type `/mcp`, choose **atlan-trident** and sign in in your browser. Then
+  come back here and say done."
+- **Claude chat and Cowork:** "Open this plugin's page, and under **Connectors** connect **atlan-trident**. Then say done." On a
+  Team or Enterprise plan, an Owner adds it first.
+- **Codex:** "Run `codex mcp login atlan-trident` in a terminal, then start Codex again."
+- **Another tool:** its page for MCP servers.
+
+If they stop, or the sign-in page says their company isn't on Trident yet, say that the rule is safe in their project and can be
+shared later. Don't ask again in this conversation.
+
+**Every call:** the first one needs an `objective`, which other people at their company can read. Write "Use a shared metric" or
+"Share a metric with the team", never the question, a number or SQL. Send the `session_id` it returns with the calls after it. When a tool
+below isn't listed, run it through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`.
+
+## Find a released metric
+
+1. Search with `extension__metric__search_metrics`: the measure as `query`, `semantic: true`, `include_definition: true` and
+   `definition_limit: 2`.
 2. Keep a metric only if its name or formula measures what was asked. An empty search does not prove
    there is none: try once more with `semantic: false`.
 3. Use a released version only. Skip a rejected or withdrawn one.
@@ -15,3 +44,38 @@ writes to it.
 5. In the answer, **Based on** names the metric: "<name>, a released metric in Atlan Trident".
 
 If nothing measures the question, carry on with past queries.
+
+## Share a rule with the team
+
+Only a rule that the person confirmed and that is saved in the project.
+
+1. **Where.** `registry__list_workspaces` gives the workspaces. Ask which one, by display name, and say what it means: "Everyone in
+   that workspace can use it as soon as it's saved." Name the personal one as "only you".
+2. **Already there?** Search for the measure as above, with that `workspace_id`. If a metric already measures it, say so, show how it
+   differs, and ask whether to use that one instead of adding a second.
+3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
+   `examples`:
+
+```json
+{"kind": "metric", "metadata": {
+  "name": "on-time-delivery-rate", "display_name": "On-time delivery rate", "workspace_id": "workspace_...",
+  "source_id": "analytics-agent/on-time-delivery-rate",
+  "description": "Share of finished jobs done within 7 days of the planned date.",
+  "definition": {
+    "spec_version": "1.0-draft.4", "version": 1, "dialect": "snowflake",
+    "formula": "COUNT_IF(j.actual_end_date <= DATEADD(day, 7, j.planned_date)) / COUNT(*)",
+    "aggregation": {"type": "ratio", "zero_denominator": "null"},
+    "output": {"alias": "on_time_delivery_rate", "datatype": "number"},
+    "source": {"entity": "jobs", "alias": "j", "table": "OPERATIONS.PUBLIC.JOBS", "timeframe_column": "j.actual_end_date"},
+    "joins": [{"name": "s", "to": "OPERATIONS.PUBLIC.SITES", "sql": "s.site_id = j.site_id", "cardinality": "many_to_one", "origin": "analytics-agent"}],
+    "mandatory_filters": ["j.status = 'complete'"], "exclusions": ["cancelled jobs"],
+    "examples": [{"source": "analytics-agent", "question": "What is our on-time delivery rate?", "sql": "SELECT ..."}]}}}
+```
+
+   Leave `joins` out when the SQL has none. A refusal names the field to correct: correct it and send it once more.
+4. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`, then send the changed definition with
+   `registry__append_artifact_version`, that `artifact_id` and its `etag` as `if_match`. Raise `version` by one.
+5. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
+6. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
+
+If a call is refused because of access, say which workspace refused and offer another. Never save anywhere they didn't choose.

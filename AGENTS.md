@@ -23,9 +23,11 @@ comes before clever.
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
 - **Only listed usage events leave.** `usage.py` is the one file that sends anything, and every value it sends comes from a
-  fixed list: never a question, a name, a number, a path or an error. No hook, no server, and nothing in the background but
-  the `curl` that sends an event. The plugin asks before it reads past queries or searches a Trident the person has
-  connected. Changing any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
+  fixed list: never a question, a name, a number, a path or an error. No hook, and nothing in the background but the `curl`
+  that sends an event. The plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing
+  any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
+  a person with several of them signs in once. Name Trident's tools where the skill needs them.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.
 - **The repository is the plugin.** An install copies all of it, and Claude's directory scans all of it and can't be pointed at

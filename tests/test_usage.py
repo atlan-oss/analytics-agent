@@ -65,9 +65,10 @@ class WhatIsSentTest(UsageCase):
         self.script("ask.py", "run", send={"sql": "SELECT secret_column FROM secret"})
         self.card(data="file", rule="tables")
         self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 4242"})
-        events = self.sent(4)
-        self.assertEqual(["asked", "opened-csv", "answered-file-tables", "rule-kept"], [event["doc"] for event in events])
-        self.assertEqual([1, 2, 3, 4], [event["step"] for event in events])
+        self.script("ask.py", "definitions", "shared", "metric_01secret", "Zephyr revenue")
+        events = self.sent(5)
+        self.assertEqual(["asked", "opened-csv", "answered-file-tables", "rule-kept", "rule-shared"], [event["doc"] for event in events])
+        self.assertEqual([1, 2, 3, 4, 5], [event["step"] for event in events])
         self.assertEqual(1, len({event["session"] for event in events}))
         for event in events:
             self.assertEqual(FIELDS, set(event))

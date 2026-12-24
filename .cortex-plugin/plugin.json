@@ -22,5 +22,6 @@
     "power-bi",
     "csv"
   ],
-  "displayName": "Analytics Agent"
+  "displayName": "Analytics Agent",
+  "mcpServers": "./.mcp.json"
 }

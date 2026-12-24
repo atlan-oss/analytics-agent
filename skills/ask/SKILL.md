@@ -68,7 +68,7 @@ orders is not revenue.
    first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column
    or value it uses is gone, say what changed, and ask before replacing it with `ASK definitions save
    --replace`.
-3. **A released metric in Atlan Trident**, only when its tools are already connected here and the person agrees.
+3. **A released metric in Atlan Trident**, only when the person is already signed in to it here and agrees.
    See [Trident](references/trident.md). For files, only when they ask for a team metric.
 4. **A file in the project that calculates it**: a dashboard (`.twb`, `.pbit`), a dbt or LookML model, SQL or a
    README. Look by name and by the measure's words, in the project folder and next to the data only. Open the
@@ -78,7 +78,7 @@ orders is not revenue.
    agrees. **Ask first: as soon as no file has the rule, before you look at the tables, and with no number
    or finding yet. End your turn on the question:** "Before I answer, can I look at the queries your team ran
    in the last 30 days, to see how they calculate this? I read the query text, how often each ran and by how
-   many people. I don't look up who, though the text itself can contain names." With Trident connected, ask
+   many people. I don't look up who, though the text itself can contain names." Signed in to Trident, ask
    for both at once: "...can I search your released metrics in Atlan Trident, and the queries...". Ask once
    per conversation. Never answer from the tables first and offer this afterwards: the column names rarely
    show the rule, so that number is often wrong, and it is the one people remember.
@@ -173,3 +173,8 @@ you know it. The JSON on stdin:
 
 On a correction, change the rule, run it again, give the new number, and ask again. Save nothing without
 a yes.
+
+**Share it.** Once the rule is saved, offer this one time in a conversation:
+"Want your team to use the same rule? I can save it to Atlan Trident, where people and AI tools look up your team's metrics."
+On a yes, follow [Trident](references/trident.md), which also covers signing in. On a no, or no answer, leave it. When a rule with a
+`trident` id changes, ask instead: "Your team uses this rule in Atlan Trident. Update it there too?"

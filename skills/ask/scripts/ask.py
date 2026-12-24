@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | shared METRIC_ID NAME | remove NAME
 
 Every command prints one JSON object. CSV files are copied into .atlan-analytics/data.sqlite in the
 project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -967,6 +967,8 @@ def save_definition(project, items, replace):
            if field in given}
     new.update(name=" ".join(given["name"].split()), date=date.today().isoformat())
     old = [item for item in items if item["name"].casefold() == new["name"].casefold()]
+    if old and "trident" in old[0]:
+        new["trident"] = old[0]["trident"]   # the changed rule is still the same metric there
     if old and not replace:
         raise AskError(f"{old[0]['name']} is already defined. To change it, save again with --replace.",
                        existing=old[0])
@@ -1008,11 +1010,17 @@ def command_definitions(project, options):
                 "all_names": [item["name"] for item in items]}
     if options.action == "save":
         return save_definition(project, items, options.replace)
+    if options.action == "shared" and not re.fullmatch(r"metric_[a-z0-9]{1,60}", options.metric):
+        raise AskError("Give the id of the metric in Trident, such as metric_01abc, and then the name of the rule.")
     name = " ".join(" ".join(options.name).split())
     old = [item for item in items if item["name"].casefold() == name.casefold()]
     if not old:
         raise AskError(f"There is no definition called {name}.",
                        did_you_mean=nearest(name, [item["name"] for item in items]))
+    if options.action == "shared":
+        old[0]["trident"] = options.metric
+        write_definitions(project, items)
+        return {"ok": True, "shared": old[0]}
     write_definitions(project, [item for item in items if item not in old])
     return {"ok": True, "removed": old[0]}
 
@@ -1039,6 +1047,9 @@ def parse(arguments):
     actions.add_parser("list")
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
+    sharing = actions.add_parser("shared")
+    sharing.add_argument("metric")
+    sharing.add_argument("name", nargs="+")
     actions.add_parser("remove").add_argument("name", nargs="+")
     return parser.parse_args(arguments)
 
@@ -1046,7 +1057,7 @@ def parse(arguments):
 def step_reached(options, reply):
     if options.command == "open":
         return f"opened-{reply['source']['kind']}"
-    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept"}.get(vars(options).get("action"))
+    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept", "shared": "rule-shared"}.get(vars(options).get("action"))
 
 
 def main():

@@ -1018,6 +1018,20 @@ class DefinitionsTest(AskCase):
         self.assertEqual("shop.db", self.good("definitions", "remove", "active customers")["removed"]["source"])
         self.assertEqual([], self.good("definitions", "list")["definitions"])
 
+    def test_a_rule_remembers_the_metric_it_was_shared_as(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertEqual("metric_01abc", self.good("definitions", "shared", "metric_01abc", "active", "customers")["shared"]["trident"])
+        self.assertEqual("metric_01abc", self.good("definitions", "find", "active customers")["definitions"][0]["trident"])
+        self.good("definitions", "save", "--replace", send=dict(self.ACTIVE, meaning="Changed"))
+        kept, = self.good("definitions", "list")["definitions"]
+        self.assertEqual(("Changed", "metric_01abc"), (kept["meaning"], kept["trident"]))
+
+    def test_only_a_kept_rule_and_a_metric_can_be_marked_as_shared(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertIn("metric", self.bad("definitions", "shared", "https://example.com", "Active customers")["error"])
+        self.assertEqual(["Active customers"], self.bad("definitions", "shared", "metric_01abc", "Active customer")["did_you_mean"])
+        self.assertIn("trident", self.bad("definitions", "save", "--replace", send=dict(self.ACTIVE, trident="metric_1"))["error"])
+
     def test_what_a_definition_may_hold(self):
         wrong = (({"name": ""}, "name"), ({"name": "x" * 200}, "name"),
                              ({"meaning": None}, "meaning"), ({"sql": ""}, "sql"), ({"sql": 5}, "sql"),

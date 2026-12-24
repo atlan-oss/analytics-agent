@@ -23,6 +23,7 @@
     "csv"
   ],
   "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Analytics Agent",
     "shortDescription": "Ask your data a question and check the answer",

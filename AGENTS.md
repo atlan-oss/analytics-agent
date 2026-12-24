@@ -8,7 +8,7 @@ comes before clever.
 
 | Folder | What it holds |
 |---|---|
-| `skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and three scripts. This is the plugin |
+| `skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and four scripts. This is the plugin |
 | `plugin.json`, and one in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.cortex-plugin/` | What the plugin is called and which version it is. The one at the root is the shared format, and some tools look for their own. `tools/check.py` keeps them equal |
 | `marketplace.json` in `.claude-plugin/`, `.agents/plugins/`, `.github/plugin/` and `.cursor-plugin/` | Where each tool finds the plugin to install. They send people to the `stable` branch |
 | `tests/` | Tests for the scripts and the release flow |
@@ -35,8 +35,8 @@ comes before clever.
 
 ## Writing
 
-Plain words, short sentences, sentence case. Say what happens for the person. An answer is a card, then the details in
-text, and the text is complete without the card.
+Plain words, short sentences, sentence case. Say what happens for the person. An answer is a card with the number and its
+breakdown, then the rule and what matters about it in text.
 
 ## Before a pull request
 

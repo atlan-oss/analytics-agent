@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Get a number from data and show how it was calculated, as a card. Use when a question needs a number from a warehouse, database, CSV or SQLite file: totals, rates, trends, 'how do we calculate this?'. Load it before reading a file. Not for changes."
+description: "Get a number from data and show how it's calculated, as a card. Use when a question needs a number from a warehouse, database, CSV, Excel or SQLite file: totals, rates, trends, 'how do we calculate this?'. Load before reading a file. Not for changes."
 ---
 
 # Ask your data
@@ -27,17 +27,21 @@ data and confirmed rules are kept in the folder it runs from, and an update woul
 Use the data the person named, or the only source already in use in this conversation. Otherwise ask
 once, with these choices:
 
-- **Use my files**: CSV or SQLite. Ask for the path.
+- **Use my files**: CSV, Excel or SQLite. Ask for the path.
 - **Use my warehouse or database**: through a connector or command line tool they already have. Ask which
   one when there are several.
 
 Then:
 
-- **Files**: `ASK open <path> [<path> ...]`, or a folder of CSV files. It reads copies and never changes the
+- **Files**: `ASK open <path> [<path> ...]`, or a folder of CSV and Excel files. It reads copies and never changes the
   originals. Use the column names it returns, and read every note before adding anything up, there and with
   each result: they name total rows, missing rows, and columns kept as text because dates, numbers or
   currencies are unclear. When a note says to ask, ask. A file of a few hundred
   MB takes about a minute, so say so.
+- **Excel files**: each sheet is a table. Its notes also give what stood above and below the table, such as a unit, and
+  say when rows or the sheet are hidden. When several sheets could answer, say which one you used. Formulas with no
+  stored result are missing, not 0: say so, and don't give a total that rests on them. When a file is refused, pass on what
+  to do about it.
 - **Warehouse**: read [warehouses](references/warehouses.md) for the one in use. Send only single
   SELECT statements. Never ask for, print or store a password, key or token. If a sign-in is needed,
   the person does it.

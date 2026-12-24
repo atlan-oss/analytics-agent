@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+
+# Credentials never belong here.
+.env
+.env.*
+
+# What the plugin keeps in a project.
+.atlan-analytics/

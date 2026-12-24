@@ -1,19 +1,23 @@
 {
-  "name": "your-plugin",
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "atlan-analytics",
+  "description": "Analytics Agent by Atlan: ask your data a question and check the answer.",
   "owner": {
     "name": "Atlan",
     "url": "https://atlan.com"
   },
-  "metadata": {
-    "description": "[One sentence that says what your plugin does and when to use it.]",
-    "version": "0.1.0"
-  },
   "plugins": [
     {
-      "name": "your-plugin",
-      "source": "./",
-      "description": "[One sentence that says what your plugin does and when to use it.]",
-      "strict": false
+      "name": "analytics-agent",
+      "displayName": "Analytics Agent",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/atlan-oss/analytics-agent.git",
+        "path": "plugins/analytics-agent",
+        "ref": "stable"
+      },
+      "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. On a warehouse it can follow the queries your team already runs, if you agree. Works on Snowflake, Databricks, and CSV and SQLite files. It only sends SELECT statements.",
+      "category": "data"
     }
   ]
 }

@@ -19,7 +19,8 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 - **Atlan Trident, only if you sign in and agree:** the plugin brings a connection to it, which does nothing until you sign in.
   A search sends the name of what you want to measure, such as "on-time delivery rate", to your organization's Trident. When
   you choose to share a rule with your team, it sends that rule: its name, its meaning, its SQL and the names of the tables and
-  columns it uses. It never sends your data or the answer. Trident keeps a record of each visit that others in your
+  columns it uses. When you choose to share an answer, it sends that answer as you see it. It sends neither unless you ask.
+  If you choose a warehouse that your company connected in Trident, your questions to it go through Trident. Trident keeps a record of each visit that others in your
   organization may see, with a general purpose such as "Share a metric with the team".
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
   Anthropic for Claude, OpenAI for Codex, and so on.

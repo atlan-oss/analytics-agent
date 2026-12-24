@@ -22,7 +22,8 @@ comes before clever.
 - **Read only.** It sends a warehouse single SELECT statements. `ask.py` opens files read-only and allows only the
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
-- **Only listed usage events leave.** `usage.py` is the one file that sends anything, and every value it sends comes from a
+- **Only listed usage events leave by themselves.** `upload.py` sends one file to Atlan Trident when the person asks to save many rules
+  at once. `usage.py` sends the events, and every value it sends comes from a
   fixed list: never a question, a name, a number, a path or an error. No hook, and nothing in the background but the `curl`
   that sends an event. The plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing
   any of these changes `PRIVACY.md`, the README and the listing in the same pull request.

@@ -1,6 +1,7 @@
 release: minor
 
 - Share a rule with your team. After you confirm how a number is calculated, Analytics Agent can save that rule to Atlan Trident,
-  so that everyone gets the same number. It asks first, and you choose who sees it.
-- Changing a shared rule can update it for the team too.
+  so that everyone gets the same number. It asks first, and you choose who sees it. Changing the rule can update it there too.
+- Share an answer, or save many rules at once.
+- Ask about a warehouse that your company connected in Atlan Trident, without setting it up again.
 - The plugin now brings the connection to Atlan Trident. It does nothing until you sign in, and everything else works without it.

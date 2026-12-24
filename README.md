@@ -36,7 +36,7 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 
 | Where your data is | |
 |---|---|
-| **Snowflake and Databricks** | Through the connector or command line tool you already use, past queries included |
+| **Snowflake and Databricks** | Through the connector or command line tool you already use, or one your company connected in Atlan Trident, past queries included |
 | **Other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
 | **Files** | CSV and SQLite, opened on your computer |
 
@@ -116,16 +116,17 @@ When you confirm how a number is calculated, it can keep that rule and use it ne
 project, in `.atlan-analytics/`, where a team can commit them. Where your tool works in the cloud, as claude.ai does, they
 last as long as the conversation, unless you connected a folder.
 
-**To share a rule with your team**, say yes when it offers, or ask: "save this rule to Atlan Trident". It asks you to sign in the first
-time, and which workspace to use. You need an Atlan Trident account for this, and for nothing else here.
+**To share with your team**, say yes when it offers, or ask: "save this rule to Atlan Trident", "share this answer with my team",
+"save all my rules". It asks you to sign in the first time, and which workspace to use. You need an Atlan Trident account for this,
+and for nothing else here.
 
 ## What it runs, reads, changes and sends
 
 | | |
 |---|---|
-| Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
+| Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage, one sends a file of rules to Atlan Trident when you ask it to. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
-| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule, it saves that rule to the Atlan Trident workspace you choose |
+| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule or an answer, it saves that to the Atlan Trident workspace you choose |
 | Connects | To Atlan Trident, at `api.atlan.com`, only after you sign in |
 | Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
 

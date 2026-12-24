@@ -1,13 +1,15 @@
 # Atlan Trident: your team's shared metrics
 
 Trident keeps a team's metrics in one place, where people and AI tools look them up. The plugin brings a connection to it,
-`atlan-trident`. Use it only after a yes, and only for the two things below. Everything runs under the person's own sign-in.
+`atlan-trident`. Use it only after a yes, and only for what is below. Everything runs under the person's own sign-in.
 
 ## Contents
 
 - Sign in
 - Find a released metric
 - Share a rule with the team
+- Share an answer
+- Save many at once
 
 ## Sign in
 
@@ -15,11 +17,16 @@ The person is signed in when a tool whose name ends in `registry__list_workspace
 `atlan-trident` or to another Atlan Trident connection they already have: use whichever works, and go by the end of a tool's
 name, since the start differs in each app.
 
-Not signed in: help them once, then carry on with what they asked.
+Not signed in: help them once, then carry on with what they asked. Take the first of these that fits:
 
-- `atlan-trident` offers an `authenticate` tool: call it, and give them the link it returns.
-- **Claude Code and the Claude desktop app's Code tab:** "Type `/mcp`, choose **atlan-trident** and sign in in your browser. Then
-  come back here and say done."
+- **`atlan-trident` offers an `authenticate` tool:** call it, and give them the link it returns.
+- **Claude Code or the Claude desktop app's Code tab, with a shell:** ask "Shall I open Atlan's sign-in page in your browser?" On a yes,
+  run `claude mcp login <server>` in the background, where `<server>` is the full name in the list of servers that need sign-in,
+  such as `plugin:analytics-agent:atlan-trident`. The page opens by itself, and the command ends when they have signed in. Then
+  reconnect the server if the app has a tool for that, try `registry__list_workspaces`, and carry on without waiting for a word
+  from them. If the command doesn't know the server, or the tools still don't show, use the next line.
+- **Claude Code or the Code tab, without one:** "Type `/mcp`, choose **atlan-trident** and sign in in your browser. Then come back
+  here and say done."
 - **Claude chat and Cowork:** "Open this plugin's page, and under **Connectors** connect **atlan-trident**. Then say done." On a
   Team or Enterprise plan, an Owner adds it first.
 - **Codex:** "Run `codex mcp login atlan-trident` in a terminal, then start Codex again."
@@ -84,3 +91,40 @@ Only a rule that the person confirmed and that is saved in the project.
 
 To give it to another workspace later, share it again from step 1. If a call is refused because of access, say which workspace
 refused and offer another. Never save anywhere they didn't choose.
+
+## Share an answer
+
+When the person asks to share, send or keep an answer for others. It saves this answer as it is now. To give people a number that
+stays up to date, share its rule instead, and say so when that fits better.
+
+1. Ask where, as in step 1 above.
+2. Show the title and where it goes, in one line, and wait for a yes unless they already named both.
+3. Call `extension__agent__publish_output`. The file is the whole answer in Markdown: the card's `text` in a code block, then the
+   text of the answer, with its window, its rule and what it is based on. Leave out anything that looks like a password or a key.
+
+```json
+{"source_type": "local", "source_id": "analytics-agent/answers/on-time-delivery-rate-2026-09",
+ "metadata": {"name": "on-time-delivery-rate-2026-09", "display_name": "On-time delivery rate, September 2026",
+              "description": "71.4% of finished jobs were on time. Rule: within 7 days of the planned date.",
+              "workspace_id": "workspace_..."},
+ "file": {"path": "on-time-delivery-rate-2026-09.md", "content": "..."}}
+```
+
+   The same `source_id` again makes a new version of the same answer.
+4. Say its title, the workspace and who can open it. They find it in Atlan by that title. If a Slack or email tool is connected here,
+   offer once to tell someone, and show the message before you send it.
+
+## Save many at once
+
+For more than five rules, or a file of metrics made by another tool. The file goes straight to Trident, so its content never
+passes through this conversation. `UPLOAD` is `python3 "<this skill's folder>/scripts/upload.py"`.
+
+1. Write the items to a JSON file in `.atlan-analytics/`: `{"items": [...]}`, each one the `metadata` of the save above, all for one
+   workspace, at most 100. Show the names and the count, and wait for a yes.
+2. `UPLOAD prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
+3. `UPLOAD send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
+4. Call `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`.
+5. Each item has its own result. Say how many were saved, and name each one that wasn't with its reason. Correct and send only those.
+   For a kept rule, run `ASK definitions shared` with its id.
+
+Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

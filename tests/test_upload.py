@@ -1,0 +1,87 @@
+"""Saving many items to Atlan Trident at once: what leaves the computer, to where, and what never shows.
+
+A stand-in for curl writes down what it was given, so nothing leaves the computer."""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/ask/scripts/upload.py"
+TEAM = "workspace_01team"
+LINK = "/file/v1/files/token-uploads/org_1/key_1"
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in for curl is a shell script")
+class UploadTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        for name in ("bin", "temp", "project"):
+            (self.folder / name).mkdir()
+        self.answer(204)
+
+    def answer(self, status):
+        curl = self.folder / "bin/curl"
+        curl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" > "{self.folder}/args"\ncat > "{self.folder}/config"\n'
+                        f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n')
+        curl.chmod(0o755)
+
+    def run_it(self, *arguments):
+        done = subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=self.folder / "project", capture_output=True,
+                              encoding="utf-8", timeout=30, env={"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin",
+                                                                 "TMPDIR": str(self.folder / "temp"), "HOME": str(self.folder)})
+        self.assertEqual("", done.stderr)
+        return json.loads(done.stdout), done.stdout
+
+    def items(self, count=3, **changes):
+        path = self.folder / "project/items.json"
+        path.write_text(json.dumps({"items": [{"name": f"m{i}", "source_id": f"s{i}", "workspace_id": TEAM, "definition": {"é": i},
+                                               **changes} for i in range(count)]}), encoding="utf-8")
+        return str(path)
+
+    def test_from_a_file_to_trident(self):
+        ready, _ = self.run_it("prepare", self.items(), TEAM)
+        self.assertEqual((True, 3), (ready["ok"], ready["items"]))
+        sent, _ = self.run_it("send", ready["upload"], LINK)
+        self.assertEqual({"ok": True, "status": 204}, sent)
+        body = (self.folder / "body").read_bytes()
+        self.assertEqual((len(body), hashlib.sha256(body).hexdigest(), TEAM),
+                         tuple(ready["request"][field] for field in ("size_bytes", "sha256", "workspace_id")))
+        self.assertEqual(["m0", "m1", "m2"], [item["name"] for item in json.loads(body)["items"]])
+        self.assertIn("https://api.atlan.com" + LINK, (self.folder / "args").read_text())
+        self.assertEqual([], list((self.folder / "temp").rglob("*.json")), "nothing is left behind")
+
+    def test_the_secret_shows_nowhere(self):
+        ready, printed = self.run_it("prepare", self.items(), TEAM)
+        sent, also = self.run_it("send", ready["upload"], LINK)
+        secret = (self.folder / "config").read_text().split("upload-token: ")[1].split('"')[0]
+        self.assertRegex(secret, "^[0-9a-f]{64}$")
+        self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(secret.encode()).hexdigest())
+        for text in (printed, also, (self.folder / "args").read_text()):
+            self.assertNotIn(secret, text)
+
+    def test_what_is_refused_before_anything_is_sent(self):
+        for count, changes, word in ((3, {"workspace_id": "workspace_other"}, "workspace"), (3, {"source_id": ""}, "source_id"),
+                                     (3, {"source_id": "same"}, "same source_id"), (0, {}, "items"), (101, {}, "100")):
+            reply, _ = self.run_it("prepare", self.items(count, **changes), TEAM)
+            self.assertFalse(reply["ok"])
+            self.assertIn(word, reply["error"])
+
+    def test_it_only_sends_to_trident(self):
+        ready, _ = self.run_it("prepare", self.items(), TEAM)
+        for link in ("https://example.com/file/v1/files/token-uploads/a/b", "/registry/v1/users", LINK + "/../../../x", "//example.com/x"):
+            self.assertFalse(self.run_it("send", ready["upload"], link)[0]["ok"], link)
+        self.assertFalse((self.folder / "args").exists())
+        self.assertFalse(self.run_it("send", "../../project", LINK)[0]["ok"])
+
+    def test_a_refusal_says_what_to_do_and_keeps_the_file(self):
+        ready, _ = self.run_it("prepare", self.items(), TEAM)
+        self.answer(401)
+        reply, _ = self.run_it("send", ready["upload"], LINK)
+        self.assertEqual((False, 401), (reply["ok"], reply["status"]))
+        self.assertIn("prepare", reply["error"])

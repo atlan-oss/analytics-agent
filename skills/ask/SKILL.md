@@ -28,8 +28,8 @@ Use the data the person named, or the only source already in use in this convers
 once, with these choices:
 
 - **Use my files**: CSV or SQLite. Ask for the path.
-- **Use my warehouse or database**: through a connector or command line tool they already have. Ask which
-  one when there are several.
+- **Use my warehouse or database**: through a connector or command line tool they already have, or one their
+  company connected in Atlan Trident. Ask which one when there are several.
 
 Then:
 
@@ -177,4 +177,5 @@ a yes.
 **Share it.** Once the rule is saved, offer this one time in a conversation:
 "Want your team to use the same rule? I can save it to Atlan Trident, where people and AI tools look up your team's metrics."
 On a yes, follow [Trident](references/trident.md), which also covers signing in. On a no, or no answer, leave it. When a rule with a
-`trident` id changes, ask instead: "This rule is in Atlan Trident too. Update it there?"
+`trident` id changes, ask instead: "This rule is in Atlan Trident too. Update it there?" Asked to send or share an answer itself, or
+several rules, follow the same page.

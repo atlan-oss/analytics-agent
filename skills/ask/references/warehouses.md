@@ -1,11 +1,24 @@
 # Reaching a warehouse
 
 Read only the section for the warehouse in use. Every statement is a single SELECT, sent
-through the tool the person chose: a connector already in this conversation, or a command line tool already signed
-in on their computer. If neither is there, say what is missing and offer to write the SQL for them to
-run and paste back.
+through the tool the person chose: a connector already in this conversation, a command line tool already signed
+in on their computer, or a warehouse their company connected in Atlan Trident. If none is there, say what is missing and offer
+to write the SQL for them to run and paste back.
 
 The connector may be able to change data. This skill never asks it to.
+
+## Through Atlan Trident
+
+When the person is signed in to Trident here and picks it, or has no other way to reach the warehouse and says yes.
+[Trident](trident.md) covers signing in and how to call its tools.
+
+1. Find the tool: `mcp__search_tools` with "read-only SQL query on Snowflake", or the product they use. Never put a table name or
+   the question in it. If several fit, ask which, by title.
+2. Run it with `mcp__call_read_tool` only, which refuses anything that can change data.
+3. If it is listed under `connect`, the person hasn't signed in to that warehouse yet: ask, call `mcp__connect_server` for it, give
+   them the link, and try once more when they are back.
+
+Then follow the section for the product, with this tool in place of its command line.
 
 ## Snowflake
 

@@ -88,7 +88,53 @@ The connector may be able to change data. This skill never asks it to.
   'FINISHED' and statement_type = 'SELECT'`. A daily report has a new date in it each day, so group by the text
   without its values: `regexp_replace(statement_text, "'[^']*'|[0-9]+", '?')`. Use that as the `shape` too.
 
+## BigQuery
+
+- **Cost:** a query is billed by what it reads, and LIMIT doesn't lower that. Name the columns you need, filter on the
+  partition column, and cap each query. When the cap stops one, say how much it would read and ask.
+- **Through its command line tool**, with the SQL on stdin:
+
+  ```bash
+  bq query --use_legacy_sql=false --format=json --max_rows=1000 --maximum_bytes_billed=100000000000 <<'SQL'
+  <statement>
+  SQL
+  ```
+- **Find tables:** `select t.table_name, o.option_value as description from <project>.<dataset>.INFORMATION_SCHEMA.TABLES t
+  left join <project>.<dataset>.INFORMATION_SCHEMA.TABLE_OPTIONS o on o.table_name = t.table_name and o.option_name =
+  'description'`, for each dataset in `<project>.INFORMATION_SCHEMA.SCHEMATA`.
+- **Columns**, nested ones too: `select field_path, data_type, description from
+  <project>.<dataset>.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS where table_name = '<table>'`
+- **Past queries:** `` `<project>`.`region-<region>`.INFORMATION_SCHEMA.JOBS_BY_PROJECT ``, or `JOBS_BY_USER` for the person's
+  own when that is refused. Text `query`, user `user_email`, start `creation_time`, which must be filtered. Filter
+  `state = 'DONE' and error_result is null and statement_type = 'SELECT'`, and group by
+  `query_info.query_hashes.normalized_literals`. It has no `ilike` and no `mode`: use `lower(query) like` and
+  `any_value(query)`.
+
+## Redshift
+
+- **Tables and columns:** `svv_all_tables` (`remarks` is the comment) and `svv_all_columns`.
+- **Past queries:** `sys_query_history`. Text `query_text`, which holds the first 4,000 characters, user `user_id`, start
+  `start_time`. Filter `status = 'success' and query_type = 'SELECT'`, group by `generic_query_hash`, and use
+  `max(query_text)` where the search says `mode`. Unless the person is an admin they see only their own queries: say so.
+
+## PostgreSQL
+
+- **Through its command line tool**, in a session that can only read:
+
+  ```bash
+  PGOPTIONS='-c default_transaction_read_only=on' psql -X --csv -v ON_ERROR_STOP=1 "<connection name>" <<'SQL'
+  <statement>
+  SQL
+  ```
+- **Find tables:** `information_schema.tables`, with `obj_description((quote_ident(table_schema) || '.' ||
+  quote_ident(table_name))::regclass)` for the comment.
+- **Past queries:** `pg_stat_statements`, when it is installed. Text `query`, runs `calls`, one row per query and person, so
+  `count(distinct userid)` gives the people. Keep the ones that start with `select` or `with`. It has no dates, so say it
+  covers everything since its last reset. **The values are gone:** the text says `status = $1`. Take the tables, joins and
+  columns from it, and settle which values count with the data and the person.
+
 ## Another warehouse or database
 
 Use its `information_schema` for tables and columns, and its own documented query history for past
-queries. If it has none you can read, ask whether someone can export past queries to a file.
+queries, such as `system.query_log` in ClickHouse. If it has none you can read, ask whether someone can export past queries
+to a file.

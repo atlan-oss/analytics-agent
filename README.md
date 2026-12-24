@@ -36,7 +36,7 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 | Where your data is | |
 |---|---|
 | **Snowflake and Databricks** | Through the connector or command line tool you already use, past queries included |
-| **Other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
+| **BigQuery, Redshift, PostgreSQL and other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
 | **Files** | Excel (`.xlsx` and `.xlsm`), CSV and SQLite, opened on your computer |
 
 | Where it finds the rule | |

@@ -29,7 +29,7 @@ body:
     id: data
     attributes:
       label: Where the data is
-      options: [Snowflake, Databricks, Another warehouse, A CSV file, A SQLite file]
+      options: [Snowflake, Databricks, Another warehouse or database, A CSV file, A SQLite file]
     validations:
       required: true
   - type: dropdown

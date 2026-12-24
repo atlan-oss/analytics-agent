@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- The plugin is now the whole repository, with one page that covers every AI tool it works in and the kinds of data it reads. Installing and updating work as before. In Snowflake Cortex Code Desktop, add it again as `atlan-oss/analytics-agent#stable`.
+
 ## 1.0.0
 
 - Ask a question about your data in plain English. The answer comes as a card with the number, then how it was calculated, what it is based on and what to know when reading it.

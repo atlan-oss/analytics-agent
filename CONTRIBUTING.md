@@ -23,11 +23,11 @@ cd analytics-agent
 make check
 ```
 
-`make check` runs the tests and what Claude's directory would refuse. `make validate` also needs
+`make check` runs the tests and looks for what a plugin directory would refuse. `make validate` also needs
 [Claude Code](https://code.claude.com). To try your change in a real session:
 
 ```bash
-claude --plugin-dir plugins/analytics-agent
+claude --plugin-dir .
 ```
 
 ## Send a pull request
@@ -36,7 +36,7 @@ claude --plugin-dir plugins/analytics-agent
 2. Write the test first, then the change.
 3. **If the plugin changed, add a note** in `changelog.d/`: a small file that says what changes for the person using it.
    [Its README](changelog.d/README.md) shows how. Never edit the version or `CHANGELOG.md`.
-4. **If you changed what Claude is told** (`SKILL.md` or `references/`), ask it a real question in a session and read the
+4. **If you changed what the agent is told** (`SKILL.md` or `references/`), ask it a real question in a session and read the
    whole answer. Paste both into the pull request, with made-up data.
 5. Run `make check`, open the pull request and fill in the template.
 

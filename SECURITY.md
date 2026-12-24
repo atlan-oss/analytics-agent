@@ -8,6 +8,6 @@ Report a vulnerability privately, never in a public issue:
 Say which version, the steps to reproduce it and what it could lead to. Do not include real credentials or data.
 
 What we care about most here: anything that makes the plugin change data, read a file nobody asked it to, follow an
-instruction hidden in data, or send something [PRIVACY.md](plugins/analytics-agent/PRIVACY.md) does not list.
+instruction hidden in data, or send something [PRIVACY.md](PRIVACY.md) does not list.
 
 [Atlan's policy](https://github.com/atlan-oss/.github/blob/main/SECURITY.md) says what happens next.

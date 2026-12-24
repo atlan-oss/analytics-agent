@@ -108,7 +108,7 @@ class Repo(unittest.TestCase):
 
     def change(self, name, level='patch'):
         """A merged pull request that changes the plugin."""
-        self.write(f'plugins/analytics-agent/skills/ask/{name}.md', name)
+        self.write(f'skills/ask/{name}.md', name)
         self.note(name, level, f'- Change {name}.')
         return self.commit()
 
@@ -144,17 +144,28 @@ class CheckingAPullRequest(Repo):
 
     def test_a_change_to_the_plugin_needs_a_note(self):
         self.publish()
-        self.write('plugins/analytics-agent/skills/ask/SKILL.md', 'new')
+        self.write('skills/ask/SKILL.md', 'new')
         self.refused('changelog.d')
+
+    def test_only_what_the_plugin_does_needs_a_note(self):
+        self.publish()
+        for name in ('README.md', 'AGENTS.md', 'tests/test_ask.py', 'tools/check.py', '.github/workflows/ci.yml',
+                     '.claude-plugin/marketplace.json'):
+            self.write(name, 'new')
+        self.assertIn('nothing to release', self.check())
+        for name in ('PRIVACY.md', 'assets/logo.svg', 'skills/another/SKILL.md'):
+            self.write(name, 'new')
+            self.refused('changelog.d')
+            self.git('reset', '-q', '--hard', 'HEAD~1')
 
     def test_a_fix_to_a_version_that_is_not_out_yet_needs_no_note(self):
         """Otherwise a release whose CI fails on main could never be repaired."""
         self.github.ci_failed.add(self.first)
         self.assertIn('CI has not passed', self.publish())
-        self.write('plugins/analytics-agent/skills/ask/SKILL.md', 'fixed')
+        self.write('skills/ask/SKILL.md', 'fixed')
         self.assertIn('part of 1.0.0', self.check())
         self.assertIn('Released 1.0.0', self.publish())
-        self.assertEqual(self.git('show', REMOTE + 'stable:plugins/analytics-agent/skills/ask/SKILL.md'), 'fixed')
+        self.assertEqual(self.git('show', REMOTE + 'stable:skills/ask/SKILL.md'), 'fixed')
 
     def test_a_note_says_which_version_it_goes_out_with(self):
         self.change('faster', 'minor')
@@ -197,8 +208,8 @@ class PreparingARelease(Repo):
         self.prepare()
         branch = REMOTE + release.BRANCH
         self.assertEqual(self.git('diff', '--name-status', head, branch).split(),
-                         ['M', 'CHANGELOG.md', 'D', 'changelog.d/a-new.md', 'D', 'changelog.d/b-fix.md',
-                          *(word for path in sorted(release.MANIFESTS) for word in ('M', path))])
+                         [word for path in sorted((*release.MANIFESTS, 'CHANGELOG.md', 'changelog.d/a-new.md', 'changelog.d/b-fix.md'))
+                          for word in ('D' if path.startswith('changelog.d') else 'M', path)])
         for path in release.MANIFESTS:
             self.assertEqual(json.loads(self.git('show', f'{branch}:{path}')),
                              {'name': 'analytics-agent', 'version': '1.1.0', 'description': 'é'})
@@ -240,7 +251,7 @@ class PreparingARelease(Repo):
         head = self.change('a')
         self.prepare()
         self.merge()
-        self.write('plugins/analytics-agent/skills/ask/SKILL.md', 'slipped in')
+        self.write('skills/ask/SKILL.md', 'slipped in')
         self.commit()
         with self.assertRaisesRegex(release.Refused, 'SKILL.md'):
             release.check_pr(head, self.root, 'ann')
@@ -376,8 +387,9 @@ class ThisRepository(unittest.TestCase):
         release.notes(ROOT, 'HEAD')
 
     def test_installs_follow_the_stable_branch(self):
-        entry, = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))['plugins']
-        self.assertEqual((entry['source']['path'], entry['source']['ref']), (release.PLUGIN, release.STABLE))
+        for name in ('.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json', '.github/plugin/marketplace.json'):
+            entry, = json.loads((ROOT / name).read_text(encoding='utf-8'))['plugins']
+            self.assertEqual((entry['source'].get('path'), entry['source']['ref']), (None, release.STABLE), name)
 
 
 if __name__ == '__main__':

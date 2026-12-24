@@ -17,7 +17,7 @@ from contextlib import closing
 from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "plugins" / "analytics-agent" / "skills" / "ask"
+SKILL = ROOT / "skills" / "ask"
 SCRIPT = SKILL / "scripts" / "ask.py"
 # Claude Code cuts a command's output after 30,000 characters, which would break the JSON.
 READABLE = 30_000

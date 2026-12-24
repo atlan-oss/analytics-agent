@@ -14,7 +14,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins/analytics-agent"
 FIELDS = {"v", "event", "plugin", "plugin_version", "skill", "doc", "trigger", "harness", "os", "session", "step",
           "secs_since_prev"}
 PRIVATE = ("quillfinch", "Zephyr", "4242", "secret_column", "/Users/", "\\Users\\", "tmp")
@@ -26,7 +25,7 @@ class UsageCase(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.folder, True)
         # An installed copy: a checkout of this repository never reports.
-        shutil.copytree(PLUGIN, self.folder / "installed")
+        shutil.copytree(ROOT, self.folder / "installed", ignore=shutil.ignore_patterns(".git", ".atlan-analytics"))
         self.scripts = self.folder / "installed/skills/ask/scripts"
         self.project, self.sent_to = self.folder / "quillfinch", self.folder / "sent"
         for folder in (self.project, self.sent_to, self.folder / "bin", self.folder / "temp", self.folder / "home"):
@@ -74,7 +73,7 @@ class WhatIsSentTest(UsageCase):
             self.assertEqual(FIELDS, set(event))
             self.assertEqual((1, "skill_load", "analytics-agent", "ask", "skill_tool", "claude-code"), tuple(
                 event[field] for field in ("v", "event", "plugin", "skill", "trigger", "harness")))
-            self.assertEqual(json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))["version"], event["plugin_version"])
+            self.assertEqual(json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"], event["plugin_version"])
             self.assertRegex(event["doc"], "^[a-z0-9][a-z0-9_-]{0,62}$")
             for word in PRIVATE:
                 self.assertNotIn(word, json.dumps(event))
@@ -88,9 +87,9 @@ class WhatIsSentTest(UsageCase):
         self.assertNotRegex(arguments, "quillfinch|Zephyr|4242")
 
     def test_every_place_a_rule_can_come_from_is_counted(self):
-        told = (PLUGIN / "skills/ask/SKILL.md").read_text(encoding="utf-8").split("`rule`: where the rule came from")[1]
+        told = (ROOT / "skills/ask/SKILL.md").read_text(encoding="utf-8").split("`rule`: where the rule came from")[1]
         named = set(re.findall(r"`([a-z-]+)`", told.split("They are not on the card")[0]))
-        code = (PLUGIN / "skills/ask/scripts/usage.py").read_text(encoding="utf-8")
+        code = (ROOT / "skills/ask/scripts/usage.py").read_text(encoding="utf-8")
         self.assertEqual(ast.literal_eval(re.search(r"^RULES = (.+)$", code, re.M)[1]), named)
         self.assertIn("project-file", named)
 
@@ -143,9 +142,22 @@ class TurningItOffTest(UsageCase):
         self.assertEqual([], list((self.folder / "temp").iterdir()), "nothing is written either")
 
     def test_a_checkout_of_this_repository_never_reports(self):
-        subprocess.run([sys.executable, str(PLUGIN / "skills/ask/scripts/card.py")], cwd=self.project, capture_output=True,
-                       input=b'{"title": "T", "value": 1, "format": "number"}', env=self.environment, check=True)
+        git = self.folder / "installed/.git"
+        git.mkdir()
+        for head in ("ref: refs/heads/main\n", "ref: refs/heads/stable-fix\n", "ref: refs/heads/fix/stable\n"):
+            (git / "HEAD").write_text(head, encoding="utf-8")
+            self.card()
+        shutil.rmtree(git)
+        git.write_text("gitdir: /elsewhere/.git/worktrees/one\n", encoding="utf-8")
+        self.card()
         self.sent(0)
+
+    def test_an_installed_copy_of_the_released_branch_reports(self):
+        """Codex keeps the git folder in what it installs."""
+        (self.folder / "installed/.git").mkdir()
+        (self.folder / "installed/.git/HEAD").write_text("ref: refs/heads/stable\n", encoding="utf-8")
+        self.card()
+        self.sent(1)
 
 
 class StayingOutOfTheWayTest(UsageCase):

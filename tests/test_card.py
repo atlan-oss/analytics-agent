@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-CARD = Path(__file__).resolve().parents[1] / 'plugins/analytics-agent/skills/ask/scripts/card.py'
+CARD = Path(__file__).resolve().parents[1] / 'skills/ask/scripts/card.py'
 DELIVERY = {'title': 'On-time delivery rate', 'value': 5 / 7, 'format': 'rate', 'note': '5 of 7 finished jobs',
             'rows': [['Residential', 1.0, '2 of 2'], ['Civic', 2 / 3, '2 of 3'], ['Farm', 0.5, '1 of 2']]}
 

@@ -3,6 +3,6 @@
 * @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
 
 # Release owners. Only they can release a major version (AGENTS.md, "Releasing").
-/plugins/analytics-agent/.claude-plugin/plugin.json @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
+/.claude-plugin/plugin.json @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
 /.github/ @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
 /tools/ @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria

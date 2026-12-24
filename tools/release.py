@@ -19,9 +19,10 @@ import sys
 from urllib.parse import quote
 
 NAME = 'analytics-agent'
-PLUGIN = f'plugins/{NAME}'
-MANIFEST = f'{PLUGIN}/.claude-plugin/plugin.json'
-MANIFESTS = (MANIFEST, *(f'{PLUGIN}/{name}plugin.json' for name in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
+MANIFEST = '.claude-plugin/plugin.json'
+MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
+# What changes something for the person who uses the plugin. The rest of the repository needs no release.
+PLUGIN = ('skills', 'assets', 'PRIVACY.md', *MANIFESTS)
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 LEVELS = ('patch', 'minor')
@@ -135,7 +136,7 @@ def check_pr(base, root='.', author=''):
     if before != after:
         return check_release(root, base, before, after, author)
     found = notes(root, 'HEAD')
-    changed = git(root, 'diff', '--name-only', base, 'HEAD', '--', PLUGIN)
+    changed = git(root, 'diff', '--name-only', base, 'HEAD', '--', *PLUGIN)
     added = git(root, 'diff', '--name-only', '--diff-filter=A', base, 'HEAD', '--', NOTES)
     if changed and not [name for name in added.splitlines() if not name.endswith('README.md')]:
         if not git(root, 'tag', '--list', f'{NAME}--v{after}'):   # a fix that a release waits for

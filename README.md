@@ -1,61 +1,152 @@
 # Analytics Agent
 
-Ask a question about your data in plain English, and see how the number was calculated. A plugin for Claude by Atlan that
-also works in Codex, Copilot, Cursor and others.
+Ask a question about your data in plain English, and see how the number was calculated. A plugin by Atlan for the AI tool
+you already use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code and others.
 
 ```text
-You     What's our on-time delivery rate?
+You    What's our on-time delivery rate?
 
-Claude  On-time delivery rate: 71%  (5 of 7 finished jobs)
-        Residential  ████████████████████████  100%  2 of 2
-        Civic        ████████████████          67%  2 of 3
-        Farm         ████████████              50%  1 of 2
+Agent  On-time delivery rate: 71%  (5 of 7 finished jobs)
+       Residential  ████████████████████████  100%  2 of 2
+       Civic        ████████████████          67%  2 of 3
+       Farm         ████████████              50%  1 of 2
 
-        How it's calculated: a finished job is on time if it ended no more than 7 days after its planned date.
-        Based on: a query your team ran 36 times in the last 30 days.
-        Is this how you calculate it? I can keep the rule, so next time I use the same one.
+       How it's calculated: a finished job is on time if it ended no more than 7 days after its planned date.
+       Based on: a query your team ran 36 times in the last 30 days.
+       Is this how you calculate it? I can keep the rule, so next time I use the same one.
 ```
 
 ## Why
 
-Claude can write the SQL. What it can't know is the rule behind a number: which orders count, which date, how late is still
-"on time". That rule sits in people's heads and in the queries a team runs every day. Analytics Agent finds it first, so the
-number matches the one your team uses, and shows it, so you can check.
+Your AI tool can write the SQL. What it can't know is the rule behind a number: which orders count, which date, how late is
+still "on time". That rule sits in people's heads, in dashboards, and in the queries a team runs every day. Analytics Agent
+finds it first, so the number matches the one your team uses, and shows it, so you can check.
 
 ## How it works
 
-1. **Finds the rule.** One you gave or confirmed before, one in a dashboard, dbt model or SQL file in your project, or how
-   your team's past queries calculate it, if you agree. If there is none, it uses the tables and says that the rule is its own.
+1. **Finds the rule.** One you gave or confirmed before, one in a dashboard, model or SQL file in your project, or how your
+   team's past queries calculate it, if you agree. If there is none, it uses the tables and says that the rule is its own.
 2. **Checks the number.** It compares it with your team's own query, looks for double counting and unfinished periods, and
    points out what would make a file's total wrong.
 3. **Answers the same way every time:** the number, the rule behind it, and what it is based on.
 4. **Keeps the rule** once you confirm it, in your project, where a team can share it.
 
-It works with **Snowflake** and **Databricks**, through the connector or command line tool you already use, and with **CSV**
-and **SQLite** files. It only reads your data.
+## What it works with
+
+| Where your data is | |
+|---|---|
+| **Snowflake and Databricks** | Through the connector or command line tool you already use, past queries included |
+| **Other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
+| **Files** | CSV and SQLite, opened on your computer |
+
+| Where it finds the rule | |
+|---|---|
+| **Dashboards** | Tableau workbooks (`.twb`) and Power BI templates (`.pbit`) in your project |
+| **Models and SQL** | dbt and LookML models, SQL files and notes in your project |
+| **Past queries** | The ones your team already runs, if you say yes and your role can read them |
+| **Atlan Trident** | Your team's released metrics, if you have already connected it and say yes |
+
+It only reads your data.
 
 ## Install
 
-| Tool | How to install |
-|---|---|
-| **Claude Code** | `/plugin install analytics-agent --marketplace atlan-oss/analytics-agent` |
-| **Claude desktop app and claude.ai** | **Customize**, **Plugins**, **Add**, **Add marketplace**: `atlan-oss/analytics-agent`, then add **Analytics Agent** |
-| **OpenAI Codex** | `codex plugin marketplace add atlan-oss/analytics-agent`, then `codex plugin add analytics-agent@atlan-analytics` |
-| **GitHub Copilot CLI** | `copilot plugin marketplace add atlan-oss/analytics-agent`, then `copilot plugin install analytics-agent@atlan-analytics` |
-| **VS Code with Copilot** | Add `atlan-oss/analytics-agent#stable` to the setting `chat.plugins.marketplaces`, then install **Analytics Agent** |
-| **Cursor** | A team admin imports this repository as a team marketplace |
-| **Snowflake Cortex Code Desktop** | **Plugins**, **+**, **Add from GitHub**: `atlan-oss/analytics-agent/plugins/analytics-agent#stable` |
-| **Any other tool that reads Agent Skills** | `npx skills add https://github.com/atlan-oss/analytics-agent/tree/stable/plugins/analytics-agent/skills/ask` |
+It installs straight from this GitHub repository. Where a tool says "marketplace", it means the place a plugin comes from:
+here, this repository.
+
+**Claude Code**
+
+```text
+/plugin install analytics-agent --marketplace atlan-oss/analytics-agent
+```
+
+**Claude desktop app and claude.ai:** **Customize**, **Plugins**, **Add**, **Add marketplace**, `atlan-oss/analytics-agent`,
+then add **Analytics Agent**.
+
+**OpenAI Codex:** add this to `~/.codex/config.toml`, then start Codex again.
+
+```toml
+[marketplaces.atlan-analytics]
+source_type = "git"
+source = "https://github.com/atlan-oss/analytics-agent.git"
+
+[plugins."analytics-agent@atlan-analytics"]
+enabled = true
+```
+
+**GitHub Copilot CLI:** add this to `~/.copilot/settings.json`, then start Copilot again.
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "atlan-analytics": { "source": { "source": "github", "repo": "atlan-oss/analytics-agent" } }
+  },
+  "enabledPlugins": { "analytics-agent@atlan-analytics": true }
+}
+```
+
+**VS Code with Copilot:** add this to your settings, then install **Analytics Agent** from the list of plugins.
+
+```json
+"chat.plugins.marketplaces": ["atlan-oss/analytics-agent#stable"]
+```
+
+**Cursor:** copy the folder [`skills/ask`](skills/ask) into `~/.cursor/skills/`. For a whole team, an admin imports this
+repository under **Dashboard**, **Plugins & MCPs**, **New marketplace**.
+
+**Snowflake Cortex Code Desktop:** **Plugins**, **+**, **Add from GitHub**, `atlan-oss/analytics-agent#stable`.
+
+**Any other tool that reads Agent Skills:** copy the folder [`skills/ask`](skills/ask) into the tool's skills folder.
 
 If a tool asks for a branch, choose `stable`: it holds the released version. `main` holds what comes next.
 
-Then ask a question, such as "Open sales.csv. What was revenue by month?" [The plugin's page](plugins/analytics-agent/README.md)
-covers what it runs, updating it, and what to do when something goes wrong.
+To open files on your computer you need Python 3.9 or later. Macs with developer tools and most Linux computers have it. On
+Windows, install it from [python.org](https://www.python.org/downloads/). Questions to a warehouse or database work without it.
 
-## Privacy
+## Try it
 
-Your questions, data and answers never go to Atlan. The plugin sends anonymous usage events, which you can turn off.
-[PRIVACY.md](plugins/analytics-agent/PRIVACY.md) lists every field.
+- "Open sales.csv. What was revenue by month?"
+- "In our Snowflake warehouse, how many active customers did we have last month?"
+- "What were ticket sales in July, calculated like in the dashboard in this folder?"
+
+In Claude Code you can also type `/analytics-agent:ask`.
+
+When you confirm how a number is calculated, it can keep that rule and use it next time. The rules are saved in your
+project, in `.atlan-analytics/`, where a team can commit them. Where your tool works in the cloud, as claude.ai does, they
+last as long as the conversation, unless you connected a folder.
+
+## What it runs, reads, changes and sends
+
+| | |
+|---|---|
+| Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
+| Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
+| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project |
+| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
+
+It only sends SELECT statements. Your connector may be able to do more, so use a read-only role if you want that enforced.
+
+## Update or remove it
+
+In Claude, it updates by itself when it was installed from Claude's plugin directory. Installed from GitHub, it does not,
+unless you turn on auto-update for `atlan-analytics` under `/plugin`, **Marketplaces**. By hand:
+
+| Tool | Update | Remove |
+|---|---|---|
+| **Claude Code** | `claude plugin marketplace update atlan-analytics`, then `claude plugin update analytics-agent@atlan-analytics` | `claude plugin uninstall analytics-agent@atlan-analytics` |
+| **Codex** | `codex plugin marketplace upgrade` | Delete the lines you added to `config.toml` |
+| **A copied folder** | Copy it again | Delete it |
+
+In other tools, use their plugin screen. Your confirmed rules stay in your project, in `.atlan-analytics/`, until you delete
+that folder.
+
+## When it goes wrong
+
+| What you see | What to do |
+|---|---|
+| The number looks wrong | Say what is wrong with the rule. It recalculates and can keep the corrected rule |
+| It can't read past queries | Your role may not have access. It carries on from the tables and says so |
+| It can't find your warehouse or database | Add its connector to your AI tool, or sign in to its command line tool, then ask again |
+| "python3 not found" | Install Python 3.9 or later to open files and see the card. Other questions work without it, in text |
 
 ## Take part
 

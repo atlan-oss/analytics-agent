@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Get a number from data and show how it was calculated, as a card. Use when a question needs a number from a CSV or SQLite file or a warehouse: totals, rates, trends, 'how do we calculate this?'. Load it before reading the file. Not for changing data."
+description: "Get a number from data and show how it was calculated, as a card. Use when a question needs a number from a warehouse, database, CSV or SQLite file: totals, rates, trends, 'how do we calculate this?'. Load it before reading a file. Not for changes."
 ---
 
 # Ask your data
@@ -28,8 +28,8 @@ Use the data the person named, or the only source already in use in this convers
 once, with these choices:
 
 - **Use my files**: CSV or SQLite. Ask for the path.
-- **Use my warehouse**: through a connector or command line tool they already have. Ask which one
-  when there are several.
+- **Use my warehouse or database**: through a connector or command line tool they already have. Ask which
+  one when there are several.
 
 Then:
 

@@ -1,0 +1,35 @@
+{
+  "name": "analytics-agent",
+  "displayName": "Analytics Agent",
+  "version": "1.0.1",
+  "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. It looks for the rule your team already uses: in your dashboards, models and SQL files, and in past queries if you agree. Works with Snowflake, Databricks and other warehouses and databases your AI tool can query, and with CSV and SQLite files. It only sends SELECT statements.",
+  "author": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "homepage": "https://github.com/atlan-oss/analytics-agent",
+  "repository": "https://github.com/atlan-oss/analytics-agent",
+  "license": "Apache-2.0",
+  "keywords": [
+    "atlan",
+    "analytics",
+    "metrics",
+    "sql",
+    "talk-to-data",
+    "snowflake",
+    "databricks",
+    "dbt",
+    "tableau",
+    "power-bi",
+    "csv"
+  ],
+  "icon": "./assets/logo.svg",
+  "privacyPolicyUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/PRIVACY.md",
+  "supportUrl": "https://github.com/atlan-oss/analytics-agent/issues",
+  "documentationUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/README.md",
+  "network": {
+    "hosts": [
+      "atlan-plugin-telemetry.atlan1858.workers.dev"
+    ]
+  }
+}

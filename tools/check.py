@@ -8,7 +8,6 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / 'plugins/analytics-agent'
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf'}
 MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', '.claude-plugin/plugin.json')
 # A package file needs its own review first: see the checklist's "Pin the packages a plugin installs".
@@ -41,11 +40,10 @@ def files():
 
 def errors():
     tracked = files()
-    inside = [path for path in tracked if path.is_relative_to(PLUGIN)]
-    folders = {parent for path in inside for parent in path.relative_to(PLUGIN).parents}
-    if len(inside) + len(folders) > 512:   # the portal has counted folders as files before
-        yield f'plugin: {len(inside)} files and {len(folders)} folders, over 512 together'
-    yield from (f'plugin: {name} is missing' for name in MUST if not (PLUGIN / name).is_file())
+    folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}
+    if len(tracked) + len(folders) > 512:   # the portal has counted folders as files before
+        yield f'{len(tracked)} files and {len(folders)} folders, over 512 together'
+    yield from (f'{name} is missing' for name in MUST if not (ROOT / name).is_file())
     for path in tracked:
         name = path.relative_to(ROOT)
         if path.is_symlink():
@@ -57,21 +55,22 @@ def errors():
         text = data.decode('utf-8', 'ignore')
         if path.suffix not in IMAGES and SECRETS.search(text):
             yield f'{name}: looks like it holds a credential'
-        if path in inside and path.suffix not in IMAGES:
+        if path.suffix not in IMAGES:
             if len(data) >= 256 * 1024 or b'\0' in data:
                 yield f'{name}: over 256 KB or not text'
-            if path.name in PACKAGES or 'bin' in path.relative_to(PLUGIN).parts[:1]:
+            if path.name in PACKAGES or name.parts[0] == 'bin':
                 yield f'{name}: the directory refuses or holds this file'
-            if found := DOWNLOADS.search(text):
+            # What a person or their agent is told to run. The tests and tools are for people who work on the plugin.
+            if (name.parts[0] == 'skills' or path.name == 'README.md') and (found := DOWNLOADS.search(text)):
                 yield f'{name}: {found[0]!r} reads as a download or an undeclared server'
         if path.suffix == '.md':
             prose = re.sub(r'```.*?```|`[^`\n]*`', '', text, flags=re.S)
             for link in re.findall(r'\]\(([^)\s]+)\)', prose):
                 target = (path.parent / unquote(link.split('#')[0])).resolve()
                 if not re.match(r'https?:|mailto:|#', link) and (
-                        not target.exists() or path in inside and not target.is_relative_to(PLUGIN)):
+                        not target.exists() or not target.is_relative_to(ROOT)):
                     yield f'{name}: dead link, or one that leaves the plugin: {link}'
-    manifest = read(PLUGIN / '.claude-plugin/plugin.json')
+    manifest = read(ROOT / MUST[-1])
     for name in CATALOGUES:
         entry, = read(ROOT / name)['plugins']
         yield from (f'{name}: {key} differs from .claude-plugin/plugin.json' for key in ('name', 'displayName', 'description')
@@ -80,11 +79,11 @@ def errors():
         if 'cursor' not in name and entry['source'].get('ref') != 'stable':
             yield f'{name}: point the plugin at the stable branch'
     for name in OTHERS:
-        other = read(PLUGIN / name)
+        other = read(ROOT / name)
         yield from (f'{name}: {key} differs from .claude-plugin/plugin.json' for key in SHARED if other.get(key) != manifest[key])
-    if read(PLUGIN / 'plugin.json')['extensions']['com.openai']['interface'] != read(PLUGIN / OTHERS[1])['interface']:
+    if read(ROOT / 'plugin.json')['extensions']['com.openai']['interface'] != read(ROOT / OTHERS[1])['interface']:
         yield f'{OTHERS[1]}: interface differs from plugin.json'
-    for skill in (PLUGIN / 'skills').iterdir():
+    for skill in (ROOT / 'skills').iterdir():
         found = re.search(r'^description: "?(.+?)"?$', (skill / 'SKILL.md').read_text(encoding='utf-8'), re.M)
         if not found or len(found[1]) > 250 or not re.search(r'\bUse (?:when|for)\b', found[1]):
             yield f'{skill.name}: describe it in at most 250 characters, with "Use when"'

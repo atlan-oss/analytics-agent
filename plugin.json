@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "analytics-agent",
-  "version": "1.0.0",
-  "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. On a warehouse it can follow the queries your team already runs, if you agree. Works on Snowflake, Databricks, and CSV and SQLite files. It only sends SELECT statements.",
+  "version": "1.0.1",
+  "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. It looks for the rule your team already uses: in your dashboards, models and SQL files, and in past queries if you agree. Works with Snowflake, Databricks and other warehouses and databases your AI tool can query, and with CSV and SQLite files. It only sends SELECT statements.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
@@ -18,6 +18,9 @@
     "talk-to-data",
     "snowflake",
     "databricks",
+    "dbt",
+    "tableau",
+    "power-bi",
     "csv"
   ],
   "extensions": {
@@ -25,7 +28,7 @@
       "interface": {
         "displayName": "Analytics Agent",
         "shortDescription": "Ask your data a question and check the answer",
-        "longDescription": "Ask a question about your data in plain English. Analytics Agent first looks for how your team already calculates the number: a rule you confirmed, or the queries your team runs on Snowflake or Databricks, if you agree. Then it answers with the number, the rule behind it and what it is based on. It also opens CSV and SQLite files, and points out what would make a total wrong. It only reads your data, and keeps the rules you confirm in your project.",
+        "longDescription": "Ask a question about your data in plain English. Analytics Agent first looks for how your team already calculates the number: a rule you confirmed, a dashboard, dbt or LookML model or SQL file in your project, or the queries your team runs, if you agree. Then it answers with the number, the rule behind it and what it is based on. It works with Snowflake, Databricks and other warehouses and databases that Codex can query. It also opens CSV and SQLite files, and points out what would make a total wrong. It only reads your data, and keeps the rules you confirm in your project.",
         "developerName": "Atlan",
         "category": "Data & Analytics",
         "capabilities": [
@@ -42,7 +45,7 @@
         "brandColor": "#2026D2",
         "composerIcon": "./assets/logo.svg",
         "logo": "./assets/logo.svg",
-        "privacyPolicyURL": "https://github.com/atlan-oss/analytics-agent/blob/stable/plugins/analytics-agent/PRIVACY.md"
+        "privacyPolicyURL": "https://github.com/atlan-oss/analytics-agent/blob/stable/PRIVACY.md"
       }
     }
   }

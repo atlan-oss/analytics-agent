@@ -72,7 +72,7 @@ The connector may be able to change data. This skill never asks it to.
   'FINISHED' and statement_type = 'SELECT'`. A daily report has a new date in it each day, so group by the text
   without its values: `regexp_replace(statement_text, "'[^']*'|[0-9]+", '?')`. Use that as the `shape` too.
 
-## Another warehouse
+## Another warehouse or database
 
 Use its `information_schema` for tables and columns, and its own documented query history for past
 queries. If it has none you can read, ask whether someone can export past queries to a file.

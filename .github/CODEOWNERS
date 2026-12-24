@@ -1,8 +1,8 @@
 # A pull request needs an approval from an owner of what it changes. The last matching line wins.
 # Each owner needs write access to this repository, or GitHub ignores the line.
-* @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
+* @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria @shubhambatlan
 
 # Release owners. Only they can release a major version (AGENTS.md, "Releasing").
-/plugins/analytics-agent/.claude-plugin/plugin.json @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
-/.github/ @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
-/tools/ @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria
+/.claude-plugin/plugin.json @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria @shubhambatlan
+/.github/ @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria @shubhambatlan
+/tools/ @shivanshpahwa24 @anirudhagarwal-atlan @himanshu-sikaria @shubhambatlan

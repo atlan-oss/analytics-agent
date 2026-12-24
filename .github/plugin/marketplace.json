@@ -10,12 +10,11 @@
   "plugins": [
     {
       "name": "analytics-agent",
-      "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. On a warehouse it can follow the queries your team already runs, if you agree. Works on Snowflake, Databricks, and CSV and SQLite files. It only sends SELECT statements.",
+      "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. It looks for the rule your team already uses: in your dashboards, models and SQL files, and in past queries if you agree. Works with Snowflake, Databricks and other warehouses and databases your AI tool can query, and with CSV and SQLite files. It only sends SELECT statements.",
       "source": {
         "source": "github",
         "repo": "atlan-oss/analytics-agent",
-        "ref": "stable",
-        "path": "plugins/analytics-agent"
+        "ref": "stable"
       }
     }
   ]

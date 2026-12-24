@@ -32,7 +32,13 @@ def is_off():
         or bool(os.environ.get("CI"))
         or bool(os.environ.get("SANDBOX_RUNTIME"))   # Claude Code's sandbox would ask the person to allow the address
         or os.path.lexists(config / "atlan-plugin/telemetry-off")   # the switch of Atlan's other plugins
-        or (PLUGIN.parents[1] / "tools/release.py").exists())       # a checkout of the source, not an installed copy
+        or is_checkout())
+
+
+def is_checkout():
+    """Someone working on the plugin. An installed copy has no git folder, or one that is on the released branch."""
+    git = PLUGIN / ".git"
+    return git.exists() and not (git.is_dir() and (git / "HEAD").read_text(encoding="utf-8").strip() == "ref: refs/heads/stable")
 
 
 def app():

@@ -11,8 +11,8 @@
       "name": "analytics-agent",
       "displayName": "Analytics Agent",
       "source": {
-        "source": "github",
-        "repo": "atlan-oss/analytics-agent",
+        "source": "url",
+        "url": "https://github.com/atlan-oss/analytics-agent.git",
         "ref": "stable"
       },
       "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. It looks for the rule your team already uses: in your dashboards, models and SQL files, and in past queries if you agree. Works with Snowflake, Databricks and other warehouses and databases your AI tool can query, and with CSV and SQLite files. It only sends SELECT statements.",

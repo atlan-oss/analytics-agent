@@ -45,6 +45,9 @@ text, and the text is complete without the card.
 3. For a change to what the agent is told, ask it a real question in a session and read the whole answer.
 4. If the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.
 
+The actions in `.github/workflows/` and the Claude Code version that CI installs are pinned to exact versions. Raise them by
+hand, when a check needs it or a fix matters, to a version that has been out for at least 7 days.
+
 ## Releasing
 
 People, and Claude's directory, follow the `stable` branch. It is always a commit of `main`: the last one that was

@@ -66,6 +66,11 @@ def problem(card):
     return None
 
 
+def has_decimals(values):
+    """Whether these numbers need decimals. A list decides together, so 21 beside 58.47 reads 21.00."""
+    return any(not float(value).is_integer() for value in values if value is not None)
+
+
 def shown(card, value):
     """The number as a person reads it."""
     if value is None:
@@ -82,7 +87,7 @@ def shown(card, value):
     for step, letter in ((1e12, 'T'), (1e9, 'B'), (1e6, 'M')):
         if size >= step * .99995:   # 999,950,000 is 1.0B, not 1000.0M
             return f'{sign}{unit}{size / step:.1f}{letter}'
-    digits = 0 if size >= 100 or float(size).is_integer() else 2
+    digits = 2 if card['decimals'] and size < 1000 else 0
     while digits < 8 and 0 < size < 1 and abs(round(size, digits) - size) > size * .05:
         digits += 1   # a price of 0.004 must not read as nothing
     return f'{sign}{unit}{size:,.{digits}f}'
@@ -170,7 +175,8 @@ def draw(card):
     more = 0
     if not card.get('over_time'):
         rows, more = rows[:SHOWN], max(0, len(rows) - SHOWN)
-    inner = {**card, 'format': card.get('row_format', card['format'])}
+    inner = {**card, 'format': card.get('row_format', card['format']), 'decimals': has_decimals(r[1] for r in rows)}
+    card = {**card, 'decimals': has_decimals([card['value']])}
     chart = '' if not rows else periods(inner, rows) if card.get('over_time') else bars(inner, rows)
     small = lambda text: f'<div class="k">{escape(str(text))}</div>' if text else ''  # noqa: E731
     html = (f'{STYLE}<div class="c">{small(card["title"])}<div class="n">{escape(shown(card, card["value"]))}</div>'

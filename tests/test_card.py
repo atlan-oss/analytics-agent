@@ -67,11 +67,24 @@ class TheNumber(unittest.TestCase):
         self.assertIn('1,204', shown(value=1204, format='number'))
         self.assertIn('3.25', shown(value=3.25, format='number'))
 
-    def test_pennies_show_only_on_small_amounts(self):
+    def test_pennies_show_only_under_a_thousand(self):
         shown = lambda value: card({'title': 'T', 'value': value, 'format': 'money', 'currency': '£'})['text']  # noqa: E731
-        self.assertIn('-£646', shown(-646.5))
-        self.assertNotIn('.', shown(-646.5))
+        self.assertIn('£33,800', shown(33800.4))
+        self.assertNotIn('.', shown(33800.4))
+        self.assertIn('-£646.50', shown(-646.5))
         self.assertIn('£4.99', shown(4.99))
+
+    def test_an_average_reads_the_same_as_in_the_answer(self):
+        made = card({'title': 'Average ticket price', 'value': 111.3, 'format': 'number',
+                     'rows': [['Mallory Arena', 127.87], ['Pemberton Theatre', 58.47], ['The Rusty Anchor', 21.0]]})
+        for shown in (made['html'], made['text']):
+            for written in ('111.30', '127.87', '58.47', '21.00'):
+                self.assertIn(written, shown)
+
+    def test_counts_stay_whole_beside_an_average(self):
+        made = card({'title': 'Tickets per order', 'value': 2.43, 'format': 'number', 'rows': [['Orders', 548]]})
+        self.assertIn(': 2.43', made['text'])
+        self.assertTrue(made['text'].endswith('  548'), made['text'])
 
     def test_currency_codes_read_as_people_write_them(self):
         shown = lambda code: card({'title': 'T', 'value': 1500, 'format': 'money', 'currency': code})['text']  # noqa: E731

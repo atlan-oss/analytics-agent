@@ -66,9 +66,10 @@ def problem(card):
     return None
 
 
-def has_decimals(values):
+def has_decimals(how, values):
     """Whether these numbers need decimals. A list decides together, so 21 beside 58.47 reads 21.00."""
-    return any(not float(value).is_integer() for value in values if value is not None)
+    size = 100 if how == 'rate' else 1
+    return any(not round(value * size, 6).is_integer() for value in map(float, (v for v in values if v is not None)))
 
 
 def shown(card, value):
@@ -77,7 +78,7 @@ def shown(card, value):
         return 'no data'
     if card['format'] in ('rate', 'percent'):
         value = round(value * 100 if card['format'] == 'rate' else value, 6)
-        digits = 0 if value == 0 or abs(value) >= 9.95 else 1
+        digits = 1 if card['decimals'] else 0
         while digits < 4 and abs(value) not in (0, 100) and abs(round(value, digits)) in (0, 100):
             digits += 1   # 99.6% must not read as 100%, nor 0.04% as 0%
         return f'{value:.{digits}f}%'
@@ -126,7 +127,8 @@ def periods(card, rows):
         x = {'start': 0, 'end': 480}.get(side, step * (i + .5))
         return (f'<text x="{x:.0f}" y="{at:.0f}" text-anchor="{side}" font-size="12" '
                 f'fill="var(--text-{colour})">{escape(text)}</text>')
-    named = range(len(rows)) if len(rows) <= SHOWN else (0, last // 2, last)
+    longest = max(len(text) for label, value, _ in rows for text in (label, '' if value is None else shown(card, value)))
+    named = range(len(rows)) if few and longest * 6.4 <= step else (0, last // 2, last)   # a digit is about 6 wide
     marks, lines = [], [[]]
     for i, (label, value, _) in enumerate(rows):
         x = step * (i + .5)
@@ -175,8 +177,9 @@ def draw(card):
     more = 0
     if not card.get('over_time'):
         rows, more = rows[:SHOWN], max(0, len(rows) - SHOWN)
-    inner = {**card, 'format': card.get('row_format', card['format']), 'decimals': has_decimals(r[1] for r in rows)}
-    card = {**card, 'decimals': has_decimals([card['value']])}
+    how = card.get('row_format', card['format'])
+    inner = {**card, 'format': how, 'decimals': has_decimals(how, [r[1] for r in rows])}
+    card = {**card, 'decimals': has_decimals(card['format'], [card['value']])}
     chart = '' if not rows else periods(inner, rows) if card.get('over_time') else bars(inner, rows)
     small = lambda text: f'<div class="k">{escape(str(text))}</div>' if text else ''  # noqa: E731
     html = (f'{STYLE}<div class="c">{small(card["title"])}<div class="n">{escape(shown(card, card["value"]))}</div>'

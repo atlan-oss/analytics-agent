@@ -6,10 +6,10 @@ you already use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code an
 ```text
 You    What's our on-time delivery rate?
 
-Agent  On-time delivery rate: 71%  (5 of 7 finished jobs)
-       Residential  ████████████████████████  100%  2 of 2
-       Civic        ████████████████          67%  2 of 3
-       Farm         ████████████              50%  1 of 2
+Agent  On-time delivery rate: 71.4%  (5 of 7 finished jobs)
+       Residential  ████████████████████████  100.0%  2 of 2
+       Civic        ████████████████          66.7%  2 of 3
+       Farm         ████████████              50.0%  1 of 2
 
        How it's calculated: a finished job is on time if it ended no more than 7 days after its planned date.
        Based on: a query your team ran 36 times in the last 30 days.
@@ -108,7 +108,8 @@ Windows, install it from [python.org](https://www.python.org/downloads/). Questi
 - "In our Snowflake warehouse, how many active customers did we have last month?"
 - "What were ticket sales in July, calculated like in the dashboard in this folder?"
 
-In Claude Code you can also type `/analytics-agent:ask`.
+**The first time, ask for it by name**, such as "use Analytics Agent to open sales.csv", or type `/analytics-agent:ask` in
+Claude Code. If you have many plugins, your tool may not show the model what a new one does until you have used it.
 
 When you confirm how a number is calculated, it can keep that rule and use it next time. The rules are saved in your
 project, in `.atlan-analytics/`, where a team can commit them. Where your tool works in the cloud, as claude.ai does, they
@@ -143,6 +144,7 @@ that folder.
 
 | What you see | What to do |
 |---|---|
+| It answers without the card | It may not have used the plugin. Ask again by name: "use Analytics Agent" |
 | The number looks wrong | Say what is wrong with the rule. It recalculates and can keep the corrected rule |
 | It can't read past queries | Your role may not have access. It carries on from the tables and says so |
 | It can't find your warehouse or database | Add its connector to your AI tool, or sign in to its command line tool, then ask again |

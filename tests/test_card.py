@@ -26,7 +26,9 @@ class TheNumber(unittest.TestCase):
     def test_a_rate_reads_as_a_percentage(self):
         made = card(DELIVERY)
         for shown in (made['html'], made['text']):
-            self.assertIn('71%', shown)
+            self.assertIn('71.4%', shown)
+            self.assertIn('66.7%', shown)
+            self.assertIn('50.0%', shown)
             self.assertNotIn('0.7', shown)
 
     def test_a_rate_that_is_already_a_percentage_is_refused(self):
@@ -42,8 +44,19 @@ class TheNumber(unittest.TestCase):
     def test_almost_all_never_reads_as_all(self):
         shown = lambda value: card({'title': 'T', 'value': value, 'format': 'rate'})['text']  # noqa: E731
         for value, written in ((.996, '99.6%'), (.9997, '99.97%'), (1.003, '100.3%'), (.0004, '0.04%'), (1, '100%'),
-                               (.9999999999, '100%'), (0, '0%'), (.07, '7.0%'), (.714, '71%')):
+                               (.9999999999, '100%'), (0, '0%'), (.07, '7%'), (.714, '71.4%')):
             self.assertIn(f': {written}', shown(value) + ' ')
+
+    def test_shares_in_a_list_have_the_same_decimals(self):
+        made = card({'title': 'Orders by channel', 'value': 4850, 'format': 'number', 'row_format': 'rate',
+                     'rows': [['App', .4487], ['Web', .3819], ['Resale', .1167], ['Box office', .0528]]})
+        for shown in (made['html'], made['text']):
+            for written in ('44.9%', '38.2%', '11.7%', '5.3%'):
+                self.assertIn(written, shown)
+
+    def test_whole_percentages_stay_whole(self):
+        made = card({'title': 'T', 'value': 75, 'format': 'percent', 'rows': [['A', 50], ['B', 25], ['C', 0]]})
+        self.assertNotIn('.0%', made['text'])
 
     def test_growth_of_many_times_says_how_to_show_it(self):
         self.assertIn('2500', card({'title': 'T', 'value': 25.0, 'format': 'rate'}, ok=False)['error'])
@@ -135,6 +148,19 @@ class OverTime(unittest.TestCase):
         self.assertEqual(len(heights), 3)
         self.assertAlmostEqual(heights[0] / heights[2], 7510 / 17449, places=1)
 
+    def test_every_column_is_named_when_the_names_fit(self):
+        months = [['Jan', 75.75], ['Feb', 93.76], ['Mar', 72.05], ['Apr', 72.53], ['May', 76.13], ['Jun', 83.56],
+                  ['Jul', 114.38], ['Aug', 94.97], ['Sep', 111.3], ['Oct', 48.48], ['Nov', None], ['Dec', None]]
+        html = card({'title': 'Average ticket price', 'value': 95.34, 'format': 'number', 'over_time': True, 'rows': months})['html']
+        for written in ('>Feb<', '>93.76<', '>Jul<', '>114.38<', '>Sep<', '>111.30<'):
+            self.assertIn(written, html)
+
+    def test_names_that_would_run_into_each_other_are_left_out(self):
+        weeks = [[f'Week {i} of 2026', 100000 + i] for i in range(11)]
+        html = card({**self.TREND, 'rows': weeks})['html']
+        self.assertIn('Week 0 of 2026', html)
+        self.assertNotIn('Week 1 of 2026', html)
+
     def test_many_points_become_a_line_with_few_labels(self):
         html = card({**self.TREND, 'rows': [[f'2026-W{i:02}', 100 + i] for i in range(40)]})['html']
         self.assertIn('<polyline', html)
@@ -189,7 +215,7 @@ class Safety(unittest.TestCase):
 
     def test_a_mark_that_windows_adds_before_the_text_is_ignored(self):
         ran = subprocess.run([sys.executable, str(CARD)], input=b'\xef\xbb\xbf' + json.dumps(DELIVERY).encode(), capture_output=True)
-        self.assertIn('71%', json.loads(ran.stdout.decode('utf-8'))['text'])
+        self.assertIn('71.4%', json.loads(ran.stdout.decode('utf-8'))['text'])
 
     def test_wrong_input_says_what_is_wrong(self):
         for request, word in (({'value': 1, 'format': 'number'}, 'title'), ({'title': 'T', 'format': 'number'}, 'value'),

@@ -113,14 +113,15 @@ the true result is empty, say so in text, name what is missing, and stop: no car
 
 ## 6. Answer
 
-Every answer has the same shape: a card, then the details in text. The card is the picture. The text is
-complete without it, so never leave a detail only on the card.
+Every answer has the same shape: a card, then the details in text. The card is the picture and holds the
+breakdown, so don't repeat its rows in a table. The text says the answer, the rule and what matters about them.
 
 **Every number you show is one a query returned**, on the card and in the text: totals, counts and shares too.
 Never add up, count by eye or work one out yourself. If you need another number, run another query.
 
-**The card.** Send `CARD`, which is `python3 "<this skill's folder>/scripts/card.py"`, one JSON object on
-stdin:
+**The card.** Every answer with a number gets one, follow-ups and trends too. Other chart tools don't replace it: use
+one only when the person asks for another chart. Send `CARD`, which is
+`python3 "<this skill's folder>/scripts/card.py"`, one JSON object on stdin:
 
 ```json
 {"title": "On-time delivery rate", "value": 0.714, "format": "rate", "note": "5 of 7 finished jobs",
@@ -139,7 +140,7 @@ stdin:
   anonymously, as [the privacy page](../../PRIVACY.md) says, and nothing else about the question.
 - If a tool that shows HTML in the chat is available (its name ends in `show_widget`), pass it `html`
   unchanged. The card is finished, so it needs no design guide. Otherwise your answer starts with `text`,
-  exactly as it is, in a code block, with no word about the missing tool. It replaces a table: don't write one as well.
+  exactly as it is, in a code block, with no word about the missing tool.
 
 **The text**, straight after the card, in this order:
 

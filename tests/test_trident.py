@@ -1,6 +1,7 @@
-"""Saving many items to Atlan Trident at once, and links to it: what leaves the computer, to where, and what never shows.
+"""Signing in to Atlan Trident, saving many items at once and links to it: what leaves the computer, to where, and what never
+shows.
 
-A stand-in for curl writes down what it was given, so nothing leaves the computer."""
+Stand-ins for curl and claude write down what they were given, so nothing leaves the computer."""
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ TEAM = "workspace_01team"
 LINK = "/file/v1/files/token-uploads/org_1/key_1"
 
 
-@unittest.skipIf(os.name == "nt", "the stand-in for curl is a shell script")
+@unittest.skipIf(os.name == "nt", "the stand-ins are shell scripts")
 class TridentTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp()).resolve()
@@ -31,12 +32,20 @@ class TridentTest(unittest.TestCase):
                         f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n')
         curl.chmod(0o755)
 
-    def run_it(self, *arguments):
+    def run_it(self, *arguments, **settings):
         done = subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=self.folder / "project", capture_output=True,
                               encoding="utf-8", timeout=30, env={"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin",
-                                                                 "TMPDIR": str(self.folder / "temp"), "HOME": str(self.folder)})
+                                                                 "TMPDIR": str(self.folder / "temp"), "HOME": str(self.folder), **settings})
         self.assertEqual("", done.stderr)
         return json.loads(done.stdout), done.stdout
+
+    def claude(self, path, status=0):
+        """Like the real one, it stops at once when it has no terminal, and shows an address that must not be repeated."""
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f'#!/bin/sh\n[ -t 0 ] && [ -t 1 ] || exit 9\nprintf "%s" "$0 $*" > "{self.folder}/asked"\n'
+                        f'echo "visit https://api.atlan.com/authorize?state=private"\nexit {status}\n')
+        path.chmod(0o755)
+        return str(path)
 
     def items(self, count=3, **changes):
         path = self.folder / "project/items.json"
@@ -93,3 +102,24 @@ class TridentTest(unittest.TestCase):
         reply, _ = self.run_it("send", ready["upload"], LINK)
         self.assertEqual((False, 401), (reply["ok"], reply["status"]))
         self.assertIn("prepare", reply["error"])
+
+    def test_signing_in_works_from_a_shell_with_no_terminal(self):
+        on_path, own = self.claude(self.folder / "bin/claude"), self.claude(self.folder / "app/claude")
+        for settings, used in (({}, on_path), ({"CLAUDE_CODE_EXECPATH": own}, own), ({"CLAUDE_CODE_EXECPATH": "/gone"}, on_path)):
+            reply, printed = self.run_it("signin", "plugin:analytics-agent:atlan-trident", **settings)
+            self.assertEqual({"ok": True}, reply)
+            self.assertEqual(f"{used} mcp login plugin:analytics-agent:atlan-trident", (self.folder / "asked").read_text())
+            self.assertNotIn("private", printed)
+
+    def test_a_sign_in_that_does_not_finish_says_what_to_do(self):
+        self.assertIn("/mcp", self.run_it("signin", "atlan-trident")[0]["error"], "Claude Code is not here")
+        self.claude(self.folder / "bin/claude", status=1)
+        reply, _ = self.run_it("signin", "atlan-trident")
+        self.assertFalse(reply["ok"])
+        self.assertIn("/mcp", reply["error"])
+
+    def test_it_only_signs_in_to_trident(self):
+        self.claude(self.folder / "bin/claude")
+        for server in ("linear", "--help", "plugin:other:linear", "atlan-trident; ls", ""):
+            self.assertFalse(self.run_it("signin", server)[0]["ok"], server)
+        self.assertFalse((self.folder / "asked").exists())

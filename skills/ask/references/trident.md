@@ -21,10 +21,11 @@ Not signed in: help them once, then carry on with what they asked. Take the firs
 
 - **`atlan-trident` offers an `authenticate` tool:** call it, and give them the link it returns.
 - **Claude Code or the Claude desktop app's Code tab, with a shell:** ask "Shall I open Atlan's sign-in page in your browser?" On a yes,
-  run `claude mcp login <server>` in the background, where `<server>` is the full name in the list of servers that need sign-in,
-  such as `plugin:analytics-agent:atlan-trident`. The page opens by itself, and the command ends when they have signed in. Then
-  reconnect the server if the app has a tool for that, try `registry__list_workspaces`, and carry on without waiting for a word
-  from them. If the command doesn't know the server, or the tools still don't show, use the next line.
+  run `python3 "<this skill's folder>/scripts/trident.py" signin <server>` in the background, where `<server>` is the full name in
+  the list of servers that need sign-in, such as `plugin:analytics-agent:atlan-trident`. Don't run `claude mcp login` yourself: from
+  an AI tool's shell it fails, and can sign them out. The page opens by itself, and the command ends when they have signed in. Then
+  search for the tools by the server's name, or reconnect it if the app has a tool for that. Try `registry__list_workspaces`, and
+  carry on without waiting for a word from them. If the command fails, or the tools still don't show, use the next line.
 - **Claude Code or the Code tab, without one:** "Type `/mcp`, choose **atlan-trident** and sign in in your browser. Then come back
   here and say done."
 - **Claude chat and Cowork:** "Open this plugin's page, and under **Connectors** connect **atlan-trident**. Then say done." On a

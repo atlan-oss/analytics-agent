@@ -50,16 +50,52 @@ It only reads your data.
 
 ## Install
 
-| Tool | How to install |
-|---|---|
-| **Claude Code** | `/plugin install analytics-agent --marketplace atlan-oss/analytics-agent` |
-| **Claude desktop app and claude.ai** | **Customize**, **Plugins**, **Add**, **Add marketplace**: `atlan-oss/analytics-agent`, then add **Analytics Agent** |
-| **OpenAI Codex** | `codex plugin marketplace add atlan-oss/analytics-agent`, then `codex plugin add analytics-agent@atlan-analytics` |
-| **GitHub Copilot CLI** | `copilot plugin marketplace add atlan-oss/analytics-agent`, then `copilot plugin install analytics-agent@atlan-analytics` |
-| **VS Code with Copilot** | Add `atlan-oss/analytics-agent#stable` to the setting `chat.plugins.marketplaces`, then install **Analytics Agent** |
-| **Cursor** | A team admin imports this repository as a team marketplace |
-| **Snowflake Cortex Code Desktop** | **Plugins**, **+**, **Add from GitHub**: `atlan-oss/analytics-agent#stable` |
-| **Any other tool that reads Agent Skills** | Copy the folder [`skills/ask`](skills/ask) into the tool's skills folder |
+It installs straight from this GitHub repository. Where a tool says "marketplace", it means the place a plugin comes from:
+here, this repository.
+
+**Claude Code**
+
+```text
+/plugin install analytics-agent --marketplace atlan-oss/analytics-agent
+```
+
+**Claude desktop app and claude.ai:** **Customize**, **Plugins**, **Add**, **Add marketplace**, `atlan-oss/analytics-agent`,
+then add **Analytics Agent**.
+
+**OpenAI Codex:** add this to `~/.codex/config.toml`, then start Codex again.
+
+```toml
+[marketplaces.atlan-analytics]
+source_type = "git"
+source = "https://github.com/atlan-oss/analytics-agent.git"
+
+[plugins."analytics-agent@atlan-analytics"]
+enabled = true
+```
+
+**GitHub Copilot CLI:** add this to `~/.copilot/settings.json`, then start Copilot again.
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "atlan-analytics": { "source": { "source": "github", "repo": "atlan-oss/analytics-agent" } }
+  },
+  "enabledPlugins": { "analytics-agent@atlan-analytics": true }
+}
+```
+
+**VS Code with Copilot:** add this to your settings, then install **Analytics Agent** from the list of plugins.
+
+```json
+"chat.plugins.marketplaces": ["atlan-oss/analytics-agent#stable"]
+```
+
+**Cursor:** copy the folder [`skills/ask`](skills/ask) into `~/.cursor/skills/`. For a whole team, an admin imports this
+repository under **Dashboard**, **Plugins & MCPs**, **New marketplace**.
+
+**Snowflake Cortex Code Desktop:** **Plugins**, **+**, **Add from GitHub**, `atlan-oss/analytics-agent#stable`.
+
+**Any other tool that reads Agent Skills:** copy the folder [`skills/ask`](skills/ask) into the tool's skills folder.
 
 If a tool asks for a branch, choose `stable`: it holds the released version. `main` holds what comes next.
 
@@ -91,16 +127,17 @@ It only sends SELECT statements. Your connector may be able to do more, so use a
 
 ## Update or remove it
 
-Installed from Claude's plugin directory, it updates by itself. Added from GitHub, it does not, unless you turn on
-auto-update for the `atlan-analytics` marketplace under `/plugin`, **Marketplaces**. To update by hand:
+In Claude, it updates by itself when it was installed from Claude's plugin directory. Installed from GitHub, it does not,
+unless you turn on auto-update for `atlan-analytics` under `/plugin`, **Marketplaces**. By hand:
 
-```text
-claude plugin marketplace update atlan-analytics
-claude plugin update analytics-agent@atlan-analytics
-```
+| Tool | Update | Remove |
+|---|---|---|
+| **Claude Code** | `claude plugin marketplace update atlan-analytics`, then `claude plugin update analytics-agent@atlan-analytics` | `claude plugin uninstall analytics-agent@atlan-analytics` |
+| **Codex** | `codex plugin marketplace upgrade` | Delete the lines you added to `config.toml` |
+| **A copied folder** | Copy it again | Delete it |
 
-To remove it, run `claude plugin uninstall analytics-agent@atlan-analytics`. In another tool, use its own plugin screen or
-commands. Your confirmed rules stay in your project, in `.atlan-analytics/`, until you delete that folder.
+In other tools, use their plugin screen. Your confirmed rules stay in your project, in `.atlan-analytics/`, until you delete
+that folder.
 
 ## When it goes wrong
 

@@ -39,7 +39,8 @@ Then:
   currencies are unclear. When a note says to ask, ask. A file of a few hundred
   MB takes about a minute, so say so.
 - **Excel files**: each sheet is a table. Its notes also give what stood above and below the table, such as a unit, and
-  say when rows or the sheet are hidden. When several sheets could answer, say which one you used. Formulas with no
+  say when rows or the sheet are hidden. When a unit is thousands or millions, multiply in the query, so that 789.2 thousand
+  pounds reads £789,200. When several sheets could answer, say which one you used. Formulas with no
   stored result are missing, not 0: say so, and don't give a total that rests on them. When a file is refused, pass on what
   to do about it.
 - **Warehouse**: read [warehouses](references/warehouses.md) for the one in use. Send only single
@@ -72,13 +73,18 @@ orders is not revenue.
    first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column
    or value it uses is gone, say what changed, and ask before replacing it with `ASK definitions save
    --replace`.
-3. **A released metric in Atlan Trident**, only when its tools are already connected here and the person agrees.
+3. **A definition the team has made official**, for a warehouse: a semantic view in Snowflake or a metric view in
+   Databricks ([warehouses](references/warehouses.md) says how to look), or one that a tool here can list, such as dbt's
+   `list_metrics` or Claude's `list_certified_queries`. Looking needs no question: it reads definitions, not what people
+   ran. Use it as it is, name it in the answer, and never put your own version in its place. If a file or a past query gives
+   another number, that goes under **Good to know**.
+4. **A released metric in Atlan Trident**, only when its tools are already connected here and the person agrees.
    See [Trident](references/trident.md). For files, only when they ask for a team metric.
-4. **A file in the project that calculates it**: a dashboard (`.twb`, `.pbit`), a dbt or LookML model, SQL or a
+5. **A file in the project that calculates it**: a dashboard (`.twb`, `.pbit`), a dbt or LookML model, SQL or a
    README. Look by name and by the measure's words, in the project folder and next to the data only. Open the
    ones that may calculate this measure, and no others. Follow the filters as well as the formula, and name the
    file in the answer. For a warehouse, first check that its tables and columns are there.
-5. **Past queries**, for a warehouse. Follow [past queries](references/past-queries.md) once the person
+6. **Past queries**, for a warehouse. Follow [past queries](references/past-queries.md) once the person
    agrees. **Ask first: as soon as no file has the rule, before you look at the tables, and with no number
    or finding yet. End your turn on the question:** "Before I answer, can I look at the queries your team ran
    in the last 30 days, to see how they calculate this? I read the query text, how often each ran and by how
@@ -86,7 +92,7 @@ orders is not revenue.
    for both at once: "...can I search your released metrics in Atlan Trident, and the queries...". Ask once
    per conversation. Never answer from the tables first and offer this afterwards: the column names rarely
    show the rule, so that number is often wrong, and it is the one people remember.
-6. **The tables alone**, when no such file exists, or when the person says no or past queries can't be read. Use column
+7. **The tables alone**, when no such file exists, or when the person says no or past queries can't be read. Use column
    names, comments and real values, and say in the answer that the rule is yours.
 
 ## 4. Write and run the SQL
@@ -140,8 +146,8 @@ one only when the person asks for another chart. Send `CARD`, which is
   period in order, with `"over_time": true`, and `null` for a period with no data. Leave `rows` out when
   there is nothing to compare.
 - `data`: `snowflake`, `databricks`, `warehouse` for another one, or `file`. `rule`: where the rule came from:
-  `person`, `saved`, `trident`, `past-queries`, `project-file` or `tables`. They are not on the card. The scripts count them
-  anonymously, as [the privacy page](../../PRIVACY.md) says, and nothing else about the question.
+  `person`, `saved`, `official`, `trident`, `past-queries`, `project-file` or `tables`. They are not on the card, except that
+  `tables` adds "Rule not confirmed yet", so whoever sees the card alone knows. The scripts count them anonymously, as [the privacy page](../../PRIVACY.md) says, and nothing else about the question.
 - If a tool that shows HTML in the chat is available (its name ends in `show_widget`), pass it `html`
   unchanged. The card is finished, so it needs no design guide. Otherwise your answer starts with `text`,
   exactly as it is, in a code block, with no word about the missing tool.

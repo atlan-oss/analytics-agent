@@ -238,7 +238,7 @@ class LayoutTest(WorkbookCase):
     def test_details_in_two_columns_above_a_narrow_table(self):
         table, columns = self.open_book([["Report", "Sales"], ["Prepared by", "Ann"], None, ["Region", "Revenue"], ["North", 5]])
         self.assertEqual((["Region", "Revenue"], 1), (list(columns), table["rows"]))
-        self.assertIn("'Prepared by'", str(table["notes"]))
+        self.assertIn("'Prepared by: Ann'", str(table["notes"]))
         _, columns = self.open_book([["Prepared by", "Ann"], None, [None, "Revenue"], ["North", 5]])
         self.assertEqual(["column_1", "Revenue"], list(columns))
 
@@ -249,7 +249,7 @@ class LayoutTest(WorkbookCase):
                 ["Quarterly revenue"], *above,
                 ["Region", "Customers", "Revenue"], ["North", 5, 1000.5], ["South", 6, 1001.5]])
             self.assertEqual((["Region", "Customers", "Revenue"], 2), (list(columns), table["rows"]))
-            self.assertIn("'GBP thousands'", str(table["notes"]))
+            self.assertIn("'Currency: GBP thousands'", str(table["notes"]))
             self.assertEqual([[2002]], self.rows("SELECT sum(Revenue) FROM book"))
 
     def test_years_and_months_can_be_the_names_of_columns(self):
@@ -335,7 +335,7 @@ class LayoutTest(WorkbookCase):
 
     def test_a_total_row_and_a_missing_header_are_noted_as_for_a_csv_file(self):
         table, _ = self.open_book([["Region", "Revenue"], ["North", 5], ["Grand Total", 5]])
-        self.assertIn("may be totals", str(table["notes"]))
+        self.assertIn("may be a total of the others", str(table["notes"]))
         table, _ = self.open_book([["North", 5], ["South", 6]])
         self.assertIn("first row looks like data", str(table["notes"]))
 

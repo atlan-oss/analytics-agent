@@ -457,7 +457,7 @@ class Sheet:
         self.names = self.header_names(header)
         self.tall = {(top, left): bottom for top, left, bottom, _ in self.merged
                      if bottom > top > self.top and left in used}
-        self.note_left_out(first, "above", [value for row in self.head[:first] for value in row.cells.values()])
+        self.note_left_out(first, "above", [together(row.cells.values()) for row in self.head[:first] if row.cells])
         if self.bottom < self.last:
             self.note_left_out(len(self.after), "below", [value for _, value in self.after])
         self.note_the_rest(self.hidden_rows + sum(row.hidden for row in below))
@@ -607,8 +607,14 @@ class Sheet:
         return found
 
 
+def together(values):
+    """The cells of one row as one text, so that a name keeps what stands beside it: "As of: 2026-09-30"."""
+    texts = [written(value) if isinstance(value, float) else " ".join(value.split()).rstrip(":") for value in values]
+    return (": " if len(texts) == 2 else ", ").join(texts)
+
+
 def show(value):
-    text = written(value) if isinstance(value, float) else " ".join(value.split())
+    text = " ".join(value.split())
     return f"'{text[:60]}{'...' if len(text) > 60 else ''}'"
 
 

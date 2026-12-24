@@ -370,8 +370,10 @@ def rows_to_question(long_rows, short_rows, swallowed, totals):
     notes = []
     for column, cells in totals.items():
         shown = " and ".join(f"'{cell}'" for cell in dict.fromkeys((next(iter(cells)), next(reversed(cells)))))
-        notes.append(f"{sum(cells.values())} rows may be totals of the others, such as {shown} in {column}. If they are, leave "
-                     "all of them out, or adding up counts twice")
+        count = sum(cells.values())
+        notes.append(f"{count} rows may be totals of the others, such as {shown} in {column}. If they are, leave all of them out, "
+                     "or adding up counts twice" if count > 1 else
+                     f"1 row may be a total of the others: {shown} in {column}. If it is, leave it out, or adding up counts twice")
     if swallowed:
         notes.append(f"about {swallowed} row{'s seem' if swallowed > 1 else ' seems'} to be missing, put inside one cell by a "
                      "stray quote. "
@@ -434,7 +436,7 @@ def load_table(con, table, name, read, delimiter, notes=(), hints=None):
     con.executemany(f"INSERT INTO {quoted(table)} VALUES ({', '.join('?' * len(readers))})", (
         [use(cell) for use, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in islice(read(), 1, None)))
     notes = [*notes, *found]
-    if not any("may be totals" in note for note in notes):
+    if not any("of the others" in note for note in notes):
         notes += last_row_adds_up(con, table, [column for column, (_, kind, _, _) in columns.items() if kind in ("integer", "number")])
     about = {}
     for place, (column, (label, kind, note, _)) in enumerate(columns.items()):

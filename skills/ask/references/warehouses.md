@@ -27,6 +27,17 @@ The connector may be able to change data. This skill never asks it to.
   ```
 - **Columns:** `select column_name, data_type, comment from <db>.information_schema.columns where
   table_schema = '<SCHEMA>' and table_name = '<TABLE>'`
+- **Official metrics**, in semantic views. Look here before past queries:
+
+  ```sql
+  select semantic_view_schema, semantic_view_name, table_name, name, expression, synonyms, comment
+  from <db>.information_schema.semantic_metrics
+  where name ilike any ('%<WORD_1>%', '%<WORD_2>%') or comment ilike any ('%<word_1>%', '%<word_2>%')
+     or array_to_string(synonyms, ' ') ilike any ('%<word_1>%', '%<word_2>%') limit 50
+  ```
+
+  To use one, name its view: `select <dimension>, agg(<metric>) from <db>.<schema>.<semantic view> group by 1`. Its
+  dimensions are in `information_schema.semantic_dimensions`. The metric already holds its own filters.
 - **Past queries**, in this order, stopping at the first that answers:
   1. A view an admin has made of query texts without user names, if there is one: `select table_catalog,
      table_schema from <db>.information_schema.views where table_name = 'QUERY_SHAPES'`. It holds one row
@@ -64,6 +75,11 @@ The connector may be able to change data. This skill never asks it to.
   `table_name` and `comment`.
 - **Columns:** `select column_name, data_type, comment from <catalog>.information_schema.columns where
   table_schema = '<schema>' and table_name = '<table>'`
+- **Official metrics**, in metric views. Look here before past queries: `select table_catalog, table_schema, table_name,
+  view_definition from system.information_schema.views where view_definition ilike '%measures:%' and (table_name ilike
+  '%<word>%' or view_definition ilike '%<word>%') limit 50`. A definition can be empty when someone else owns the view. If a
+  view found by its name looks right, try `select measure(<column>) from <view>`: it works only on a metric view. To use one:
+  `select <dimension>, measure(<measure>) from <view> group by all`.
 - **Past queries:** first look for a view an admin has made of query texts without user names, in every catalog at
   once: `select table_catalog, table_schema from system.information_schema.views where table_name =
   'query_shapes'`. Its columns are `sql`, `exec` (runs) and `users` (how many people). Without one, use

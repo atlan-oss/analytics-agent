@@ -118,6 +118,20 @@ class TheNumber(unittest.TestCase):
         self.assertEqual(widths(made['html']), [])
 
 
+class WhatItRestsOn(unittest.TestCase):
+    CARD = {'title': 'Opted in to marketing', 'value': 1410, 'format': 'number', 'note': '59.7% of 2,361 customers'}
+
+    def test_a_rule_nobody_confirmed_says_so_on_the_card(self):
+        made = card({**self.CARD, 'data': 'file', 'rule': 'tables'})
+        for shown in (made['html'], made['text']):
+            self.assertIn('Rule not confirmed yet', shown)
+
+    def test_a_rule_the_team_uses_adds_nothing(self):
+        for rule in ('person', 'saved', 'official', 'trident', 'past-queries', 'project-file', None):
+            made = card({**self.CARD, 'rule': rule})
+            self.assertNotIn('confirmed', made['html'] + made['text'])
+
+
 class Comparing(unittest.TestCase):
     def test_bars_are_in_proportion_from_zero(self):
         self.assertEqual([round(w) for w in widths(card(DELIVERY)['html'])], [100, 67, 50])

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,54 @@ class TridentTest(unittest.TestCase):
             self.assertFalse(self.run_it("send", ready["upload"], link)[0]["ok"], link)
         self.assertFalse((self.folder / "args").exists())
         self.assertFalse(self.run_it("send", "../../project", LINK)[0]["ok"])
+
+    def metric(self, **definition):
+        """The share of tickets that were refunded, from a small database: 2 of 5 real ones, and 1 of 4 in September."""
+        with sqlite3.connect(self.folder / "project/tickets.sqlite") as data:
+            data.executescript("""create table if not exists shows(id, city); delete from shows; insert into shows values (1, 'Rome');
+                create table if not exists tickets(id, show, status, sold); delete from tickets;
+                insert into tickets values (1, 1, 'refunded', '2026-09-02'), (2, 1, 'sold', '2026-09-30'), (3, 9, 'sold', '2026-09-10'),
+                    (4, 1, 'sold', '2026-09-11'), (5, 1, 'refunded', '2026-10-01'), (6, 1, 'test', '2026-09-03');""")
+        return {"name": "refund-share", "definition": {
+            "formula": "1.0 * SUM(t.status = 'refunded') / COUNT(*)", "output": {"alias": "refund_share", "datatype": "decimal"},
+            "source": {"entity": "tickets", "alias": "t", "table": "tickets", "timeframe_column": "t.sold"},
+            "mandatory_filters": ["t.status <> 'test'"], **definition}}
+
+    def number(self, *items, dates=()):
+        path = self.folder / "project/upload.json"
+        path.write_text(json.dumps({"items": items}), encoding="utf-8")
+        reply, _ = self.run_it("sql", str(path), *dates)
+        self.assertTrue(reply["ok"], reply)
+        with sqlite3.connect(self.folder / "project/tickets.sqlite") as data:
+            return [data.execute(query["sql"]).fetchone()[0] for query in reply["queries"]]
+
+    def test_a_metric_can_be_run_before_it_is_saved(self):
+        self.assertEqual([0.4], self.number(self.metric()))
+        self.assertEqual([0.25], self.number(self.metric(), dates=("2026-09-01", "2026-10-01")), "the end is not included")
+
+    def test_running_it_shows_a_rule_that_was_carried_over_wrongly(self):
+        """The rule's list of filters can hold what is counted, "refunded only". As a filter of the metric it makes the share 100%."""
+        wrong = self.metric(mandatory_filters=["t.status <> 'test'", "t.status = 'refunded'"])
+        self.assertEqual([0.4, 1.0], self.number(self.metric(), wrong))
+
+    def test_a_join_keeps_the_rows_it_says_it_keeps(self):
+        join = {"name": "s", "to": "shows", "cardinality": "many_to_one", "origin": "analytics-agent"}
+        every, matching = ({**join, "sql": f"{kind} JOIN shows s ON s.id = t.show"} for kind in ("LEFT", "INNER"))
+        self.assertEqual([0.4, 0.5], self.number(self.metric(joins=[every]), self.metric(joins=[matching])))
+
+    def test_a_metric_that_cannot_be_run_says_what_to_correct(self):
+        def refused(item, *dates):
+            path = self.folder / "project/upload.json"
+            path.write_text(json.dumps({"items": [item]}), encoding="utf-8")
+            reply, _ = self.run_it("sql", str(path), *dates)
+            self.assertFalse(reply["ok"])
+            return reply["error"]
+        condition = {"name": "s", "to": "shows", "sql": "s.id = t.show", "cardinality": "many_to_one", "origin": "analytics-agent"}
+        self.assertIn("LEFT JOIN", refused(self.metric(joins=[condition])))
+        self.assertIn("timeframe_column", refused(self.metric(source={"entity": "t", "alias": "t", "table": "tickets"}), "2026-09-01", "2026-10-01"))
+        self.assertIn("2026-09-01", refused(self.metric(), "September", "October"))
+        self.assertIn("'source'", refused({"name": "x", "definition": {}}))
+        self.assertIn("definition", refused({"name": "x"}))
 
     def test_a_link_opens_the_saved_answer(self):
         path = "%2Facme%2Flibrary%2Foutput_01abc%3FsharedFrom%3Dworkspace_01team%26sharedName%3DQ3%2Bchurn%2B%2526%2Bgrowth"

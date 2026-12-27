@@ -174,6 +174,7 @@ Ask it once for each measure, and not for an official definition or a metric fro
 On a yes, save it with `ASK definitions save` and say where the file is. It lives in the project, so a team can
 commit it. Leave the question's own dates and file names out of the rule, and put the currency in its meaning when
 you know it. For open files it runs the rule and refuses one that doesn't work: `gives` is the number without the question's window.
+`not_run` says why it wasn't tried, which is fine for a warehouse rule that you ran there yourself.
 The JSON on stdin:
 
 ```json

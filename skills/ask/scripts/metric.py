@@ -17,14 +17,22 @@ NAME = r'(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[\w$-]+)'
 TABLE = re.compile(rf"\s*({NAME}(?:\s*\.\s*{NAME})*)(?:\s+(?:AS\s+)?({NAME}))?", re.I)
 CLAUSES = re.compile(r"(?:SELECT|FROM|WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|QUALIFY|LIMIT(?=\s+\d)|OFFSET(?=\s+\d)|FETCH(?=\s+(?:FIRST|NEXT)\b)"
                      r"|WINDOW(?=\s+\w+\s+AS\b)|(?:UNION|INTERSECT|EXCEPT|MINUS)(?=\s+(?:ALL|DISTINCT|SELECT)\b|\s*\())\b", re.I)
-AGGREGATE = re.compile(r"\b(?:count|sum|avg|min|max|total|median|mode|std|var|percentile|approx|corr|any_value|listagg|string_agg|array_agg"
-                       r"|group_concat|measure|agg)\w*\s*\(", re.I)
+AGGREGATE = re.compile(r"\b(?:count(?:_?if|a|_big|_distinct|_star)?|sum(?:_?if|_distinct)?|avg(?:_?if)?|mean|min(?:_by|_?if)?|max(?:_by|_?if)?|total|median|mode"
+                       r"|std\w*|var(?:iance|p|_\w+)?|percentile_\w+|quantile\w*|approx_\w+|corr|covar_\w+|any_value|listagg|string_agg|array_agg"
+                       r"|group_concat|hll\w*|bool_and|bool_or|measure|agg)\s*\(", re.I)
 NOT_A_NAME = {"JOIN", "LEFT", "RIGHT", "INNER", "FULL", "OUTER", "CROSS", "NATURAL", "ON", "USING", "LATERAL", "TABLESAMPLE", "SAMPLE", "PIVOT",
               "AT", "END", "NULL", "TRUE", "FALSE", "AS", "WHERE", "GROUP", "ORDER", "HAVING", "UNION", "LIMIT"}
 OPERATORS = {"AND", "OR", "NOT", "IS", "LIKE", "ILIKE", "IN", "BETWEEN", "DISTINCT", "THEN", "ELSE", "WHEN"}
 # Power BI's zero date, 30 December 1899, stands for an empty one and names no period.
-DATE = re.compile(r"'((?!1899-12-30)\d{4}-\d{2}-\d{2})[^']*'")
+MONTH, DAY = "(?:0[1-9]|1[0-2])", "(?:0[1-9]|[12]\\d|3[01])"
+DATES = [re.compile(form, re.I) for form in (
+    rf"'(?!1899-12-30)((?:19|20)\d\d-{MONTH}(?:-{DAY})?)(?!\d)[^']*'", rf"'((?:19|20)\d\d{MONTH}{DAY})'",
+    r"\bdate(?:_from_parts|fromparts)?\s*\(\s*((?:19|20)\d\d\s*,\s*\d+\s*,\s*\d+)\s*\)",
+    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*'%Y'\s*,[^()]*\))\s*[<>=!]+\s*'?((?:19|20)\d\d)\b")]
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Functions that do something, or reach another server, although they stand in a SELECT.
+ACTS = re.compile(r"\bsystem\$|\bpg_(?:terminate|cancel|reload|rotate|switch|promote|advisory|read|write|ls|stat_file|sleep|logical|notify)\w*|\bdblink\w*"
+                  r"|\b(?:setval|nextval|set_config|lo_(?:import|export|unlink|create)|external_query|query_to_xml|xp_\w+|openrowset|opendatasource)\s*\(", re.I)
 WHY_PLAIN = ("A metric is one number from one plain SELECT ... FROM ... WHERE, and this rule {}. Write a version that gives exactly the same "
              "result, with any steps as a subquery inside FROM, and send it as sql. The kept rule stays as it is.")
 
@@ -35,13 +43,17 @@ class NotAMetric(ValueError):
 
 def tokens(text):
     """Each word, sign and quoted piece that stands outside brackets and CASE, with its place."""
-    depth = 0
+    inside, before = [], ""
     for token in TOKENS.finditer(text):
-        word = token[0].upper()
-        depth -= word in (")", "END")
-        if depth == 0:
+        word = token[0].upper() if before != "." else ""   # s.end is a column
+        if word == ")" and inside or word == "END" and inside[-1:] == ["CASE"]:
+            while inside and inside.pop() != ("(" if word == ")" else "CASE"):
+                pass
+        if not inside:
             yield token
-        depth += word in ("(", "CASE")
+        if word in ("(", "CASE"):
+            inside.append(word)
+        before = token[0]
 
 
 def pieces(text, separator):
@@ -83,7 +95,7 @@ def without_alias(item):
     return (item[:last[1].start()].strip(), last[1][0]) if named else (item, None)
 
 
-def problem(found, parts, adds_up):
+def problem(found, parts, selected, adds_up):
     """Why a query is not the plain kind that a metric can hold."""
     if not found or found[0][0] != "SELECT":
         return "starts with WITH or a bracket"
@@ -95,21 +107,31 @@ def problem(found, parts, adds_up):
         return "filters or cuts its result"
     if "LIMIT" in parts and ("GROUP BY" in parts or not adds_up):
         return "cuts its result"
-    return None if adds_up or "GROUP BY" not in parts else "adds nothing up"
+    if not adds_up and ("GROUP BY" in parts or not parts["FROM"].startswith("(")):
+        return "adds nothing up"
+    if "GROUP BY" in parts and any(re.search(r"\bOVER\s*\(", selected[number][0], re.I) for number in adds_up):
+        return "compares its parts with each other, so it means nothing without them"
+    return None
 
 
-def split(sql):
-    """The pieces of a metric in one SELECT, or why there are none."""
+def split(sql, value=None):
+    """The pieces of a metric in one SELECT, or why there are none. `value` names the number, when the query gives several."""
     found = clauses(sql)
     parts = dict(found)
     selected = [without_alias(item) for item in pieces(parts.get("SELECT", ""), ",")]
     adds_up = [number for number, (item, _) in enumerate(selected) if AGGREGATE.search(item)]
-    why = problem(found, parts, adds_up)
+    why = problem(found, parts, selected, adds_up)
     if why:
         raise NotAMetric(WHY_PLAIN.format(why))
+    if len(adds_up) > 1:
+        names = [bare(selected[number][1] or selected[number][0]) for number in adds_up]
+        chosen = [number for number, name in zip(adds_up, names) if value and name.casefold() == value.casefold()]
+        if len(chosen) != 1:
+            raise NotAMetric(f'The rule gives several numbers: {", ".join(names)}. A metric is one of them. Say which, such as "value": "{names[-1]}".')
+        adds_up = chosen + [number for number in adds_up if number != chosen[0]]
     where = parts.get("WHERE", "")
     either = any(token[0].upper() == "OR" for token in tokens(where))
-    return {"selected": selected, "value": adds_up[0] if adds_up else 0, "tables": parts["FROM"], "group": parts.get("GROUP BY"),
+    return {"selected": selected, "value": adds_up[0] if adds_up else 0, "others": adds_up[1:], "tables": parts["FROM"], "group": parts.get("GROUP BY"),
             "filters": [f"({where})"] if either else pieces(where, "AND") if where else []}
 
 
@@ -165,12 +187,29 @@ def kind_of_number(formula):
 
 
 def short_name(name):
-    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
-    return "-".join(re.findall(r"[a-z0-9]+", plain))[:100].strip("-") or "metric-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    """A name for the address of a metric. What it can't hold leaves a mark, so that two names never become one."""
+    plain = unicodedata.normalize("NFKD", name.replace("%", " pct ")).encode("ascii", "ignore").decode("ascii").lower()
+    lost = sum(map(str.isalnum, name)) > sum(map(str.isalnum, plain.replace(" pct ", " ")))
+    mark = [hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]] if lost else []
+    return "-".join(["-".join(re.findall(r"[a-z0-9]+", plain))[:90].strip("-") or "metric", *mark])
 
 
 def fixed_dates(sql):
-    return sorted(set(DATE.findall(sql)))
+    """Every date that is written into a rule. A question's own month must not stay in it."""
+    return sorted({found[1] for form in DATES for found in form.finditer(sql)})
+
+
+def only_reads(sql):
+    """Whether this is one SELECT that only reads. It can come from someone else, and every tool reads quotes in its own way, so anything that
+    could end a text for one tool and not for another is refused."""
+    code = re.sub(QUOTED + r"|--[^\n]*|/\*.*?(?:\*/|\Z)", " ", sql, flags=re.S)
+    if re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"\\['\"`]|\$[A-Za-z_]*\$", sql) or "\\" in code:
+        return False
+    if ";" in sql.rstrip("; \n\t") and re.search(r"(?:#|//|--)[^\n]*['\"`;]|/\*|'''|\"\"\"", sql):
+        return False
+    code = re.sub(r"//[^\n]*", " ", code).strip().rstrip("; \n")
+    return bool(re.match(r"[(\s]*(?:select|with)\b", code, re.I)) and ";" not in code and not ACTS.search(code) and not re.search(
+        r"\binto\b|[()]\s*(?:insert|update|delete|merge)\s+\w|->>\s*(?:select|with|insert|update|delete|merge|create|drop|alter|call|show)\b", code, re.I)
 
 
 def check_shareable(rule, metadata, allowed):

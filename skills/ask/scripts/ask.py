@@ -980,18 +980,8 @@ def read_definitions(project):
         raise AskError(f"{path} cannot be read; it may hold a merge conflict. Fix the file, or move it away.") from None
 
 
-def only_reads(sql):
-    """Whether this is one SELECT. A rule may come from someone else's project, and it is meant to be run."""
-    code = re.sub(TOKENS.pattern + r"|//[^\n]*", " ", sql, flags=re.S).strip().rstrip("; \n")
-    # Other ways to end a text, a client's own commands, and the end of the text that a shell sends.
-    if "$$" in sql or "\\'" in sql or re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"->>\s*\w", code):
-        return False
-    return bool(re.match(r"[(\s]*(?:select|with)\b", code, re.I)) and ";" not in code and not re.search(
-        r"\binto\b|[()]\s*(?:insert|update|delete|merge)\s+\w", code, re.I)
-
-
 def safe_to_follow(item):
-    if "sql" not in item or only_reads(item["sql"]):   # a file someone else wrote can hold anything
+    if "sql" not in item or metric.only_reads(item["sql"]):   # a file someone else wrote can hold anything
         return item
     return {**{field: value for field, value in item.items() if field != "sql"},
             "refused": "Its SQL is not one SELECT, so it was left out. Tell the person, and don't run it."}
@@ -1014,7 +1004,7 @@ def check_definition(given):
             raise AskError(f"{field} must be text, up to {longest} characters.")
     if "sql" not in given and "formula" not in given:
         raise AskError("Give the sql or the formula.")
-    if "sql" in given and not only_reads(given["sql"]):
+    if "sql" in given and not metric.only_reads(given["sql"]):
         raise AskError("sql must be one SELECT that only reads.")
     rules = given.get("rules", {})
     if not isinstance(rules, dict) or set(rules) - {"filters", "exclusions", "date_column"}:
@@ -1046,28 +1036,43 @@ def shown(columns, rows):
 
 
 def is_about_open_data(project, rule):
-    """Whether a rule names the open files or their tables. A warehouse table can have the same name as a file."""
+    """Whether a rule says that it belongs to the open files."""
     try:
         source, database = opened(project)
     except AskError:
         return False
     text = rule.get("source", "").casefold()
-    if any(name.casefold() in text for name in (source["name"], *(Path(file["path"]).name for file in source["files"]))):
+    if names_a_file(project, rule):
         return True
     words = set(re.findall(r"\w+", re.sub(r"\S*\w\.\w\S*", " ", text)))   # OPERATIONS.PUBLIC.JOBS is not a table here
     with closing(connect(database, RULE_SECONDS)) as con:
         return any(table.casefold() in words for table in list_tables(con)[0])
 
 
+WAREHOUSE = re.compile(r"snowflake|databricks|big ?query|redshift|postgres|warehouse|\w+\.\w+\.\w+", re.I)
+
+
+def names_a_file(project, rule):
+    source = opened(project)[0]
+    return any(name.casefold() in rule.get("source", "").casefold() for name in (source["name"], *(Path(file["path"]).name for file in source["files"])))
+
+
 def try_rule(project, rule):
-    """What a rule gives when its data is open here. One that can't work on that data must not be kept."""
-    if "sql" not in rule or not is_about_open_data(project, rule):
-        return None
+    """What a rule gives when its data is open here: the result, or why it wasn't run. One that can't work on that data must not be kept."""
+    if "sql" not in rule:
+        return None, None
     try:
-        return shown(*run_rule(project, rule["sql"]))
-    except TooSlow:
-        return None
+        return shown(*run_rule(project, rule["sql"])), None
+    except TooSlow as error:
+        return None, str(error)
     except AskError as error:
+        try:
+            opened(project)
+        except AskError as closed:
+            return None, str(closed)
+        elsewhere = re.match("There is no table|SQLite could not run|The function|Only one SELECT", str(error)) or WAREHOUSE.search(rule.get("source", ""))
+        if elsewhere and not is_about_open_data(project, rule) or WAREHOUSE.search(rule.get("source", "")) and not names_a_file(project, rule):
+            return None, f"It isn't for the data that is open here ({error})"
         raise AskError(f"This rule doesn't run on the open data, so it is not kept. {error}", **error.details) from None
 
 
@@ -1088,11 +1093,12 @@ def save_definition(project, items, replace):
     if old and not replace:
         raise AskError(f"{old[0]['name']} is already defined. To change it, save again with --replace.",
                        existing=old[0])
-    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": try_rule(project, new)}
+    gives, not_run = try_rule(project, new)
+    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run}
     if old:
         reply["replaced"] = old[0]
         try:
-            reply["gave"] = reply["gives"] and safe_to_follow(old[0]).get("sql") and try_rule(project, old[0])
+            reply["gave"] = gives and safe_to_follow(old[0]).get("sql") and try_rule(project, old[0])[0]
         except AskError:   # the old rule had stopped working
             pass
     dates = metric.fixed_dates(new.get("sql", ""))
@@ -1104,7 +1110,7 @@ def save_definition(project, items, replace):
 
 
 METRIC_REQUEST = {"workspace_id": str, "dialect": str, "question": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
-                  "dimensions": dict}
+                  "dimensions": dict, "value": str}
 
 
 METRIC_WORDS = {str: "text", int: "a whole number from 1", list: "a list of texts", dict: 'names with their column, such as {"region": "s.region"}'}
@@ -1138,15 +1144,20 @@ def make_metric(project, rule):
     sql = asked.get("sql", rule.get("sql"))
     if "sql" not in rule:
         raise AskError("This rule has no SQL yet, so there is nothing to compare a metric with. Keep it again with its SQL.")
-    if not only_reads(rule["sql"]) or not only_reads(sql):
+    if not metric.only_reads(rule["sql"]) or not metric.only_reads(sql):
         raise AskError("Its SQL is not one SELECT that only reads, so it was not run and can't be shared.")
     on_file = asked.get("dialect", "sqlite") == "sqlite"
     try:
-        parts = metric.split(sql)
+        parts = metric.split(sql, asked.get("value"))
         made = metric.build(rule, parts, asked, opened(project)[0]["name"] if on_file else None)
+        # Only what the metric holds: one number, with the rule's breakdown when it has one.
+        one = {**parts, "selected": [each for number, each in enumerate(parts["selected"]) if number not in parts["others"]]}
         if not on_file:
-            return {"ok": True, "compare": {"rule": rule["sql"], "metric": metric.statement(parts)}, "metadata": made}
-        before, after = run_rule(project, rule["sql"]), run_rule(project, metric.statement(parts))
+            named = {"column": parts["selected"][parts["value"]][1]} if parts["others"] else {}
+            return {"ok": True, "compare": {"rule": rule["sql"], "metric": metric.statement(one), **named}, "metadata": made}
+        before, after = run_rule(project, rule["sql"]), run_rule(project, metric.statement(one))
+        if parts["others"]:
+            before = before[0], [[value for number, value in enumerate(row) if number not in parts["others"]] for row in before[1]]
         for called, column in asked.get("dimensions", {}).items():   # each one must be a column that the rule's tables have
             run_rule(project, metric.statement({**parts, "selected": [(column, "part"), parts["selected"][parts["value"]]], "group": column}))
         gives = shown(*run_rule(project, metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})))

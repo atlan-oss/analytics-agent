@@ -61,6 +61,8 @@ For one rule, which the person confirmed and which is saved in the project.
    - `dialect`: the warehouse. Leave it out for files: then the script runs the rule and the metric, and refuses when they differ.
    - **For a warehouse**, the reply holds both queries under `compare`. Run both. Only when they give the same result, go on. Otherwise
      save nothing, and say that this rule can't be shared as a metric yet.
+   - `value`: when the rule gives several numbers, such as a rate and its two parts, the column that is the measure. A metric is one number. `compare` then
+     says which `column` of the rule to look at.
    - An error says what to change. A rule with steps (`WITH`) needs the same calculation as one plain SELECT, in `sql`.
 4. **Save** with `registry__create_artifact`: the kind `metric`, `"full": true`, and `metadata` exactly as printed. Compare `formula`,
    `source.sql` and `mandatory_filters` in the reply with what you sent. A `conflict` means that the workspace already has a metric with

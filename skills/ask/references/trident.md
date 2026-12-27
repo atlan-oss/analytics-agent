@@ -1,47 +1,24 @@
 # Atlan Trident: your team's shared metrics
 
 Trident keeps a team's metrics in one place, where people and AI tools look them up. The plugin brings a connection to it,
-`atlan-trident`. Use it only after a yes, and only for what is below. Everything runs under the person's own sign-in.
+`atlan-trident`. Use it only after a yes, and only for what is below.
 
 ## Contents
 
-- Sign in
+- Before the first call
 - Find a released metric
 - Share a rule with the team
 - Share an answer
 - Save many at once
 
-## Sign in
+## Before the first call
 
-The person is signed in when a tool whose name ends in `registry__list_workspaces` can be called here. It may belong to
-`atlan-trident` or to another Atlan Trident connection they already have: use whichever works, and go by the end of a tool's
-name, since the start differs in each app.
+Read [Connect to Atlan Trident](connect.md): how the person signs in, how to call a tool, and how to choose a workspace. Then, for this skill:
 
-Not signed in: help them once, then carry on with what they asked. Take the first of these that fits:
-
-- **`atlan-trident` offers an `authenticate` tool:** call it, and give them the link it returns.
-- **Claude Code or the Claude desktop app's Code tab, with a shell:** ask "Shall I open Atlan's sign-in page in your browser?" On a yes,
-  run `python3 "<this skill's folder>/scripts/trident.py" signin <server>` in the background, where `<server>` is the full name in
-  the list of servers that need sign-in, such as `plugin:analytics-agent:atlan-trident`. Don't run `claude mcp login` yourself: from
-  an AI tool's shell it fails, and can sign them out. The page opens by itself, and the command ends when they have signed in. Then
-  search for the tools by the server's name, or reconnect it if the app has a tool for that. Try `registry__list_workspaces`, and
-  carry on without waiting for a word from them. If the command fails, or the tools still don't show, use the next line.
-- **Claude Code or the Code tab, without one:** "Type `/mcp`, choose **atlan-trident** and sign in in your browser. Then come back
-  here and say done."
-- **Claude chat and Cowork:** "Open this plugin's page, and under **Connectors** connect **atlan-trident**. Then say done." On a
-  Team or Enterprise plan, an Owner adds it first.
-- **Codex:** "Run `codex mcp login atlan-trident` in a terminal, then start Codex again."
-- **Another tool:** its page for MCP servers.
-
-If they stop, or the sign-in page says their company isn't on Trident yet, say that the rule is safe in their project and can be
-shared later. Don't ask again in this conversation.
-
-**Calls:** make the first one through `mcp__call_read_tool`, with the tool's name, its `arguments` and an `objective`, or with
-`mcp__search_tools`. Send the `session_id` it returns, and a `rationale`, with every call after it. Other people at their company can
-read both texts, so write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use our
-warehouse", never the question, a number or SQL. A tool below that isn't listed here
-runs through `mcp__call_read_tool` or, when it writes, `mcp__call_write_tool`. `TRIDENT` below is
-`python3 "<this skill's folder>/scripts/trident.py"`.
+- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later.
+- **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
+  our warehouse", never SQL.
+- **`TRIDENT`** below is `python3 "<this skill's folder>/scripts/trident.py"`.
 
 ## Find a released metric
 
@@ -62,12 +39,7 @@ For one rule, which the person confirmed and which is saved in the project.
 
 1. **Where.** If the project has `.atlan/share.json`, propose its `workspace` and `workspace_id`: "Save it in <workspace>, as usual?" It
    can also hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing else from it.
-   Otherwise, ask which workspace, by display name. Call `registry__list_workspaces` with `kind` `default` and `limit` 500, and `select`
-   `["personal_workspace_id", "items[].id", "items[].display_name", "items[].can_manage", "items[].visibility"]` beside the arguments.
-   Offer up to three where `can_manage` is true, and the personal one. If they manage none, or none fits, ask what their team's
-   workspace is called and find it in the list. Say who can use it once it's saved: "anyone at your company who
-   opens that workspace" when its `visibility` is `public`, "its members" when it isn't, and "only you" for the personal one. If they
-   wanted their team to have it and choose the personal one, say that the team won't see it there.
+   Otherwise, choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
 3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
@@ -99,8 +71,7 @@ For one rule, which the person confirmed and which is saved in the project.
 5. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
 6. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
 
-To give it to another workspace later, share it again from step 1. If a call is refused because of access, say which workspace
-refused and offer another. Never save anywhere they didn't choose.
+To give it to another workspace later, share it again from step 1.
 
 ## Share an answer
 

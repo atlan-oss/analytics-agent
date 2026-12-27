@@ -10,7 +10,7 @@ The connector may be able to change data. This skill never asks it to.
 ## Through Atlan Trident
 
 When the person is signed in to Trident here and picks it, or has no other way to reach the warehouse and says yes.
-[Trident](trident.md) covers signing in and how to call its tools.
+[Connect to Atlan Trident](connect.md) covers signing in and how to call its tools.
 
 1. Find the tool: `mcp__search_tools` with "read-only SQL query on Snowflake", or the product they use. Never put a table name or
    the question in it. If several fit, ask which, by title.

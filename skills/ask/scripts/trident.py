@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Sign in to Atlan Trident, save many items at once without putting them through the conversation, and link to a saved answer.
+"""Save many items to Atlan Trident at once without putting them through the conversation, and link to a saved answer.
 
-    trident.py signin SERVER                           in Claude Code, open the sign-in page and wait until it is done
     trident.py prepare FILE WORKSPACE_ID               check a file of {"items": [...]} and print what to ask Trident for
     trident.py send UPLOAD LINK                        send it to the link that Trident gave, once
     trident.py link COMPANY OUTPUT_ID WORKSPACE_ID TITLE   print the link that opens a saved answer in the Atlan app
@@ -12,14 +11,12 @@ Standard library and curl only.
 """
 import hashlib
 import json
-import os
 import re
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -31,37 +28,6 @@ START, MOST_ITEMS, MOST_BYTES = "atlan-upload-", 100, 8 * 1024 * 1024
 
 class Refused(Exception):
     pass
-
-
-def drop(screen):
-    try:
-        while os.read(screen, 1024):
-            pass
-    except OSError:   # how Linux says that the other side has closed
-        pass
-
-
-def signin(server):
-    if not re.fullmatch(r"(plugin:[\w-]+:)?atlan-trident", server, re.ASCII):
-        raise Refused("Give the full name of the atlan-trident server, such as plugin:analytics-agent:atlan-trident.")
-    # The app's own copy first: people who only have the desktop app have no other, and an older one can sign them out.
-    claude = shutil.which(os.environ.get("CLAUDE_CODE_EXECPATH") or "claude") or shutil.which("claude")
-    by_hand = "Ask them to type /mcp, choose atlan-trident and sign in there."
-    try:
-        import pty
-    except ImportError:   # Windows
-        claude = None
-    if not claude:
-        raise Refused(f"Sign-in can't be started from here. {by_hand}")
-    # Claude Code only signs in from a terminal, which an AI tool's shell is not, so it gets one. What it prints there holds a
-    # private address: read it, so that the command never waits for a reader, and drop it.
-    screen, terminal = pty.openpty()
-    running = subprocess.Popen([claude, "mcp", "login", server], stdin=terminal, stdout=terminal, stderr=terminal)
-    os.close(terminal)
-    threading.Thread(target=drop, args=(screen,), daemon=True).start()
-    if running.wait():
-        raise Refused(f"Sign-in did not finish. {by_hand}")
-    return {"ok": True}
 
 
 def prepare(name, workspace):
@@ -124,11 +90,11 @@ def link(company, output, workspace, title):
 
 
 def main():
-    commands = {"signin": (signin, 1), "prepare": (prepare, 2), "send": (send, 2), "link": (link, 4)}
+    commands = {"prepare": (prepare, 2), "send": (send, 2), "link": (link, 4)}
     try:
         command, count = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, 0))
         if not command or len(sys.argv) != count + 2:
-            raise Refused("Usage: trident.py signin SERVER | prepare FILE WORKSPACE_ID | send UPLOAD LINK | "
+            raise Refused("Usage: trident.py prepare FILE WORKSPACE_ID | send UPLOAD LINK | "
                           "link COMPANY OUTPUT_ID WORKSPACE_ID TITLE")
         reply = command(*sys.argv[2:])
     except Refused as error:

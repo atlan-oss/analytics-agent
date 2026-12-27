@@ -176,6 +176,6 @@ a yes.
 
 **Share it.** When a rule was saved just now, offer this one time in a conversation:
 "Want your team to use the same rule? I can save it to Atlan Trident, where people and AI tools look up your team's metrics."
-On a yes, follow [Trident](references/trident.md), which also covers signing in. On a no, or no answer, leave it. When a rule with a
+On a yes, follow [Trident](references/trident.md), and [connect](references/connect.md) to sign in. On a no, or no answer, leave it. When a rule with a
 `trident` id changes, ask instead: "This rule is in Atlan Trident too. Update it there?" Asked to send or share an answer itself, or
 several rules, follow the same page.

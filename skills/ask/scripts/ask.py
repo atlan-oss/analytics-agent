@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | shared METRIC_ID NAME | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | shared METRIC_ID NAME | declined | remove NAME
 
 Every command prints one JSON object. CSV files are copied into .atlan-analytics/data.sqlite in the
 project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -23,7 +23,7 @@ import tempfile
 import time
 from collections import Counter
 from contextlib import closing, contextmanager
-from datetime import date
+from datetime import date, timedelta
 from itertools import islice, zip_longest
 from pathlib import Path
 
@@ -955,6 +955,15 @@ def check_definition(given):
             raise AskError(f"{field} must be {'text' if field == 'date_column' else 'a list of texts'}.")
 
 
+def may_offer_to_share(project):
+    """Whether to offer sharing a kept rule. After a no, not for a month."""
+    try:
+        said = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))["share_declined"]
+        return date.today() - date.fromisoformat(said) > timedelta(days=30)
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def save_definition(project, items, replace):
     given = read_request('{"name": "Active customers", "meaning": "...", "sql": "SELECT ...", "came_from": "..."}')
     check_definition(given)
@@ -974,7 +983,7 @@ def save_definition(project, items, replace):
                        existing=old[0])
     write_definitions(project, [item for item in items if item not in old] + [new])
     return {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")),
-            **({"replaced": old[0]} if old else {})}
+            "offer_to_share": "trident" not in new and may_offer_to_share(project), **({"replaced": old[0]} if old else {})}
 
 
 def find_definitions(items, text):
@@ -1010,6 +1019,9 @@ def command_definitions(project, options):
                 "all_names": [item["name"] for item in items]}
     if options.action == "save":
         return save_definition(project, items, options.replace)
+    if options.action == "declined":
+        write_json(state_file(project, "offers.json"), {"share_declined": date.today().isoformat()})
+        return {"ok": True, "offer_to_share": False}
     if options.action == "shared" and not re.fullmatch(r"metric_[a-z0-9]{1,60}", options.metric):
         raise AskError("Give the id of the metric in Trident, such as metric_01abc, and then the name of the rule.")
     name = " ".join(" ".join(options.name).split())
@@ -1047,6 +1059,7 @@ def parse(arguments):
     actions.add_parser("list")
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
+    actions.add_parser("declined")
     sharing = actions.add_parser("shared")
     sharing.add_argument("metric")
     sharing.add_argument("name", nargs="+")

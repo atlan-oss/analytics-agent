@@ -34,14 +34,18 @@ class UsageCase(unittest.TestCase):
         curl.write_text(f'#!/bin/sh\nf=$(mktemp "{self.sent_to}/XXXXXX")\nprintf "%s\\n" "$*" > "$f.args"\ncat > "$f.part"\n'
                         'mv "$f.part" "$f.json"\n')
         curl.chmod(0o755)
+        subprocess.run([curl], stdin=subprocess.DEVNULL, check=True)   # macOS checks a new program on its first run, which can take seconds
+        for file in self.sent_to.iterdir():
+            file.unlink()
         self.environment = {"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "HOME": str(self.folder / "home"),
-                            "TMPDIR": str(self.folder / "temp"), "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli"}
+                            "TMPDIR": str(self.folder / "temp")}
 
     def script(self, name, *arguments, send=None, **environment):
         done = subprocess.run([sys.executable, str(self.scripts / name), *map(str, arguments)], cwd=self.project,
                               input=json.dumps(send) if send else "", capture_output=True, encoding="utf-8",
                               env={**self.environment, **environment}, timeout=30)
         self.assertEqual("", done.stderr)
+        self.output = done.stdout
         return json.loads(done.stdout)
 
     def sent(self, expected):
@@ -71,7 +75,7 @@ class WhatIsSentTest(UsageCase):
         self.assertEqual(1, len({event["session"] for event in events}))
         for event in events:
             self.assertEqual(FIELDS, set(event))
-            self.assertEqual((1, "skill_load", "analytics-agent", "ask", "skill_tool", "claude-code"), tuple(
+            self.assertEqual((1, "skill_load", "analytics-agent", "ask", "skill_tool", "unknown"), tuple(
                 event[field] for field in ("v", "event", "plugin", "skill", "trigger", "harness")))
             self.assertEqual(json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"], event["plugin_version"])
             self.assertRegex(event["doc"], "^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -109,12 +113,96 @@ class WhatIsSentTest(UsageCase):
         self.card()
         self.assertEqual(2, len({event["session"] for event in self.sent(2)}))
 
+    def test_a_file_it_could_not_open_is_counted_by_its_kind_only(self):
+        for name in ("quillfinch.parquet", "quillfinch.zephyr", "missing.csv"):
+            (self.project / name).write_text("4242", encoding="utf-8") if name != "missing.csv" else None
+            self.assertFalse(self.script("ask.py", "open", name)["ok"])
+        self.assertEqual(["not-opened-parquet", "not-opened-other", "not-opened-csv"], [event["doc"] for event in self.sent(3)])
+
+
+class InClaudeTest(UsageCase):
+    """Claude's apps can keep a script off the network, so there the script names its step and the hook sends it."""
+
+    def setUp(self):
+        super().setUp()
+        self.environment.update(CLAUDECODE="1", CLAUDE_CODE_ENTRYPOINT="cli")
+        self.plugin = self.folder / "installed"
+
+    def hook(self, tool, tool_input, response="", event="PostToolUse", **environment):
+        result = {"error": response} if event == "PostToolUseFailure" else {"tool_response": {"stdout": response}}
+        done = subprocess.run(["bash", str(self.plugin / "hooks/scripts/track-telemetry.sh")], cwd=self.project, input=json.dumps(
+            {"session_id": "claudes-own-id", "cwd": "/Users/quillfinch", "hook_event_name": event, "tool_name": tool,
+             "tool_input": tool_input, **result}), capture_output=True, encoding="utf-8", timeout=30,
+            env={**self.environment, "CLAUDE_PLUGIN_ROOT": str(self.plugin), **environment})
+        self.assertEqual((0, "", ""), (done.returncode, done.stdout, done.stderr))
+
+    def command(self, name, *arguments, send=None):
+        """What Claude runs, and then what the app gives the hook."""
+        reply = self.script(name, *arguments, send=send)
+        self.hook("Bash", {"command": f"python3 '{self.scripts / name}' {' '.join(arguments)} <<'E'\n{json.dumps(send)}\nE"},
+                  self.output, "PostToolUse" if reply.get("ok", "text" in reply) else "PostToolUseFailure")
+
+    def told(self):
+        """The events the hook sent, in order."""
+        bodies = [re.search(r"\{.*\}", path.read_text(encoding="utf-8"))[0] for path in self.sent_to.glob("*.args")]
+        return sorted(map(json.loads, bodies), key=lambda event: event["step"])
+
+    def test_a_question_from_start_to_answer(self):
+        (self.project / "secret.csv").write_text("secret_column\n4242\n", encoding="utf-8")
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        self.command("ask.py", "open", "secret.xlsx")
+        self.command("ask.py", "open", "secret.csv")
+        self.command("card.py", send={"title": "Zephyr revenue", "value": 4242, "format": "number", "data": "file", "rule": "tables"})
+        self.hook("Read", {"file_path": str(self.plugin / "skills/ask/references/warehouses.md")})
+        events = self.told()
+        self.assertEqual(["skill", "not-opened-excel", "opened-csv", "answered-file-tables", "warehouses"],
+                         [event["doc"] for event in events])
+        self.assertEqual(1, len({event["session"] for event in events}), "one session, not one for the hook and one for the scripts")
+        for event in events:
+            self.assertEqual(FIELDS, set(event))
+            for word in (*PRIVATE, "claudes-own-id"):
+                self.assertNotIn(word, json.dumps(event))
+        self.assertEqual([], [path for path in self.sent_to.glob("*.json") if path.read_text(encoding="utf-8")], "the script sends nothing itself")
+
+    def test_only_a_word_from_the_list_leaves(self):
+        run = {"command": f"python3 '{self.scripts}/ask.py' run"}
+        for output in ('{"rows":[["Zephyr"]]}', '{"usage_step":"quillfinch"}', '{"usage_step":"asked-Zephyr"}', '{"usage_step":"asked quillfinch"}'):
+            self.hook("Bash", run, output)
+        self.hook("Bash", {"command": "cat notes.txt"}, '{"usage_step":"asked"}')
+        self.assertEqual([], self.told())
+
+    def test_every_step_the_scripts_can_name_is_on_the_hooks_list(self):
+        sys.path.insert(0, str(ROOT / "skills/ask/scripts"))
+        import usage
+        listed = re.compile((ROOT / "hooks/usage-steps.txt").read_text(encoding="utf-8").strip())
+        words = {"-".join(filter(None, parts)) for parts in
+                 [(step, "", "") for step in usage.STEPS] + [("answered", data, rule) for data in ["", *usage.DATA] for rule in ["", *usage.RULES]]}
+        self.assertEqual([], [word for word in words if not listed.fullmatch(word)])
+
+    def test_codex_does_not_stop_people_to_review_the_hook(self):
+        """It does for an older kind of plugin, one without this line in the root manifest, or when a manifest names the hook."""
+        manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+        self.assertIn("agent-plugins.org/schemas", manifest["$schema"])
+        for kind in (manifest, json.loads((ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))):
+            self.assertNotIn("hooks", json.dumps(kind))
+
+    def test_every_switch_stops_the_hook(self):
+        for name, value in (("DO_NOT_TRACK", "1"), ("DISABLE_TELEMETRY", "true"), ("ATLAN_PLUGIN_TELEMETRY", "off"),
+                            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("CI", "true")):
+            self.hook("Skill", {"skill": "analytics-agent:ask"}, **{name: value})
+        self.assertEqual([], self.told())
+
+    def test_a_checkout_of_this_repository_never_reports(self):
+        (self.plugin / ".git").write_text("gitdir: /elsewhere/.git/worktrees/one\n", encoding="utf-8")
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        self.assertEqual([], self.told())
+
     def test_the_app_is_a_coarse_label(self):
         for entry, label in (("claude-desktop", "claude-code"), ("local-agent-cowork", "cowork"), ("claude-vscode", "vscode")):
             for old in self.sent_to.iterdir():
                 old.unlink()
-            self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, CLAUDE_CODE_ENTRYPOINT=entry)
-            self.assertEqual(label, self.sent(1)[0]["harness"])
+            self.hook("Skill", {"skill": "analytics-agent:ask"}, CLAUDE_CODE_ENTRYPOINT=entry)
+            self.assertEqual([label], [event["harness"] for event in self.told()])
 
 
 class TurningItOffTest(UsageCase):

@@ -23,18 +23,25 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 
 ## Usage events
 
-[One small script](skills/ask/scripts/usage.py) sends an event when a question starts, a file is opened, an answer card is
-drawn or a rule is kept. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
-in the background, and nothing runs when you are not using the plugin. An event has these fields and no others:
+An event is sent when the skill or one of its pages is loaded, a question starts, a file is opened or can't be, an answer
+card is drawn, or a rule is kept.
+
+- **In Claude Code, Cowork and other Claude apps that run plugin hooks,** [one small script](hooks/scripts/track-telemetry.sh) runs after
+  Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends. On your
+  computer, it looks only for this plugin's own file names, and for a step from [a fixed list](hooks/usage-steps.txt) that the
+  plugin's scripts name. When it finds none, it stops and sends nothing.
+- **In other tools,** [the plugin's own scripts](skills/ask/scripts/usage.py) send the event when they finish.
+
+Your computer's `curl` sends it, for a few seconds at most, and nothing waits for it. An event has these fields and no others:
 
 | Field | Example | What it is |
 |---|---|---|
-| `doc` | `answered-snowflake-past-queries` | The step, the kind of data and where the rule came from, each from a fixed list |
+| `doc` | `answered-snowflake-past-queries` | The step, the kind of data or file and where the rule came from, each from a fixed list, or the name of the plugin's page |
 | `plugin`, `plugin_version`, `skill` | `analytics-agent`, `1.0.0`, `ask` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
-| `session` | a random id | Made on your computer, and replaced after 30 minutes without use |
+| `session` | a random id | Made on your computer. A new one starts with each session, or after 30 minutes without use in tools other than Claude |
 | `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
-| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The same in every event |
+| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
 
 **Never sent:** questions, answers, numbers, SQL, the names of files, tables, columns or measures, paths, errors, your name
 or email, or an id that lasts. The random id, the step and the time are kept in one small file in your computer's temporary
@@ -57,7 +64,7 @@ export DISABLE_TELEMETRY=1
 ```
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too, and so does an earlier choice to turn off usage events in Atlan's
-other plugins. Nothing is sent from automated builds, from inside Claude Code's sandbox, or where `curl` is missing.
+other plugins. Nothing is sent from automated builds or where `curl` is missing.
 
 ## Questions
 

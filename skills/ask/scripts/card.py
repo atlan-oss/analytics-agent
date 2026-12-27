@@ -184,11 +184,11 @@ def main():
         wrong = problem(card)
     except ValueError:
         wrong = 'Send one JSON object on stdin.'
-    out = {'error': wrong} if wrong else draw(card)
+    step = ('answered', card.get('data'), card.get('rule')) if not wrong else (None,)
+    out = {'error': wrong} if wrong else {**draw(card), **usage.for_the_hook(*step)}
     sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode('utf-8') + b'\n')
     sys.stdout.flush()
-    if not wrong:
-        usage.report('answered', card.get('data'), card.get('rule'))
+    usage.report(*step)
     return 1 if wrong else 0
 
 

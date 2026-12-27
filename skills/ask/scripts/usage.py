@@ -3,6 +3,9 @@
 An event says which step was reached, such as "answered-snowflake-past-queries". Every value comes from a fixed list
 in this file or the plugin's own manifest: never a question, a name, a number, a path or an error. ask.py and card.py
 call `report` after their work is done, nothing waits for it, and any problem here is ignored.
+
+Claude's apps can keep a script off the network. There the script only names its step in its output, as `usage_step`,
+and the plugin's hook, hooks/scripts/track-telemetry.sh, sends it.
 """
 import json
 import os
@@ -16,7 +19,10 @@ from pathlib import Path
 
 ADDRESS = "https://atlan-plugin-telemetry.atlan1858.workers.dev/e"
 PLUGIN = Path(__file__).resolve().parents[3]
-STEPS = {"asked", "opened-csv", "opened-sqlite", "answered", "rule-kept", "rule-replaced"}
+KINDS = {".csv": "csv", ".tsv": "csv", ".txt": "csv", ".db": "sqlite", ".db3": "sqlite", ".sqlite": "sqlite", ".sqlite3": "sqlite",
+         ".xls": "excel", ".xlsm": "excel", ".xlsx": "excel", ".parquet": "parquet", ".json": "json", ".jsonl": "json", ".pdf": "pdf"}
+STEPS = {"asked", "opened-csv", "opened-sqlite", *(f"not-opened-{kind}" for kind in (*KINDS.values(), "other")), "answered",
+         "rule-kept", "rule-replaced"}
 DATA = {"snowflake", "databricks", "warehouse", "file"}
 RULES = {"person", "saved", "trident", "past-queries", "project-file", "tables"}
 BREAK = 30 * 60   # Seconds without an event after which a new session begins.
@@ -39,13 +45,6 @@ def is_checkout():
     """Someone working on the plugin. An installed copy has no git folder, or one that is on the released branch."""
     git = PLUGIN / ".git"
     return git.exists() and not (git.is_dir() and (git / "HEAD").read_text(encoding="utf-8").strip() == "ref: refs/heads/stable")
-
-
-def app():
-    entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").lower()
-    if "cowork" in entry or entry.startswith("local-agent"):
-        return "cowork"
-    return "vscode" if "vscode" in entry else "claude-code" if os.environ.get("CLAUDECODE") else "unknown"
 
 
 def find_curl():
@@ -92,17 +91,29 @@ def send(event, curl):
     running.returncode = 0   # Nothing waits for it, and Python need not warn about that.
 
 
+def not_opened(path):
+    return f"not-opened-{KINDS.get(Path(path).suffix.lower(), 'other')}"
+
+
+def in_words(step, data, rule):
+    return "-".join([step, *(word for word, known in ((data, DATA), (rule, RULES)) if isinstance(word, str) and word in known)])
+
+
+def for_the_hook(step, data=None, rule=None):
+    """What a script adds to its output for the plugin's hook in one of Claude's apps."""
+    return {"usage_step": in_words(step, data, rule)} if step in STEPS and os.environ.get("CLAUDECODE") else {}
+
+
 def report(step, data=None, rule=None):
     try:
-        if step not in STEPS or is_off():
+        if step not in STEPS or os.environ.get("CLAUDECODE") or is_off():
             return
         curl, manifest = find_curl(), json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
         if not curl or manifest["name"] != "analytics-agent":   # the skill can be copied into someone else's plugin
             return
-        parts = [step, *(word for word, known in ((data, DATA), (rule, RULES)) if isinstance(word, str) and word in known)]
         session, number, since = next_step()
         send({"v": 1, "event": "skill_load", "plugin": manifest["name"], "plugin_version": manifest["version"], "skill": "ask",
-              "doc": "-".join(parts), "trigger": "skill_tool", "harness": app(),
+              "doc": in_words(step, data, rule), "trigger": "skill_tool", "harness": "unknown",
               "os": {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux"), "session": session, "step": number,
               "secs_since_prev": since}, curl)
     except Exception:  # noqa: BLE001 - an answer never fails because of this

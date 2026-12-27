@@ -98,6 +98,15 @@ class MetricTest(MetricCase):
         reply = self.metric("SELECT strftime('%Y-%m', order_ts) AS month, SUM(amount) AS revenue FROM orders WHERE status = 'paid' GROUP BY 1 ORDER BY 1")
         self.assertEqual(("SUM(amount)", [[180.0]]), (reply["metadata"]["definition"]["formula"], self.number(reply)))
 
+    def test_a_breakdown_by_a_column_of_another_table(self):
+        self.keep("SELECT SUM(o.amount) FROM orders o WHERE o.status = 'paid'", "Paid revenue")
+        rule = "SELECT SUM(o.amount) FROM orders o LEFT JOIN {} ON {} WHERE o.status = 'paid'"
+        reply = self.ask_for("Paid revenue", sql=rule.format("customers c", "c.id = o.customer_id"), dimensions={"Country": "c.country"})
+        self.assertEqual([{"name": "Country", "kind": "categorical", "datatype": "string", "sql": "c.country"}], reply["metadata"]["definition"]["dimensions"])
+        self.assertEqual([[180.0]], self.number(reply))
+        twice = self.ask_for("Paid revenue", sql=rule.format("orders c", "c.customer_id = o.customer_id"), dimensions={"Channel": "c.channel"})
+        self.assertIn("another number", twice["error"], "this join counts an order once for each order of its customer")
+
     def test_a_rule_in_steps_needs_a_plain_version_that_gives_the_same(self):
         self.keep("WITH paid AS (SELECT * FROM orders WHERE status = 'paid') SELECT sum(amount) FROM paid", "Paid revenue")
         self.assertIn("one plain SELECT", self.ask_for("Paid revenue")["error"])

@@ -240,8 +240,8 @@ def build(rule, parts, asked, file=None, maker="analytics-agent"):
         "output": {"alias": column, "datatype": "integer" if kind.startswith("count") else "decimal",
                    **({"unit": asked["unit"]} if asked.get("unit") else {})},
         "source": {"entity": table, "alias": alias, "sql": parts["tables"], **({"timeframe_column": when} if when else {})},
-        **({"dimensions": [{"name": called, "kind": "categorical", "sql": column, "datatype": "string"} for called, column in asked["dimensions"].items()]}
-           if asked.get("dimensions") else {}),
+        **({"dimensions": [{"name": called, "kind": "categorical", "datatype": "string", **({"sql": column} if isinstance(column, str) else column)}
+                           for called, column in asked["dimensions"].items()]} if asked.get("dimensions") else {}),
         "mandatory_filters": parts["filters"], "exclusions": rules.get("exclusions", []),
         "examples": [{"source": maker, "question": asked.get("question") or f"What is our {rule['name']}?", "sql": rule["sql"]}],
         "provenance": {"source": rule.get("came_from", "the person"), "proposed_by": maker}}

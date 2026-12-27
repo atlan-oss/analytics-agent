@@ -55,9 +55,9 @@ For one rule, which the person confirmed and which is saved in the project.
 ```
 
    - `other_names`: other words the team uses for it. Trident finds a metric by its name, meaning and these. Leave them out when you know none.
-   - `unit`: only a currency or unit that the data or the person named.
-   - `dimensions`: the breakdown on the card, when there was one, as its name and its column in the rule's tables. A share stays a fraction, without a
-     unit.
+   - `unit`: only a currency or unit that the data or the person named. A share stays a fraction, without one.
+   - `dimensions`: the breakdowns that people will want, such as the one on the card, each as its name and its column in the rule's tables. For one from
+     another table, also send `sql`: the rule with that table added by a `LEFT JOIN`. It is refused when that changes the number.
    - `dialect`: the warehouse. Leave it out for files: then the script runs the rule and the metric, and refuses when they differ.
    - **For a warehouse**, the reply holds both queries under `compare`. Run both. Only when they give the same result, go on. Otherwise
      save nothing, and say that this rule can't be shared as a metric yet.

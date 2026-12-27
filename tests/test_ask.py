@@ -450,7 +450,8 @@ class MisreadFilesTest(AskCase):
         table, _ = self.open_csv("customer,revenue\nTotally Fresh,200\nSubtotals Ltd,5\nSummer Shop,7\nBo,9\n")
         self.assertNotIn("notes", table)
         table, _ = self.open_csv("customer,revenue\nTotal Wine,100\nAnn,200\n")
-        self.assertIn("may be totals", table["notes"][0])
+        self.assertIn("1 row may be a total of the others", table["notes"][0])
+        self.assertEqual(1, len(table["notes"]))
 
     def test_a_last_row_that_adds_up_the_others_is_reported_whatever_it_is_called(self):
         for last in ("", "Alles", "sum"):
@@ -1067,7 +1068,7 @@ class SourceTest(unittest.TestCase):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"argparse", "collections", "contextlib", "csv", "datetime", "difflib",
                                         "itertools", "json", "math", "os", "pathlib", "re", "sqlite3", "sys",
-                                        "tempfile", "time", "usage"})
+                                        "tempfile", "time", "usage", "workbook"})
 
     def test_no_way_to_run_code_or_reach_out(self):
         names = {node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name)}

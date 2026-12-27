@@ -39,8 +39,8 @@ comes before clever.
 
 ## Writing
 
-Plain words, short sentences, sentence case. Say what happens for the person. An answer is a card, then the details in
-text, and the text is complete without the card.
+Plain words, short sentences, sentence case. Say what happens for the person. An answer is a card with the number and its
+breakdown, then the rule and what matters about it in text.
 
 ## Before a pull request
 

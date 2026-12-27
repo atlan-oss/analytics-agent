@@ -6,7 +6,8 @@ note                   one line under the number, such as "5 of 7 finished jobs"
 rows                   [[label, number, note?], ...] to compare, or one row per period with over_time: true
 format                 rate (0.71 is 71%), percent (71 is 71%), money (with currency), number
 row_format             only when the rows are in another format, such as a count of jobs above their losses
-data, rule             where the number came from, one word each. Not on the card: usage.py counts them
+data, rule             where the number came from, one word each. usage.py counts them. The card shows one of them: that
+                       a rule read from the tables alone (`tables`) is not confirmed yet
 
 The html goes to a tool that shows HTML in the chat. The text is the same card for a terminal. Standard
 library only.
@@ -22,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told 
 import usage  # noqa: E402
 
 SHOWN = 8
+UNCONFIRMED = 'Rule not confirmed yet'
 COLUMNS = 12   # more periods than this become a line
 FORMATS = ('rate', 'percent', 'money', 'number')
 SYMBOLS = {'GBP': '£', 'USD': '$', 'EUR': '€', 'INR': '₹', 'JPY': '¥'}
@@ -32,7 +34,7 @@ STYLE = (
     '.g{display:grid;grid-template-columns:minmax(0,auto) minmax(80px,1fr) auto;gap:8px 12px;align-items:center;margin-top:12px}'
     '.g>:first-child,.l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t{display:flex;height:8px;border-radius:4px;'
     'background:var(--bg-neutral,#0001)}.t i{height:8px;border-radius:4px;background:var(--fill-accent,#2a78d6)}'
-    '.t i.m{background:var(--fill-danger,#c33)}.r{text-align:right}</style>')
+    '.t i.m{background:var(--fill-danger,#c33)}.r{text-align:right}.w{color:var(--text-warning,#8a5a00)}</style>')
 
 
 def is_number(value):
@@ -154,6 +156,8 @@ def periods(card, rows):
 
 def as_text(card, inner, rows, more):
     head = f'{card["title"]}: {shown(card, card["value"])}' + (f'  ({card["note"]})' if card.get('note') else '')
+    if card.get('rule') == 'tables':
+        head += f'\n{UNCONFIRMED}'
     if not rows:
         return head
     low, high = span(inner, rows)
@@ -182,8 +186,9 @@ def draw(card):
     card = {**card, 'decimals': has_decimals(card['format'], [card['value']])}
     chart = '' if not rows else periods(inner, rows) if card.get('over_time') else bars(inner, rows)
     small = lambda text: f'<div class="k">{escape(str(text))}</div>' if text else ''  # noqa: E731
+    doubt = f'<div class="w">{UNCONFIRMED}</div>' if card.get('rule') == 'tables' else ''
     html = (f'{STYLE}<div class="c">{small(card["title"])}<div class="n">{escape(shown(card, card["value"]))}</div>'
-            f'{small(card.get("note"))}{chart}{small(f"and {more} more" if more else "")}</div>')
+            f'{small(card.get("note"))}{doubt}{chart}{small(f"and {more} more" if more else "")}</div>')
     return {'html': html, 'text': as_text(card, inner, rows, more)}
 
 

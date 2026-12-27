@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Answer questions about CSV files or a SQLite database, by reading only.
+"""Answer questions about CSV and Excel files or a SQLite database, by reading only.
 
-    ask.py open PATH... [--table NAME]     open CSV files, folders of them, or one SQLite file
+    ask.py open PATH... [--table NAME]     open CSV and Excel files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
     ask.py definitions list | find WORDS | save [--replace] | shared METRIC_ID NAME | remove NAME
 
-Every command prints one JSON object. CSV files are copied into .atlan-analytics/data.sqlite in the
-project folder; a SQLite file is read where it is. The files a person opens are never written to.
+Every command prints one JSON object. CSV files, and each sheet of an Excel file, are copied into
+.atlan-analytics/data.sqlite in the project folder; a SQLite file is read where it is. The files a person opens are never written to.
 Needs only Python 3.9 or later, and nothing to install. This file uses no network and no other programs. After its
 work it tells usage.py which step was reached.
 """
@@ -30,6 +30,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
 import usage  # noqa: E402
+import workbook  # noqa: E402
 
 STATE_FOLDER = ".atlan-analytics"
 PLUGIN_FOLDER = Path(__file__).resolve().parents[3]
@@ -99,10 +100,12 @@ def write_json(path, value):
         stream.write(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
 
 
-# ---------------------------------------------------------------- reading CSV files
+# ---------------------------------------------------------------- reading CSV and Excel files
 
-PLACEHOLDERS = {"", "-", "n/a", "na", "#n/a", "null", "none", "nan"}
-CURRENCIES = "£$€₹¥"
+PLACEHOLDERS = {"", "-", "n/a", "na", "null", "none", "nan", "#n/a", "#div/0!", "#ref!", "#value!", "#name?", "#num!", "#null!",
+                "#spill!", "#calc!", "#getting_data", "#field!", "#blocked!", "#connect!", "#busy!", "#unknown!",
+                "#####", "1900-01-00"}   # the last two are what Excel shows for a number that is no date
+CURRENCIES = workbook.CURRENCIES
 NUMBERS = {"integer", "number", "shortened", "unclear_number", "unclear_amount", "whole_amount", "amount"}
 DATES = {"date", "datetime", "year_first", "unclear_date", "day_first", "month_first", "other_date"}
 GAP = "[ '\u00a0\u2009\u2019\u202f]"  # Between thousands in many countries: 1 234 or 1'234.
@@ -218,7 +221,7 @@ def bare(kind):
 
 def choose_type(seen, examples):
     """The type that suits every value in a column, a note about it, and how to convert a cell."""
-    filled = {kind: count for kind, count in seen.items() if kind not in ("blank", "placeholder")}
+    filled = {kind: count for kind, count in seen.items() if kind not in ("blank", "placeholder", "no_result")}
     signs = sorted({kind[len(bare(kind)):] for kind in filled} - {""})
     kinds = {bare(kind) for kind in filled}
     if len(signs) > 1:
@@ -248,7 +251,7 @@ def guess_format(path):
         start = stream.read(65_536)
     encoding = "utf-16" if start[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
     if encoding != "utf-16" and b"\0" in start:
-        raise AskError(f"{path.name} is not a text file. Save a spreadsheet as CSV to open it.")
+        raise AskError(f"{path.name} is not a text file. If it is a spreadsheet, save it as .xlsx or CSV to open it.")
     lines = start.decode(encoding, "replace").splitlines()[:50]
 
     def fit(delimiter):
@@ -281,12 +284,13 @@ def simple_name(text, otherwise):
     return "_" + name if name[0].isdigit() or name.lower().startswith("sqlite_") else name
 
 
-def survey(path, encoding, delimiter, decimal="."):
-    """Read a CSV file once to choose each column's type from all of its values, not from a few."""
-    rows = read_rows(path, encoding, delimiter)
+def survey(name, read, delimiter, decimal="."):
+    """Read a file or sheet once to choose each column's type from all of its values, not from a few. `read` starts again
+    at its first row, the header. A number in a sheet is a float, and any other cell is text."""
+    rows = read()
     header = next(rows, None)
     if header is None:
-        raise AskError(f"{path.name} is empty.")
+        raise AskError(f"{name} is empty.")
     kinds, seen, examples = cell_kinds(decimal, delimiter), [Counter() for _ in header], [{} for _ in header]
     long_rows, short_rows, inside, totals = 0, 0, [], {}
     for batch in iter(lambda: list(islice(rows, 5000)), []):
@@ -294,8 +298,11 @@ def survey(path, encoding, delimiter, decimal="."):
         short_rows += sum(len(row) < len(header) for row in batch)
         for place, (counts, example, cells) in enumerate(zip(seen, examples, zip_longest(*batch, fillvalue=""))):
             for cell, count in Counter(cells).items():
-                kind = kind_of(cell.strip(), kinds)
-                if kind == "text" and "\n" in cell and len(header) > 1:
+                if isinstance(cell, float):
+                    kind, cell = workbook.kind_of_number(cell), workbook.written(cell)
+                else:
+                    kind = kind_of(cell.strip(), kinds) if cell != workbook.NO_RESULT else "no_result"
+                if kind == "text" and "\n" in cell and len(header) > 1 and delimiter:
                     inside.append((place, cell))
                 elif kind == "text" and A_TOTAL.fullmatch(cell.strip()):
                     totals.setdefault(place, Counter())[plain(cell.strip(), 40)] += count
@@ -309,7 +316,7 @@ def survey(path, encoding, delimiter, decimal="."):
     if decimal == ",":
         notes.append("numbers were read with a decimal comma, so 1.234,50 is 1234.5")
     elif any(counts["decimal_comma"] for counts in seen):
-        other = survey(path, encoding, delimiter, ",")
+        other = survey(name, read, delimiter, ",")
         if count_numbers(other[0]) > count_numbers(columns):
             return other
     return columns, notes, decimal
@@ -319,7 +326,12 @@ def name_columns(header, seen, examples):
     columns = {}
     for position, (label, counts, example) in enumerate(zip(header, seen, examples), 1):
         name = distinct_name(simple_name(label, f"column_{position}"), columns)
-        columns[name] = (label.strip(), *choose_type(counts, example))
+        kind, note, convert = choose_type(counts, example)
+        if counts["no_result"]:
+            some = f"{counts['no_result']} formulas have" if counts["no_result"] > 1 else "1 formula has"
+            note += (f"{'; ' if note else ''}{some} no stored result and read as empty, not as 0: open the workbook in a spreadsheet "
+                     "program, save it, and open it here again")
+        columns[name] = (label.strip(), kind, note, convert)
     return columns
 
 
@@ -358,8 +370,10 @@ def rows_to_question(long_rows, short_rows, swallowed, totals):
     notes = []
     for column, cells in totals.items():
         shown = " and ".join(f"'{cell}'" for cell in dict.fromkeys((next(iter(cells)), next(reversed(cells)))))
-        notes.append(f"{sum(cells.values())} rows may be totals of the others, such as {shown} in {column}. If they are, leave "
-                     "all of them out, or adding up counts twice")
+        count = sum(cells.values())
+        notes.append(f"{count} rows may be totals of the others, such as {shown} in {column}. If they are, leave all of them out, "
+                     "or adding up counts twice" if count > 1 else
+                     f"1 row may be a total of the others: {shown} in {column}. If it is, leave it out, or adding up counts twice")
     if swallowed:
         notes.append(f"about {swallowed} row{'s seem' if swallowed > 1 else ' seems'} to be missing, put inside one cell by a "
                      "stray quote. "
@@ -388,36 +402,71 @@ def count_numbers(columns):
     return sum(name in ("integer", "number") or "may mean" in note for _, name, note, _ in columns.values())
 
 
-def load_table(con, table, path):
-    """Copy one CSV file into a new table, row by row, and return how its columns were read."""
+def load_csv(con, table, path):
     encoding, delimiter = guess_format(path)
     try:
-        columns, notes, decimal = survey(path, encoding, delimiter)
+        return load_table(con, table, path.name, lambda: read_rows(path, encoding, delimiter), delimiter)
     except UnicodeDecodeError:
-        encoding = "cp1252"
-        columns, notes, decimal = survey(path, encoding, delimiter)
-        notes.append("not in UTF-8, so it was read as Windows text; check any accented letters")
+        loaded = load_table(con, table, path.name, lambda: read_rows(path, "cp1252", delimiter), delimiter)
+        loaded["notes"].append("not in UTF-8, so it was read as Windows text; check any accented letters")
+        return loaded
+
+
+def load_sheet(con, table, sheet, folder):
+    """Copy one sheet of a workbook. Its rows wait in a file without a name, which is gone as soon as it is closed."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", newline="", dir=folder) as copy:
+        sheet.read(copy)
+        return load_table(con, table, sheet.label, sheet.rows, "", sheet.notes, sheet.hints())
+
+
+def load_table(con, table, name, read, delimiter, notes=(), hints=None):
+    """Copy rows into a new table, one by one, and return how its columns were read."""
+    columns, found, decimal = survey(name, read, delimiter)
     storage = {"integer": "INTEGER", "number": "REAL"}
     con.execute(f"CREATE TABLE {quoted(table)} (" + ", ".join(
-        f"{quoted(name)} {storage.get(kind, 'TEXT')}" for name, (_, kind, _, _) in columns.items()) + ")")
+        f"{quoted(column)} {storage.get(kind, 'TEXT')}" for column, (_, kind, _, _) in columns.items()) + ")")
 
     def reader(kind, convert):
+        number = {"integer": int, "number": float}.get(kind, workbook.written)
         if kind == "text":
-            return lambda cell: cell.strip() or None
-        return lambda cell: None if says_nothing(cell.strip()) else convert(cell.strip(), decimal)
+            return lambda cell: number(cell) if isinstance(cell, float) else cell.strip() or None
+        return lambda cell: number(cell) if isinstance(cell, float) else None if says_nothing(cell.strip()) else convert(
+            cell.strip(), decimal)
     readers = [reader(kind, convert) for _, kind, _, convert in columns.values()]
-    rows = islice(read_rows(path, encoding, delimiter), 1, None)
     con.executemany(f"INSERT INTO {quoted(table)} VALUES ({', '.join('?' * len(readers))})", (
-        [read(cell) for read, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in rows))
-    if not any("may be totals" in note for note in notes):
-        notes += last_row_adds_up(con, table, [name for name, (_, kind, _, _) in columns.items() if kind in ("integer", "number")])
-    return {"file": path.name, "notes": notes, "columns": {
-        name: {"type": kind, **({"header": label} if label != name else {}), **({"note": note} if note else {})}
-        for name, (label, kind, note, _) in columns.items()}}
+        [use(cell) for use, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in islice(read(), 1, None)))
+    notes = [*notes, *found]
+    if not any("of the others" in note for note in notes):
+        notes += last_row_adds_up(con, table, [column for column, (_, kind, _, _) in columns.items() if kind in ("integer", "number")])
+    about = {}
+    for place, (column, (label, kind, note, _)) in enumerate(columns.items()):
+        note = "; ".join(filter(None, (note, (hints or {}).get(place))))
+        about[column] = {"type": kind, **({"header": label} if label != column else {}), **({"note": note} if note else {})}
+    return {"file": name, "notes": notes, "columns": about}
+
+
+def tables_in(path, folder, alone):
+    """The tables that a file holds, each with its name and what loads it. Only a workbook can hold more than one."""
+    if path.suffix.lower() not in workbook.ENDINGS:
+        return [(path.stem, lambda con, table: load_csv(con, table, path))]
+    sheets = workbook.Workbook(path).sheets
+
+    def loader(sheet):
+        return lambda con, table: load_sheet(con, table, sheet, folder)
+    return [(path.stem if len(sheets) == 1 else sheet.title if alone else f"{path.stem} {sheet.title}", loader(sheet))
+            for sheet in sheets]
+
+
+def reason(error, path):
+    """Why a file or sheet was left out."""
+    if isinstance(error, OSError):
+        return f"{path.name}: {error.strerror}"
+    return str(error) if isinstance(error, (AskError, workbook.WorkbookError)) else (
+        f"{path.name} changed while it was read. Open it again.")
 
 
 def load_files(project, files):
-    """Copy CSV files into data.sqlite, one table each. A file that cannot be read does not stop the others."""
+    """Copy files into data.sqlite, one table for each file or sheet. One that cannot be read does not stop the others."""
     if sum(path.stat().st_size for path in files) > MAX_CSV_BYTES:
         raise AskError(f"These files are over {MAX_CSV_BYTES // 10 ** 9} GB together. Open fewer of them.")
     loaded, skipped = {}, []
@@ -427,15 +476,21 @@ def load_files(project, files):
             con.execute("PRAGMA synchronous = OFF")
             con.execute("BEGIN")
             for path in files:
-                table = distinct_name(simple_name(path.stem, "table"), loaded)
+                again = [other.name for other in files].count(path.name) > 1
                 try:
-                    loaded[table] = load_table(con, table, path)
-                    if [other.name for other in files].count(path.name) > 1:
-                        loaded[table]["notes"].insert(0, f"from {path.parent.name}/{path.name}")
-                except (AskError, OSError, ValueError) as error:
-                    con.execute(f"DROP TABLE IF EXISTS {quoted(table)}")
-                    skipped.append(str(error) if isinstance(error, AskError) else f"{path.name}: {error.strerror}"
-                                   if isinstance(error, OSError) else f"{path.name} changed while it was read. Open it again.")
+                    tables = tables_in(path, new.parent, len(files) == 1)
+                except (workbook.WorkbookError, OSError) as error:
+                    skipped.append(reason(error, path))
+                    continue
+                for name, load in tables:
+                    table = distinct_name(simple_name(name, "table"), loaded)
+                    try:
+                        loaded[table] = load(con, table)
+                        if again:
+                            loaded[table]["notes"].insert(0, f"from {path.parent.name}/{path.name}")
+                    except (AskError, workbook.WorkbookError, OSError, ValueError) as error:
+                        con.execute(f"DROP TABLE IF EXISTS {quoted(table)}")
+                        skipped.append(reason(error, path))
             if not loaded:
                 raise AskError(" ".join(skipped))
             con.execute("COMMIT")
@@ -615,7 +670,7 @@ def shorten(reply):
 # ---------------------------------------------------------------- the commands: open and run
 
 def fingerprint(path, kind):
-    """How to tell that a file is still the one that was opened. A database may change; a CSV copy goes out of date."""
+    """How to tell that a file is still the one that was opened. A database may change; a copy goes out of date."""
     about = path.stat()
     if kind == "sqlite":
         return {"path": str(path), "id": f"{about.st_dev}-{about.st_ino}"}
@@ -633,7 +688,7 @@ def opened(project):
     project, so nothing it names is touched unless it was written here, for the very file that is there now."""
     path = state_file(project, "source.json")
     if not path.exists():
-        raise AskError("Nothing is open yet. Run `open` with the path of a CSV or SQLite file.")
+        raise AskError("Nothing is open yet. Run `open` with the path of a CSV, Excel or SQLite file.")
     try:
         source = json.loads(path.read_text(encoding="utf-8"))
         if source["written_in"] != this_copy(project):
@@ -650,20 +705,24 @@ def opened(project):
 
 
 def find_files(names):
-    """The files a person named, plus the CSV files directly inside any folder they named."""
+    """The files a person named, plus the CSV and Excel files directly inside any folder they named."""
     files, skipped = [], []
     for name in names:
         path = Path(os.path.abspath(os.path.expanduser(name)))
         if path.is_symlink():
             raise AskError(f"{path.name} is a link. Give the path of the real file: {os.path.realpath(path)}")
+        if path.suffix.lower() in workbook.OTHER_FORMATS and path.exists():   # a Numbers file can be a folder
+            raise AskError(workbook.refusal(path))
         if path.is_dir():
-            inside = [item for item in sorted(path.iterdir())
-                      if item.suffix.lower() in (".csv", ".tsv") and not item.name.startswith(".")]
+            named = [item for item in sorted(path.iterdir()) if not item.name.startswith((".", "~$"))]   # ~$ is Excel's lock file
+            inside = [item for item in named if item.suffix.lower() in {".csv", ".tsv"} | workbook.ENDINGS]
             usable = [item for item in inside if item.is_file() and not item.is_symlink()]
+            older = [workbook.refusal(item) for item in named if item.suffix.lower() in workbook.OTHER_FORMATS]
             if not usable:
-                raise AskError(f"There are no CSV files in {path}.", contains=sorted(os.listdir(path))[:20])
+                raise AskError(" ".join([f"There are no CSV or Excel files in {path}.", *older[:3]]),
+                               contains=sorted(os.listdir(path))[:20])
             files += usable
-            skipped += [f"{item.name}: a link, not followed" for item in inside if item.is_symlink()]
+            skipped += [f"{item.name}: a link, not followed" for item in inside if item.is_symlink()] + older
         elif path.is_file():
             files.append(path)
         else:
@@ -674,12 +733,12 @@ def find_files(names):
 
 def kind_of_files(files):
     for path in files:
-        if path.suffix.lower() not in SQLITE_ENDINGS | CSV_ENDINGS:
+        if path.suffix.lower() not in SQLITE_ENDINGS | CSV_ENDINGS | workbook.ENDINGS:
             raise AskError(f"{path.name} cannot be opened. Use a file ending in "
-                           f"{', '.join(sorted(CSV_ENDINGS | SQLITE_ENDINGS))}; save a spreadsheet as CSV.")
+                           f"{', '.join(sorted(CSV_ENDINGS | workbook.ENDINGS | SQLITE_ENDINGS))}; save another spreadsheet as .xlsx.")
     databases = [path for path in files if path.suffix.lower() in SQLITE_ENDINGS]
     if databases and len(files) > 1:
-        raise AskError("Open one SQLite file at a time, or only CSV files.")
+        raise AskError("Open one SQLite file at a time, or only CSV and Excel files.")
     return "sqlite" if databases else "csv"
 
 

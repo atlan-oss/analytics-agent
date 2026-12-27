@@ -1,8 +1,8 @@
 """Turn a kept rule into a metric for Atlan Trident, straight from the rule's own SQL, so that nobody retypes a formula or a join.
 
 A metric holds the query in pieces: a formula, the tables with their joins, and the filters that always apply. The tables stay in one
-text, exactly as the rule has them, because Trident's list of joins cannot say whether a join is a left join, and that changes the
-number. ask.py puts the pieces together again and compares, before anything is saved. Nothing here runs SQL or reaches a network.
+text, exactly as the rule has them, so that a left join can't turn into another kind on the way, which would change the number. The
+script that calls this puts the pieces together again and compares, before anything is saved. Nothing here runs SQL or reaches a network.
 """
 import hashlib
 import json

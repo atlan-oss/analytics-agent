@@ -32,7 +32,8 @@ Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to
 3. Use a released version only. Skip a rejected or withdrawn one.
 4. Run it as it is, on the person's own data source: `SELECT <formula> FROM <source.sql> WHERE <mandatory_filters, joined with AND>`.
    `source.sql` holds the tables with their joins: don't change a join. Add only the window, filters and breakdown the question needs.
-   An older metric can have `source.table` and a list of `joins` instead, which don't say left or inner. When it matters, say which you took.
+   A metric can have `source.table` and a list of `joins` instead: put each join's `sql` after the table, as it is. One that holds only a
+   condition doesn't say whether it is a left or an inner join: when that matters, say which you took.
 5. In the answer, **Based on** names the metric: "<name>, a released metric in Atlan Trident".
 
 If nothing measures the question, carry on with past queries.
@@ -104,7 +105,8 @@ stays up to date, share its rule instead, and say so when that fits better.
 
 ## Save many at once
 
-For more than five rules, or a list of metrics the person has from another tool. The file goes straight to Trident.
+For more than five rules, or a list of metrics the person has from another tool. The file goes straight to Trident. For two to five, share
+each as above, and ask where only once.
 
 1. Ask where, as in step 1 for one rule. Then list the metrics that workspace has: `registry__list_artifacts` with `kind` `metric`, the
    `workspace_id` and `limit` 500, and `select` `["items[].name", "items[].id"]`.
@@ -129,7 +131,7 @@ For more than five rules, or a list of metrics the person has from another tool.
 ```
 
    `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is `custom`.
-4. Show the names and the count, and wait for a yes. Name the ones the workspace already has, and leave them out unless the person wants
+4. Show the names and the count, and wait for a yes. On a no, delete `upload.json`. Name the ones the workspace already has, and leave them out unless the person wants
    to update them: that is step 5 for one rule.
 5. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
 6. `TRIDENT send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.

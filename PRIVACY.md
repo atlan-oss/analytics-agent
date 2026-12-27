@@ -18,7 +18,8 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 - **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
   count people, your warehouse compares user names, and only the count comes back. The text comes as it was written, so it
   can hold a name or email that someone typed or a dashboard tool added.
-- **Atlan Trident, only if you sign in and agree:** the plugin brings a connection to it, which does nothing until you sign in.
+- **Atlan Trident, only if you sign in and agree:** in Claude, the plugin brings a connection to it. Claude may check that address when
+  it starts, which sends nothing about you or your work. Until you sign in, nothing else happens.
   A search sends the name of what you want to measure, such as "on-time delivery rate", to your organization's Trident. When
   you choose to share a rule with your team, it sends that rule: its name, its meaning, its SQL and the names of the tables and
   columns it uses. When you choose to share an answer, it sends that answer as you see it. It sends neither unless you ask.

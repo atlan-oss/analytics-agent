@@ -127,7 +127,7 @@ and for nothing else here.
 | Runs | Small Python scripts that come with the plugin: two read your files, one draws the answer card, one counts anonymous usage, one sends a file of rules to Atlan Trident when you ask it to. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
 | Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule or an answer, it saves that to the Atlan Trident workspace you choose |
-| Connects | To Atlan Trident, at `api.atlan.com`, only after you sign in |
+| Connects | To Atlan Trident, at `api.atlan.com`, once you sign in. Before that, Claude may only check that address when it starts, and its terminal can say once that a server needs authentication. You can ignore it |
 | Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
 
 It only sends SELECT statements. Your connector may be able to do more, so use a read-only role if you want that enforced.

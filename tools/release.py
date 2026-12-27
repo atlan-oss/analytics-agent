@@ -23,9 +23,9 @@ NAME = 'analytics-agent'
 MANIFEST = '.claude-plugin/plugin.json'
 MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
 # What changes something for the person who uses the plugin. The rest of the repository needs no release.
-PLUGIN = ('skills', 'assets', 'PRIVACY.md', '.mcp.json', 'mcp.json', *MANIFESTS)
+PLUGIN = ('skills', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 # What every Atlan plugin shares, from plugin-kit in atlan-oss/.github. The Release workflow brings it up to date before prepare.
-SHARED = ('skills/ask/references/connect.md', '.mcp.json', 'mcp.json', '.agents/plugins/marketplace.json')
+SHARED = ('skills/ask/references/connect.md', '.mcp.json')
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 LEVELS = ('patch', 'minor')

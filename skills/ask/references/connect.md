@@ -14,14 +14,9 @@ Not signed in: help them once, then carry on with what they asked. Take the firs
 
 - **The search finds a tool that ends in `authenticate`:** call it, and give them the link it returns: "Open this link, sign in, and tell
   me when you're done." The tools then appear in this conversation.
-- **The Claude desktop app's Code tab, with a shell, when this skill has `scripts/signin.py`:** ask "Shall I open Atlan's sign-in page in
-  your browser?" On a yes, run `python3 "<this skill's folder>/scripts/signin.py" <server>` in the background. Copy `<server>` from the
-  list of servers that need sign-in: the full name that ends in `:atlan-trident`. It can hold another plugin's name, because Atlan's
-  plugins share one connection, and only the name in that list works. Don't run `claude mcp login` yourself: from an AI tool's shell it
-  fails, and can sign them out. The page opens by itself, and the command ends when they have signed in. Then reconnect the server with
-  the app's tool for that, and end your turn: "You're signed in. Say go on, and I'll continue." If the command fails, use the next line.
-- **Claude Code or the Code tab, any other case:** "Type `/mcp`, choose the entry that ends in **atlan-trident** and sign in in your
-  browser. Then come back here and say done."
+- **Claude Code in any other case, the desktop app's Code tab too:** "Type `/mcp`, choose the entry that ends in **atlan-trident** and
+  sign in in your browser. Then come back here and say done." The entry can hold another Atlan plugin's name, because they share one
+  connection. Don't run `claude mcp login` yourself: from an AI tool's shell it fails, and can sign them out.
 - **Claude chat and Cowork:** "Open **Plugins**, then this plugin's page. Under **Connectors**, connect the Atlan entry. It may carry the
   name your company gave it. Then say done." On a Team or Enterprise plan, an Owner may have to add it first.
 - **Codex:** "In the app, open Settings, **MCP servers**, and choose **Authenticate** next to atlan-trident. In a terminal, run `codex mcp
@@ -37,8 +32,7 @@ When they are back, look for the tools again. Then:
   Atlan admin has to give them access.
 - **Later, a call says they need to sign in again:** that is normal after some weeks, and the tools can still be listed. Search for
   `atlan-trident authenticate`, or use `/mcp`. Then make the same call again.
-- **They stop, or the page says they're on the list:** their company isn't on Trident yet. Stop the command if it still runs, and don't try
-  another way. Do what the skill itself says for that case. If it says nothing, tell them that nothing is lost and this can be done
+- **They stop, or the page says they're on the list:** their company isn't on Trident yet. Don't try another way. Do what the skill itself says for that case. If it says nothing, tell them that nothing is lost and this can be done
   later, and do the parts of what they asked that don't need Trident. Don't ask again in this conversation.
 
 ## Call a tool

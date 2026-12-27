@@ -8,7 +8,7 @@ comes before clever.
 
 | Folder | What it holds |
 |---|---|
-| `skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and five scripts. This is the plugin |
+| `skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and four scripts. This is the plugin |
 | `plugin.json`, and one in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.cortex-plugin/` | What the plugin is called and which version it is. The one at the root is the shared format, and some tools look for their own. `tools/check.py` keeps them equal |
 | `marketplace.json` in `.claude-plugin/`, `.agents/plugins/`, `.github/plugin/` and `.cursor-plugin/` | Where each tool finds the plugin to install. They send people to the `stable` branch |
 | `tests/` | Tests for the scripts and the release flow |
@@ -28,7 +28,7 @@ comes before clever.
   that sends an event. The plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing
   any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
-  a person with several of them signs in once. The connection, `references/connect.md` and `scripts/signin.py` come from
+  a person with several of them signs in once. The connection and `references/connect.md` come from
   `trident-connect` in `atlan-oss/.github`. Change them there, never here. Name Trident's tools where the skill needs them.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.

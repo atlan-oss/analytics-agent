@@ -137,6 +137,13 @@ class MetricTest(MetricCase):
         self.keep("SELECT sum(net) FROM SALES.PUBLIC.ORDERS", "Net revenue", source="SALES.PUBLIC.ORDERS")
         self.assertIn("dialect", self.ask_for("Net revenue")["error"])
 
+    def test_ways_to_split_it_are_columns_that_work(self):
+        self.keep(PRICE)
+        made = self.ask_for(dimensions={"channel": "o.channel"})["metadata"]["definition"]
+        self.assertEqual([{"name": "channel", "kind": "categorical", "sql": "o.channel", "datatype": "string"}], made["dimensions"])
+        self.assertIn("no column called chanel", self.ask_for(dimensions={"channel": "o.chanel"})["error"])
+        self.assertIn("dimensions must be", self.ask_for(dimensions=["channel"])["error"])
+
     def test_a_changed_rule_becomes_the_next_version(self):
         self.keep(PRICE)
         made = self.ask_for(version=4)["metadata"]

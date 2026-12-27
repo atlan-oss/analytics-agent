@@ -15,7 +15,8 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
 
-- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later.
+- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Run `ASK
+  definitions declined`, so that the next conversation doesn't offer it again.
 - **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
   `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
@@ -40,9 +41,8 @@ If nothing measures the question, carry on with past queries.
 
 For one rule, which the person confirmed and which is saved in the project.
 
-1. **Where.** If the project has `.atlan/share.json`, propose its `workspace` and `workspace_id`: "Save it in <workspace>, as usual?" It
-   can also hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing else from it.
-   Otherwise, choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there.
+1. **Where.** Choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
+   hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing else from it.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
 3. **Make the metric** from the kept rule: `ASK definitions metric <the rule's name>`, with JSON on stdin. Never write or change one by
@@ -50,11 +50,13 @@ For one rule, which the person confirmed and which is saved in the project.
 
 ```json
 {"workspace_id": "workspace_...", "question": "What is our on-time delivery rate?", "other_names": ["OTD", "punctuality"], "unit": "EUR",
- "dialect": "snowflake"}
+ "dialect": "snowflake", "dimensions": {"region": "s.region"}}
 ```
 
    - `other_names`: other words the team uses for it. Trident finds a metric by its name, meaning and these. Leave them out when you know none.
    - `unit`: only a currency or unit that the data or the person named.
+   - `dimensions`: the breakdown on the card, when there was one, as its name and its column in the rule's tables. A share stays a fraction, without a
+     unit.
    - `dialect`: the warehouse. Leave it out for files: then the script runs the rule and the metric, and refuses when they differ.
    - **For a warehouse**, the reply holds both queries under `compare`. Run both. Only when they give the same result, go on. Otherwise
      save nothing, and say that this rule can't be shared as a metric yet.
@@ -66,9 +68,9 @@ For one rule, which the person confirmed and which is saved in the project.
    change, someone else changed it too: show the difference, and ask which one counts. Then make the metric with `"version"` one higher
    than its `definition.version`, and save it with `registry__append_artifact_version` in place of step 4, with that `artifact_id` and
    its `etag` as `if_match`.
-6. **Can people use it yet?** Read it back with `registry__get_artifact` and `"channel": "latest"`, and once more after a few seconds if it
-   isn't there. If it still finds nothing, or the version before, say: "It's saved, but not released yet, so people's AI tools don't use
-   it. Someone who looks after <workspace> can release it in Atlan."
+6. **Can people use it yet?** Read it back with `registry__get_artifact` and `properties` `[]`. When `is_released` is `false`, that workspace releases
+   by hand: "It's saved, but not released yet, so people's AI tools don't use it. Someone who looks after <workspace> can release it in
+   Atlan."
 7. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
 8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
 
@@ -97,8 +99,8 @@ stays up to date, share its rule instead, and say so when that fits better.
    `.atlan/share.json` or an address they gave, add the link that `TRIDENT link <org> <output id> <workspace id> "<title>"` prints.
    Without it, say that they find it in Atlan by its title. Never guess it.
 5. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
-6. Without a `.atlan/share.json`, offer once: "Shall I remember this workspace for next time? Paste the address of your Atlan page too,
-   and I can add a link." On a yes, write it: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations"}`.
+6. When you offer to remember the workspace, as [the page](connect.md) says, ask for one thing more: "Paste the address of your Atlan page too,
+   and I can add a link." With it, the file also holds `org`: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations", "visibility": "public"}`.
 
 ## Save many at once
 
@@ -109,8 +111,9 @@ For more than five rules, or a list of metrics the person has from another tool.
 2. Write a short script that makes `.atlan-analytics/upload.json`: `{"items": [...]}`, all for one workspace, at most 100. For kept rules,
    it runs `ASK definitions metric` for each and collects the `metadata`. Leave out a rule that is refused, or that differs under
    `compare`, and say why. Don't type the items out yourself.
-3. For a list from another tool, the script writes each `metadata` in the form below. Run each once on the data in use. Leave out what
-   fails, and say why. If you can't reach that data, say that the formulas aren't checked.
+3. For a list from another tool, the script writes each `metadata` in the form below. `TRIDENT sql <file>` prints the query that
+   each metric stands for: run them, and compare with a number that the person trusts, or else only see that each one runs. Leave out what fails or
+   differs, and say why. If you can't reach that data, say that the metrics aren't checked.
 
 ```json
 {"name": "on-time-delivery-rate", "display_name": "On-time delivery rate", "workspace_id": "workspace_...",
@@ -127,7 +130,7 @@ For more than five rules, or a list of metrics the person has from another tool.
 
    `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is `custom`.
 4. Show the names and the count, and wait for a yes. Name the ones the workspace already has, and leave them out unless the person wants
-   to update them: that is step 4 for one rule.
+   to update them: that is step 5 for one rule.
 5. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
 6. `TRIDENT send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
 7. Call `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`.

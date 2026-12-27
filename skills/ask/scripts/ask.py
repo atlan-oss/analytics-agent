@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV and Excel files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | metric NAME | shared METRIC_ID NAME | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | metric NAME | shared METRIC_ID NAME | declined | remove NAME
 
 Every command prints one JSON object. CSV files, and each sheet of an Excel file, are copied into
 .atlan-analytics/data.sqlite in the project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -23,7 +23,7 @@ import tempfile
 import time
 from collections import Counter
 from contextlib import closing, contextmanager
-from datetime import date
+from datetime import date, timedelta
 from itertools import islice, zip_longest
 from pathlib import Path
 
@@ -1026,6 +1026,15 @@ def check_definition(given):
             raise AskError(f"{field} must be {'text' if field == 'date_column' else 'a list of texts'}.")
 
 
+def may_offer_to_share(project):
+    """Whether to offer sharing a kept rule. After a no, not for a month."""
+    try:
+        said = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))["share_declined"]
+        return date.today() - date.fromisoformat(said) > timedelta(days=30)
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def run_rule(project, sql):
     """What a rule gives on the open data: its column names and rows."""
     with closing(connect(opened(project)[1], RULE_SECONDS)) as con:
@@ -1091,10 +1100,14 @@ def save_definition(project, items, replace):
         reply["note"] = (f"The rule holds a fixed date, {', '.join(dates)}. Unless it is part of the rule itself, save it again without the "
                          "question's own dates.")
     write_definitions(project, [item for item in items if item not in old] + [new])
-    return {field: value for field, value in reply.items() if value}
+    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": "trident" not in new and may_offer_to_share(project)}
 
 
-METRIC_REQUEST = {"workspace_id": str, "dialect": str, "question": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list}
+METRIC_REQUEST = {"workspace_id": str, "dialect": str, "question": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
+                  "dimensions": dict}
+
+
+METRIC_WORDS = {str: "text", int: "a whole number from 1", list: "a list of texts", dict: 'names with their column, such as {"region": "s.region"}'}
 
 
 def check_metric_request(asked):
@@ -1102,8 +1115,10 @@ def check_metric_request(asked):
         kind = METRIC_REQUEST.get(field)
         if not kind:
             raise AskError(f"A metric is made from the kept rule, so {field} can't be set.", fields=list(METRIC_REQUEST))
-        if type(value) is not kind or not value or kind is int and value < 1 or kind is list and not all(isinstance(item, str) for item in value):
-            raise AskError(f"{field} must be {'a list of texts' if kind is list else 'text' if kind is str else 'a whole number from 1'}.")
+        items = value.items() if kind is dict and isinstance(value, dict) else [value]
+        texts = [text for item in items for text in (item if isinstance(item, (list, tuple)) else [item])]
+        if type(value) is not kind or not value or kind is int and value < 1 or kind is not int and not all(isinstance(text, str) for text in texts):
+            raise AskError(f"{field} must be {METRIC_WORDS[kind]}.")
     if "workspace_id" not in asked:
         raise AskError("Give the workspace_id: the workspace in Trident that the metric goes to.")
     return asked
@@ -1132,6 +1147,8 @@ def make_metric(project, rule):
         if not on_file:
             return {"ok": True, "compare": {"rule": rule["sql"], "metric": metric.statement(parts)}, "metadata": made}
         before, after = run_rule(project, rule["sql"]), run_rule(project, metric.statement(parts))
+        for called, column in asked.get("dimensions", {}).items():   # each one must be a column that the rule's tables have
+            run_rule(project, metric.statement({**parts, "selected": [(column, "part"), parts["selected"][parts["value"]]], "group": column}))
         gives = shown(*run_rule(project, metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})))
     except metric.NotAMetric as error:
         raise AskError(str(error)) from None
@@ -1179,6 +1196,9 @@ def command_definitions(project, options):
                 "all_names": [item["name"] for item in items]}
     if options.action == "save":
         return save_definition(project, items, options.replace)
+    if options.action == "declined":
+        write_json(state_file(project, "offers.json"), {"share_declined": date.today().isoformat()})
+        return {"ok": True, "offer_to_share": False}
     if options.action == "shared" and not re.fullmatch(r"metric_[a-z0-9]{1,60}", options.metric):
         raise AskError("Give the id of the metric in Trident, such as metric_01abc, and then the name of the rule.")
     name = " ".join(" ".join(options.name).split())
@@ -1219,6 +1239,7 @@ def parse(arguments):
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
     actions.add_parser("metric").add_argument("name", nargs="+")
+    actions.add_parser("declined")
     sharing = actions.add_parser("shared")
     sharing.add_argument("metric")
     sharing.add_argument("name", nargs="+")

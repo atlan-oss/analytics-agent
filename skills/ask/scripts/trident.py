@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Save many items to Atlan Trident at once without putting them through the conversation, and link to a saved answer.
 
+    trident.py sql FILE [FROM TO]                      print the query that each metric in the file stands for
     trident.py prepare FILE WORKSPACE_ID               check a file of {"items": [...]} and print what to ask Trident for
     trident.py send UPLOAD LINK                        send it to the link that Trident gave, once
     trident.py link COMPANY OUTPUT_ID WORKSPACE_ID TITLE   print the link that opens a saved answer in the Atlan app
@@ -30,13 +31,47 @@ class Refused(Exception):
     pass
 
 
-def prepare(name, workspace):
+def read_items(name):
     try:
         items = json.loads(Path(name).read_text(encoding="utf-8"))["items"]
     except (OSError, ValueError, KeyError, TypeError):
         raise Refused(f'{name} must be a JSON file such as {{"items": [...]}}.') from None
     if not isinstance(items, list) or not 1 <= len(items) <= MOST_ITEMS:
         raise Refused(f"Give 1 to {MOST_ITEMS} items in one file. Split a longer list.")
+    return items
+
+
+def query(item, dates):
+    """What a tool that finds this metric later would run. If it doesn't give the number that the person confirmed, the metric is wrong."""
+    definition = item["definition"]
+    source, joins = definition["source"], [join["sql"] for join in definition.get("joins", [])]
+    for join in joins:
+        if not re.search(r"\bjoin\b", join, re.I):
+            raise Refused(f"Write the whole join, such as LEFT JOIN table s ON s.id = t.id. This is only a part of it: {join}")
+    conditions = list(definition.get("mandatory_filters", []))
+    if dates:
+        if not source.get("timeframe_column"):
+            raise Refused("This metric has no timeframe_column. Add it, or leave out the dates when the rule has none.")
+        conditions += [f"{source['timeframe_column']} >= '{dates[0]}'", f"{source['timeframe_column']} < '{dates[1]}'"]
+    tables = source.get("sql") or f"{source['table']} {source['alias']}"   # sql is the whole FROM clause, with its joins
+    return "\n".join([f"SELECT {definition['formula']} AS {definition['output']['alias']}", f"FROM {tables}", *joins,
+                      *(["WHERE " + "\n  AND ".join(f"({condition})" for condition in conditions)] if conditions else [])])
+
+
+def sql(name, *dates):
+    if dates and not all(re.fullmatch(r"\d{4}-\d\d-\d\d", day) for day in dates):
+        raise Refused("Give the dates like 2026-09-01 2026-10-01. The second one is not included.")
+    queries = []
+    for item in read_items(name):
+        try:
+            queries.append({"name": item["name"], "sql": query(item, dates)})
+        except (KeyError, TypeError, AttributeError) as missing:
+            raise Refused(f"A metric in {name} has no {missing}, or it isn't the right kind of value.") from None
+    return {"ok": True, "queries": queries}
+
+
+def prepare(name, workspace):
+    items = read_items(name)
     for number, item in enumerate(items, 1):
         for field in ("name", "source_id"):
             if not isinstance(item, dict) or not isinstance(item.get(field), str) or not item[field].strip():
@@ -90,11 +125,11 @@ def link(company, output, workspace, title):
 
 
 def main():
-    commands = {"prepare": (prepare, 2), "send": (send, 2), "link": (link, 4)}
+    commands = {"sql": (sql, (1, 3)), "prepare": (prepare, (2,)), "send": (send, (2,)), "link": (link, (4,))}
     try:
-        command, count = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, 0))
-        if not command or len(sys.argv) != count + 2:
-            raise Refused("Usage: trident.py prepare FILE WORKSPACE_ID | send UPLOAD LINK | "
+        command, count = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, ()))
+        if not command or len(sys.argv) - 2 not in count:
+            raise Refused("Usage: trident.py sql FILE [FROM TO] | prepare FILE WORKSPACE_ID | send UPLOAD LINK | "
                           "link COMPANY OUTPUT_ID WORKSPACE_ID TITLE")
         reply = command(*sys.argv[2:])
     except Refused as error:

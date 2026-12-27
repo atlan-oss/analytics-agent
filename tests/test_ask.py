@@ -14,6 +14,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1026,6 +1027,23 @@ class DefinitionsTest(AskCase):
         self.good("definitions", "save", "--replace", send=dict(self.ACTIVE, meaning="Changed"))
         kept, = self.good("definitions", "list")["definitions"]
         self.assertEqual(("Changed", "metric_01abc"), (kept["meaning"], kept["trident"]))
+
+    def test_sharing_is_not_offered_again_for_a_month_after_a_no(self):
+        def offered(name):
+            return self.good("definitions", "save", send={**self.ACTIVE, "name": name})["offer_to_share"]
+        self.assertTrue(offered("one"))
+        self.good("definitions", "declined")
+        self.assertFalse(offered("two"))
+        kept = self.state / "offers.json"
+        kept.write_text(json.dumps({"share_declined": (date.today() - timedelta(days=31)).isoformat()}), encoding="utf-8")
+        self.assertTrue(offered("three"))
+        kept.write_text("not json", encoding="utf-8")
+        self.assertTrue(offered("four"), "a broken note is no reason to fail")
+
+    def test_a_shared_rule_that_changes_is_not_offered_as_new(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.good("definitions", "shared", "metric_01abc", self.ACTIVE["name"])
+        self.assertFalse(self.good("definitions", "save", "--replace", send=self.ACTIVE)["offer_to_share"])
 
     def test_only_a_kept_rule_and_a_metric_can_be_marked_as_shared(self):
         self.good("definitions", "save", send=self.ACTIVE)

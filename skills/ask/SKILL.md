@@ -185,8 +185,8 @@ The JSON on stdin:
 On a correction, change the rule, run it again, and give the number before and after: "Leaving out resale tickets changes it from
 92.10 to 90.97." Then ask again. Save nothing without a yes, and never a rule that you haven't seen run.
 
-**Share it.** When a rule was saved just now, offer this one time in a conversation:
+**Share it.** When the reply to `save` has `offer_to_share` true, offer this one time in a conversation:
 "Want your team to use the same rule? I can save it to Atlan Trident, where people and AI tools look up your team's metrics."
-On a yes, follow [Trident](references/trident.md), and [connect](references/connect.md) to sign in. On a no, or no answer, leave it. When a rule with a
-`trident` id changes, ask instead: "This rule is in Atlan Trident too. Update it there?" Asked to send or share an answer itself, or
-several rules, follow the same page.
+On a yes, follow [Trident](references/trident.md), and [connect](references/connect.md) to sign in. On a no, run
+`ASK definitions declined` and leave it. When a rule with a `trident` id changes, ask instead: "This rule is in Atlan Trident too. Update it
+there?" Asked to send or share an answer itself, or several rules, follow the same page.

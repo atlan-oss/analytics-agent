@@ -183,9 +183,9 @@ def check_shareable(rule, metadata, allowed):
                          "domain instead, and keep the rule again. Or leave this rule in the project.")
 
 
-def build(rule, parts, asked, file=None):
+def build(rule, parts, asked, file=None, maker="analytics-agent"):
     """What Trident takes for a metric: all of it for a first save, and only what a new version can change when `version` is asked for.
-    `file` is the data's name when it is not a warehouse."""
+    `file` is the data's name when it is not a warehouse, `maker` what the metric came from."""
     formula = parts["selected"][parts["value"]][0]
     name, kind, rules = short_name(rule["name"]), kind_of_number(formula), rule.get("rules", {})
     table, alias = main_table(parts["tables"])
@@ -199,10 +199,12 @@ def build(rule, parts, asked, file=None):
         "output": {"alias": column, "datatype": "integer" if kind.startswith("count") else "decimal",
                    **({"unit": asked["unit"]} if asked.get("unit") else {})},
         "source": {"entity": table, "alias": alias, "sql": parts["tables"], **({"timeframe_column": when} if when else {})},
+        **({"dimensions": [{"name": called, "kind": "categorical", "sql": column, "datatype": "string"} for called, column in asked["dimensions"].items()]}
+           if asked.get("dimensions") else {}),
         "mandatory_filters": parts["filters"], "exclusions": rules.get("exclusions", []),
-        "examples": [{"source": "analytics-agent", "question": asked.get("question") or f"What is our {rule['name']}?", "sql": rule["sql"]}],
-        "provenance": {"source": rule.get("came_from", "the person"), "proposed_by": "analytics-agent"}}
-    metadata = {"name": name, "display_name": rule["name"], "workspace_id": asked["workspace_id"], "source_id": f"analytics-agent/{name}",
+        "examples": [{"source": maker, "question": asked.get("question") or f"What is our {rule['name']}?", "sql": rule["sql"]}],
+        "provenance": {"source": rule.get("came_from", "the person"), "proposed_by": maker}}
+    metadata = {"name": name, "display_name": rule["name"], "workspace_id": asked["workspace_id"], "source_id": f"{maker}/{name}",
             "description": meaning + (("" if meaning.endswith((".", "!", "?")) else ".") + f" Calculated on {file}." if file else ""),
             **({"search_text": ", ".join(asked["other_names"])} if asked.get("other_names") else {}), "definition": definition}
     check_shareable(rule, metadata, asked.get("dates", []))

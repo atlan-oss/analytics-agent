@@ -1,9 +1,0 @@
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
-  "mcpServers": {
-    "atlan-trident": {
-      "type": "streamable-http",
-      "url": "https://api.atlan.com/mcp"
-    }
-  }
-}

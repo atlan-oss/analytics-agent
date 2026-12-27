@@ -4,4 +4,5 @@ release: minor
   so that everyone gets the same number. It asks first, and you choose who sees it. Changing the rule can update it there too.
 - Share an answer, or save many rules at once.
 - Ask about a warehouse that your company connected in Atlan Trident, without setting it up again.
-- The plugin now brings the connection to Atlan Trident. It does nothing until you sign in, and everything else works without it.
+- In Claude, the plugin now brings the connection to Atlan Trident. Claude's terminal can say once that a server needs
+  authentication. You can ignore that: everything else works without signing in.

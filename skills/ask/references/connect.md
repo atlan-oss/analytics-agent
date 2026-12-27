@@ -1,7 +1,7 @@
 <!-- The same in every Atlan plugin. Change it in github.com/atlan-oss/.github, folder plugin-kit, not here. -->
 # Connect to Atlan Trident
 
-This plugin brings a connection, `atlan-trident`. Use it only when the person asked for something that needs it.
+In Claude, this plugin brings a connection, `atlan-trident`. Use it only when the person asked for something that needs it.
 
 1. **Signed in?** Search for `atlan-trident registry__list_workspaces`. A tool that ends in `registry__list_workspaces` means yes, whatever its
    name starts with.
@@ -10,7 +10,8 @@ This plugin brings a connection, `atlan-trident`. Use it only when the person as
    - Claude Code: type `/mcp`.
    - Claude chat and Cowork: this plugin's page, under **Connectors**. The Atlan entry can have the name their company gave it. On a Team or
      Enterprise plan, an Owner may have to add it first.
-   - Codex: Settings, **MCP servers**, **Authenticate**. Then start a new chat.
+   - Codex and any other app: it isn't set up there, so that nobody is asked before they want it. They add it in the app's MCP settings, with
+     the name `atlan-trident` and the address `https://api.atlan.com/mcp`, sign in there, and start a new chat.
 
    Ask them to say done, and search again.
 3. **Still no tools:** they may only show in a new conversation. Give them a message to paste there that holds everything it needs,

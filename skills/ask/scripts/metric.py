@@ -20,7 +20,7 @@ CLAUSES = re.compile(r"(?:SELECT|FROM|WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|QUALIFY
 AGGREGATE = re.compile(r"\b(?:count|sum|avg|min|max|total|median|mode|std|var|percentile|approx|corr|any_value|listagg|string_agg|array_agg"
                        r"|group_concat|measure|agg)\w*\s*\(", re.I)
 NOT_A_NAME = {"JOIN", "LEFT", "RIGHT", "INNER", "FULL", "OUTER", "CROSS", "NATURAL", "ON", "USING", "LATERAL", "TABLESAMPLE", "SAMPLE", "PIVOT",
-              "AT", "END", "NULL", "TRUE", "FALSE", "AS"}
+              "AT", "END", "NULL", "TRUE", "FALSE", "AS", "WHERE", "GROUP", "ORDER", "HAVING", "UNION", "LIMIT"}
 OPERATORS = {"AND", "OR", "NOT", "IS", "LIKE", "ILIKE", "IN", "BETWEEN", "DISTINCT", "THEN", "ELSE", "WHEN"}
 # Power BI's zero date, 30 December 1899, stands for an empty one and names no period.
 DATE = re.compile(r"'((?!1899-12-30)\d{4}-\d{2}-\d{2})[^']*'")
@@ -147,6 +147,8 @@ def date_column(text, tables):
     if not found or "." not in found[0]:
         return found[0] if found else None
     table, column = found[0].rsplit(".", 1)
+    if bare(table) == main_table(tables)[1]:
+        return found[0]
     last = re.escape(bare(table.rsplit(".", 1)[-1]))
     named = re.search(rf"(?<![\w]){last}[\"`]?\s+(?:AS\s+)?(\w+)", tables, re.I)
     return f"{named[1]}.{column}" if named and named[1].upper() not in NOT_A_NAME else found[0]

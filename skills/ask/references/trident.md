@@ -114,7 +114,7 @@ stays up to date, share its rule instead, and say so when that fits better.
    Without it, say that they find it in Atlan by its title. Never guess it.
 5. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
 6. When you offer to remember the workspace, as [the page](connect.md) says, ask for one thing more: "Paste the address of your Atlan page too,
-   and I can add a link." With it, the file also holds `org`: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations"}`.
+   and I can add a link." With it, the file also holds `org`: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations", "visibility": "public"}`.
 
 ## Save many at once
 

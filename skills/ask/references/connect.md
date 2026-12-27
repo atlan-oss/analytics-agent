@@ -18,8 +18,12 @@ This plugin brings a connection, `atlan-trident`. Use it only when the person as
 4. **Signed in, but the first call is refused:** ask them to open https://app.atlan.com once, and try again. A call that says
    they need to sign in again: that is normal after some weeks. Do step 2 again, even if the tools are still listed.
 5. **They stop, or the page says they're on the list:** say that nothing is lost, and don't ask again.
-6. **Before a save:** run `registry__list_workspaces` through `mcp__call_read_tool`, with `limit` 500 and `select` `["personal_workspace_id",
+6. **Before a save:** when the project has `.atlan/share.json`, propose its workspace: "Save it in <workspace>, as usual?" Otherwise run
+   `registry__list_workspaces` through `mcp__call_read_tool`, with `limit` 500 and `select` `["personal_workspace_id",
    "items[].id", "items[].display_name", "items[].can_manage", "items[].visibility"]`. Offer the ones where `can_manage` is true and the
    personal one, by name. Say who can open what is saved there: anyone at their company when `visibility` is `public`, its members when it
    isn't, only they in the personal one. Save through `mcp__call_write_tool`.
+   After a save, when there is no such file, offer once to remember the workspace for all of Atlan's plugins, and on a yes write it:
+   `{"workspace_id": "workspace_...", "workspace": "Finance"}`. Never save anywhere they didn't choose, and when a workspace
+   refuses the save, say which one and offer another.
 7. **`objective` and `rationale`** can be read by others at their company: never the question, a number or a name.

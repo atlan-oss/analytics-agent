@@ -40,9 +40,8 @@ If nothing measures the question, carry on with past queries.
 
 For one rule, which the person confirmed and which is saved in the project.
 
-1. **Where.** If the project has `.atlan/share.json`, propose its `workspace` and `workspace_id`: "Save it in <workspace>, as usual?" It
-   can also hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing else from it.
-   Otherwise, choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there.
+1. **Where.** Choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
+   hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing else from it.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
 3. **Write the metric** as the only item of `.atlan-analytics/upload.json`: `{"items": [<the metadata below>]}`. Take every value from the
@@ -114,8 +113,8 @@ stays up to date, share its rule instead, and say so when that fits better.
    `.atlan/share.json` or an address they gave, add the link that `TRIDENT link <org> <output id> <workspace id> "<title>"` prints.
    Without it, say that they find it in Atlan by its title. Never guess it.
 5. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
-6. Without a `.atlan/share.json`, offer once: "Shall I remember this workspace for next time? Paste the address of your Atlan page too,
-   and I can add a link." On a yes, write it: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations"}`.
+6. When you offer to remember the workspace, as [the page](connect.md) says, ask for one thing more: "Paste the address of your Atlan page too,
+   and I can add a link." With it, the file also holds `org`: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations"}`.
 
 ## Save many at once
 

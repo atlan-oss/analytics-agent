@@ -29,7 +29,7 @@ comes before clever.
   any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. The connection and `references/connect.md` come from
-  `trident-connect` in `atlan-oss/.github`. Change them there, never here. Name Trident's tools where the skill needs them.
+  `plugin-kit` in `atlan-oss/.github`. Change them there, never here: the Release button takes the newest. Name Trident's tools where the skill needs them.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.
 - **The repository is the plugin.** An install copies all of it, and Claude's directory scans all of it and can't be pointed at

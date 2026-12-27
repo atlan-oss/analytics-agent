@@ -13,9 +13,11 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 ## Before the first call
 
-Read [Connect to Atlan Trident](connect.md): how the person signs in, how to call a tool, and how to choose a workspace. Then, for this skill:
+Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
 
 - **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later.
+- **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
+  `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
   our warehouse", never SQL.
 - **`TRIDENT`** below is `python3 "<this skill's folder>/scripts/trident.py"`.

@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from urllib.parse import quote
 
 NAME = 'analytics-agent'
@@ -23,6 +24,8 @@ MANIFEST = '.claude-plugin/plugin.json'
 MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
 # What changes something for the person who uses the plugin. The rest of the repository needs no release.
 PLUGIN = ('skills', 'assets', 'PRIVACY.md', '.mcp.json', 'mcp.json', *MANIFESTS)
+# What every Atlan plugin shares, from plugin-kit in atlan-oss/.github. The Release workflow brings it up to date before prepare.
+SHARED = ('skills/ask/references/connect.md', '.mcp.json', 'mcp.json', '.agents/plugins/marketplace.json')
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 LEVELS = ('patch', 'minor')
@@ -118,7 +121,7 @@ def check_release(root, base, before, after, author):
     if major and author != 'github-actions[bot]':   # the button asked already
         owner_only(root, base, author)
     others = [name for name in git(root, 'diff', '--name-only', base, 'HEAD').splitlines()
-              if name not in (*MANIFESTS, CHANGELOG) and not name.startswith(NOTES)]
+              if name not in (*MANIFESTS, *SHARED, CHANGELOG) and not name.startswith(NOTES)]
     others += [path for path in MANIFESTS
                if with_version(git(root, 'show', f'{base}:{path}'), after) != git(root, 'show', f'HEAD:{path}')]
     if others:
@@ -171,6 +174,9 @@ def prepare(root='.', api=github, breaks='', who=''):
     head, before, found = git(root, 'rev-parse', 'HEAD'), version_at(root, 'HEAD'), notes(root, 'HEAD')
     if not is_out(before, api):
         raise Refused(f'{before} is not out yet. Wait until its release has finished.')
+    newer = [path for path in git(root, 'diff', '--name-only').splitlines() if path in SHARED]
+    if newer:
+        found = [*found, (None, 'patch', '- Clearer help with connecting to Atlan Trident.')]
     breaks = ' '.join(breaks.split())
     if breaks:
         owner_only(root, 'HEAD', who)
@@ -180,10 +186,11 @@ def prepare(root='.', api=github, breaks='', who=''):
     said = '\n\n'.join(filter(None, [breaks and f'**Major: {breaks}**', joined(found)]))
     title, _, older = git(root, 'show', f'HEAD:{CHANGELOG}').partition('\n\n')
     files = {**{path: with_version(git(root, 'show', f'HEAD:{path}'), after) + '\n' for path in MANIFESTS},
+             **{path: (Path(root) / path).read_text(encoding='utf-8') for path in newer},
              CHANGELOG: f'{title}\n\n## {after}\n\n{said}\n\n{older}\n'}
     tree = api('git/trees', 'POST', {'base_tree': git(root, 'rev-parse', 'HEAD^{tree}'), 'tree': [
         *({'path': path, 'mode': '100644', 'type': 'blob', 'content': text} for path, text in files.items()),
-        *({'path': path, 'mode': '100644', 'type': 'blob', 'sha': None} for path, _, _ in found)]})['sha']
+        *({'path': path, 'mode': '100644', 'type': 'blob', 'sha': None} for path, _, _ in found if path)]})['sha']
     # GitHub signs a commit that a workflow's token makes without naming an author.
     commit = api('git/commits', 'POST', {'message': f'Release {after}', 'tree': tree, 'parents': [head]})['sha']
     point(BRANCH, commit, api, force=True)

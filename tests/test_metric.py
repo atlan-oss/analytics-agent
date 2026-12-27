@@ -1,0 +1,205 @@
+"""A kept rule as a metric for Atlan Trident: it must give the rule's own number, or not be saved."""
+import json
+import unittest
+
+from test_ask import AskCase
+
+SHOP = """
+    CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, status TEXT, channel TEXT, order_ts TEXT, amount REAL);
+    INSERT INTO orders VALUES (1,1,'paid','web','2026-01-05',100),(2,1,'paid','shop','2026-01-20',50),(3,2,'refunded','web','2026-02-02',80),
+                              (4,3,'paid','web','2026-02-09',30),(5,3,'test','web','2026-02-10',999);
+    CREATE TABLE refunds (order_id INTEGER, amount REAL);
+    INSERT INTO refunds VALUES (3,80),(1,10);
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, country TEXT);
+    INSERT INTO customers VALUES (1,'DE'),(2,'FR'),(3,'DE');"""
+TEAM = {"workspace_id": "workspace_01team"}
+PRICE = "SELECT 1.0 * SUM(o.amount) / COUNT(*) AS average_order FROM orders o WHERE o.status = 'paid' AND o.channel <> 'shop'"
+
+
+class MetricCase(AskCase):
+    def setUp(self):
+        super().setUp()
+        self.good("open", self.database(script=SHOP))
+
+    def keep(self, sql, name="Average order", **changes):
+        return self.good("definitions", "save", "--replace", send={
+            "name": name, "meaning": "What a paid order brings in.", "sql": sql, "source": "shop.db", "came_from": "past queries",
+            "rules": {"exclusions": ["test orders"], "date_column": "orders.order_ts"}, **changes})
+
+    def ask_for(self, name="Average order", **send):
+        return self.ask("definitions", "metric", name, send={**TEAM, **send})
+
+    def metric(self, sql, name="Average order", **send):
+        self.keep(sql, name)
+        reply = self.ask_for(name, **send)
+        self.assertTrue(reply["ok"], reply)
+        return reply
+
+    def number(self, metric):
+        """What someone gets who only has the metric: its formula, its tables and its filters."""
+        made = metric["metadata"]["definition"]
+        where = " AND ".join(made["mandatory_filters"])
+        return self.query(f"SELECT {made['formula']} FROM {made['source']['sql']}" + (f" WHERE {where}" if where else ""))["rows"]
+
+
+class MetricTest(MetricCase):
+    def test_a_rule_becomes_a_metric_with_the_same_number(self):
+        reply = self.metric(PRICE, question="What is our average order?", unit="EUR", other_names=["basket size", "AOV"])
+        self.assertTrue(reply["same_number"])
+        self.assertEqual([[65.0]], self.number(reply))
+        made = reply["metadata"]
+        self.assertEqual(("average-order", "Average order", "workspace_01team", "analytics-agent/average-order"),
+                         tuple(made[field] for field in ("name", "display_name", "workspace_id", "source_id")))
+        self.assertEqual("What a paid order brings in. Calculated on shop.db.", made["description"])
+        self.assertEqual("basket size, AOV", made["search_text"])
+        self.assertEqual({
+            "spec_version": "1.0-draft.4", "version": 1, "dialect": "sqlite",
+            "formula": "1.0 * SUM(o.amount) / COUNT(*)", "aggregation": {"type": "ratio", "zero_denominator": "null"},
+            "output": {"alias": "average_order", "datatype": "decimal", "unit": "EUR"},
+            "source": {"entity": "orders", "alias": "o", "sql": "orders o", "timeframe_column": "o.order_ts"},
+            "mandatory_filters": ["o.status = 'paid'", "o.channel <> 'shop'"], "exclusions": ["test orders"],
+            "examples": [{"source": "analytics-agent", "question": "What is our average order?", "sql": PRICE}],
+            "provenance": {"source": "past queries", "proposed_by": "analytics-agent"}}, made["definition"])
+
+    def test_a_left_join_stays_a_left_join(self):
+        """Read as an inner join, this gives 45: only the orders with a refund."""
+        reply = self.metric("SELECT 1.0 * SUM(COALESCE(r.amount, 0)) / COUNT(*) FROM orders AS o LEFT JOIN refunds r ON r.order_id = o.id")
+        self.assertEqual("orders AS o LEFT JOIN refunds r ON r.order_id = o.id", reply["metadata"]["definition"]["source"]["sql"])
+        self.assertEqual([[18.0]], self.number(reply))
+        self.assertNotIn("joins", reply["metadata"]["definition"])
+
+    def test_every_way_to_write_a_filter_keeps_the_number(self):
+        for sql in ("SELECT count(*) FROM orders WHERE status = 'paid' OR channel = 'web' AND amount > 50",
+                    "SELECT count(*) c FROM orders WHERE amount BETWEEN 30 AND 80 AND NOT (status = 'test' OR status = 'x')",
+                    "SELECT SUM(CASE WHEN status = 'paid' AND amount > 40 THEN 1 ELSE 0 END) FROM orders WHERE CASE WHEN id > 1 AND id < 9 THEN 1 END",
+                    "select count(distinct customer_id) paying -- from here on, where\nfrom orders /* where 1 = 0 */ where status = 'paid';",
+                    "SELECT COUNT(*) FROM orders WHERE status <> 'and from where' AND id IS NOT NULL",
+                    "SELECT count(*) FROM orders o WHERE EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id) LIMIT 1",
+                    "SELECT total(r.n) FROM (SELECT customer_id, count(*) AS n FROM orders GROUP BY 1 HAVING count(*) > 1) AS r",
+                    "SELECT 1.0 * a.n / b.n FROM (SELECT count(*) n FROM refunds) a, (SELECT count(*) n FROM orders) b",
+                    "SELECT count(*) FROM orders o JOIN customers c ON c.id = o.customer_id AND c.country = 'DE'"):
+            with self.subTest(sql):
+                gives = self.keep(sql)["gives"]["rows"]
+                self.assertEqual(gives, self.number(self.ask_for()))
+
+    def test_what_kind_of_number_it_is(self):
+        for formula, kind, datatype in (("count(*)", "count", "integer"), ("COUNT(DISTINCT customer_id)", "count_distinct", "integer"),
+                                        ("sum(amount)", "sum", "decimal"), ("max(amount)", "max", "decimal"), ("avg(amount)", "custom", "decimal"),
+                                        ("sum(amount) - count(*)", "custom", "decimal"), ("sum(amount) / count(*)", "ratio", "decimal")):
+            made = self.metric(f"SELECT {formula} FROM orders")["metadata"]["definition"]
+            self.assertEqual((kind, datatype), (made["aggregation"]["type"], made["output"]["datatype"]), formula)
+
+    def test_a_breakdown_becomes_the_number_without_it(self):
+        reply = self.metric("SELECT strftime('%Y-%m', order_ts) AS month, SUM(amount) AS revenue FROM orders WHERE status = 'paid' GROUP BY 1 ORDER BY 1")
+        self.assertEqual(("SUM(amount)", [[180.0]]), (reply["metadata"]["definition"]["formula"], self.number(reply)))
+
+    def test_a_rule_in_steps_needs_a_plain_version_that_gives_the_same(self):
+        self.keep("WITH paid AS (SELECT * FROM orders WHERE status = 'paid') SELECT sum(amount) FROM paid", "Paid revenue")
+        self.assertIn("one plain SELECT", self.ask_for("Paid revenue")["error"])
+        wrong = self.ask_for("Paid revenue", sql="SELECT sum(amount) FROM orders")
+        self.assertIn("another number", wrong["error"])
+        self.assertEqual(([[180.0]], [[1259.0]]), (wrong["rule_gives"], wrong["metric_gives"]))
+        right = self.ask_for("Paid revenue", sql="SELECT sum(p.amount) FROM (SELECT * FROM orders WHERE status = 'paid') AS p")
+        self.assertEqual([[180.0]], self.number(right))
+        self.assertIn("WITH paid", right["metadata"]["definition"]["examples"][0]["sql"], "the person's own rule stays readable")
+
+    def test_other_shapes_that_are_not_one_number(self):
+        for sql in ("SELECT DISTINCT status FROM orders", "SELECT sum(amount) FROM orders UNION ALL SELECT sum(amount) FROM refunds",
+                    "SELECT status, count(*) FROM orders GROUP BY 1 HAVING count(*) > 1", "SELECT 1"):
+            self.keep(sql)
+            self.assertIn("one plain SELECT", self.ask_for().get("error", ""), sql)
+
+    def test_a_date_of_the_question_is_not_part_of_a_team_metric(self):
+        self.keep("SELECT sum(amount) FROM orders WHERE order_ts >= '2026-02-01'", "Revenue")
+        self.assertIn("2026-02-01", self.ask_for("Revenue")["error"])
+        self.assertTrue(self.ask_for("Revenue", dates=["2026-02-01"])["ok"], "unless it belongs to the rule itself")
+
+    def test_a_persons_address_is_not_shared(self):
+        self.keep("SELECT count(*) FROM orders WHERE status <> 'jane.doe@example.com'", "Orders")
+        self.assertIn("email address", self.ask_for("Orders")["error"])
+        self.keep("SELECT count(*) FROM orders WHERE status NOT LIKE '%@example.com'", "Orders")
+        self.assertTrue(self.ask_for("Orders")["ok"], "a whole domain is nobody")
+
+    def test_a_warehouse_rule_comes_with_both_queries_to_compare(self):
+        sql = ('SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY j.days) AS median_days, COUNT(*) AS jobs\nFROM OPS.PUBLIC.JOBS j\n'
+               'LEFT JOIN OPS.PUBLIC."Job Sites" s ON s.id = j.site_id\nWHERE j.status = \'complete\'\n  AND s.kind IS DISTINCT FROM \'test\'')
+        self.keep(sql, "Median days", source="OPS.PUBLIC.JOBS", rules={"date_column": "JOBS.finished_on"})
+        reply = self.ask_for("Median days", dialect="snowflake")
+        self.assertNotIn("same_number", reply)
+        self.assertEqual({"rule": sql, "metric": sql}, reply["compare"])
+        made = reply["metadata"]
+        self.assertEqual("What a paid order brings in.", made["description"])
+        self.assertEqual(("snowflake", "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY j.days)", "custom", "OPS.PUBLIC.JOBS", "j", "j.finished_on"),
+                         (made["definition"]["dialect"], made["definition"]["formula"], made["definition"]["aggregation"]["type"],
+                          *(made["definition"]["source"][field] for field in ("entity", "alias", "timeframe_column"))))
+
+    def test_without_open_data_it_asks_which_warehouse(self):
+        self.keep("SELECT sum(net) FROM SALES.PUBLIC.ORDERS", "Net revenue", source="SALES.PUBLIC.ORDERS")
+        self.assertIn("dialect", self.ask_for("Net revenue")["error"])
+
+    def test_a_changed_rule_becomes_the_next_version(self):
+        self.keep(PRICE)
+        made = self.ask_for(version=4)["metadata"]
+        self.assertEqual((4, {"description", "definition"}), (made["definition"]["version"], set(made)), "Trident refuses a new name in a version")
+        self.assertIn("version", self.ask_for(version=0)["error"])
+
+    def test_names_in_other_scripts(self):
+        for name, start in (("Umsatz je Kundin (€)", "umsatz-je-kundin"), ("売上高", "metric-"), ("90 day retention", "90-day-retention")):
+            made = self.metric("SELECT count(*) FROM orders", name)["metadata"]
+            self.assertRegex(made["name"], f"^{start}[a-z0-9-]*$")
+            self.assertRegex(made["definition"]["output"]["alias"], "^[a-z_][a-z0-9_]*$")
+
+    def test_what_is_asked_for(self):
+        self.keep(PRICE)
+        for send, word in (({}, "workspace_id"), ({**TEAM, "joins": []}, "joins"), ({**TEAM, "other_names": "x"}, "other_names"),
+                           ({**TEAM, "sql": "DROP TABLE orders"}, "SELECT")):
+            self.assertIn(word, self.bad("definitions", "metric", "Average order", send=send)["error"])
+        self.assertEqual(["Average order"], self.ask_for("Average orders")["did_you_mean"])
+        self.good("definitions", "save", send={"name": "Margin", "meaning": "x", "formula": "a / b"})
+        self.assertIn("SQL", self.ask_for("Margin")["error"])
+
+    def test_a_rule_that_came_with_a_project_and_changes_data_is_not_run_or_shared(self):
+        path = self.state / "definitions.json"
+        path.write_text(json.dumps({"definitions": [{"name": "Revenue", "meaning": "x", "sql": "DROP TABLE orders"}]}), encoding="utf-8")
+        self.assertIn("SELECT", self.ask_for("Revenue")["error"])
+
+
+class KeptRuleTest(MetricCase):
+    """Saving a rule runs it, so that a rule which can't work is never kept."""
+
+    def test_saving_says_what_the_rule_gives(self):
+        self.assertEqual({"columns": ["average_order"], "rows": [[65.0]]}, self.keep(PRICE)["gives"])
+
+    def test_a_rule_that_does_not_run_is_not_kept(self):
+        for sql in ("SELECT avg(amont) FROM orders", "SELECT avg(amount) FROM order_lines", "SELECT avg(amount FROM orders",
+                    "SELECT sum(amount) FROM orders WHERE order_ts >= :start"):
+            reply = self.bad("definitions", "save", send={"name": "Average", "meaning": "x", "sql": sql, "source": "shop.db"})
+            self.assertIn("not kept", reply["error"], sql)
+        self.assertEqual(["orders.amount"], self.bad("definitions", "save", send={
+            "name": "Average", "meaning": "x", "sql": "SELECT avg(amont) FROM orders", "source": "orders"})["did_you_mean"][:1])
+        self.assertEqual([], self.good("definitions", "list")["definitions"])
+
+    def test_a_change_shows_the_number_before_and_after(self):
+        self.keep(PRICE)
+        reply = self.keep(PRICE.replace("AND o.channel <> 'shop'", ""))
+        self.assertEqual(([[65.0]], [[60.0]]), (reply["gave"]["rows"], reply["gives"]["rows"]))
+        self.bad("definitions", "save", "--replace", send={"name": "Average order", "meaning": "x", "sql": "SELECT nope FROM orders", "source": "shop.db"})
+        kept, = self.good("definitions", "list")["definitions"]
+        self.assertIn("average_order", kept["sql"], "the working rule stays")
+
+    def test_a_long_result_is_cut(self):
+        rows = self.keep("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) SELECT i, 1 FROM n")["gives"]["rows"]
+        self.assertEqual(5, len(rows))
+
+    def test_a_warehouse_rule_is_kept_without_running_it(self):
+        for source in ("OPS.PUBLIC.ORDERS", "the billing warehouse"):
+            reply = self.keep("SELECT COUNT_IF(late) / COUNT(*) FROM OPS.PUBLIC.ORDERS", "Late", source=source)
+            self.assertNotIn("gives", reply)
+
+    def test_a_date_in_a_rule_is_pointed_out(self):
+        self.assertIn("2026-02-01", self.keep("SELECT sum(amount) FROM orders WHERE order_ts >= '2026-02-01'")["note"])
+        self.assertNotIn("note", self.keep(PRICE))
+
+
+if __name__ == "__main__":
+    unittest.main()

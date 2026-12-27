@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV and Excel files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | shared METRIC_ID NAME | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | metric NAME | shared METRIC_ID NAME | remove NAME
 
 Every command prints one JSON object. CSV files, and each sheet of an Excel file, are copied into
 .atlan-analytics/data.sqlite in the project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
+import metric  # noqa: E402
 import usage  # noqa: E402
 import workbook  # noqa: E402
 
@@ -43,6 +44,7 @@ MAX_ROWS = 1000
 MAX_CELL = 500
 MAX_VALUES = 20  # A column with at most this many different values lists them all.
 DESCRIBE_SECONDS = 60
+RULE_SECONDS = 30
 LOAD_VERSION = 1  # Raise it when files must be loaded again to be read correctly.
 
 
@@ -52,6 +54,10 @@ class AskError(Exception):
     def __init__(self, message, **details):
         super().__init__(message)
         self.details = details
+
+
+class TooSlow(AskError):
+    """The query may be fine, and needs more time or memory than there is."""
 
 
 # ---------------------------------------------------------------- files kept in the project folder
@@ -800,27 +806,33 @@ def check_request(request):
     return request
 
 
+def run_query(con, request):
+    """The result of one SELECT on open data: its column names, its rows, what it read, and every table there is."""
+    tables, _ = list_tables(con)
+    record = allow_only_reading(con)
+    try:
+        cursor = con.execute(request["sql"], request["parameters"])
+        rows = cursor.fetchmany(request["limit"] + 1)
+    except (sqlite3.Error, sqlite3.Warning, ValueError, OverflowError, MemoryError) as error:
+        raise explain(error, request, record, tables) from None
+    if cursor.description is None:
+        raise AskError("There is no query to run. Send one SELECT.")
+    check_quoted_names(request["sql"], record["reads"], tables)
+    return [column[0] for column in cursor.description], rows, record, tables
+
+
 def command_run(project, options):
     request = check_request(read_request('{"sql": "SELECT count(*) FROM orders"}'))
     source, database = opened(project)
     with closing(connect(database, request["seconds"])) as con:
-        tables, _ = list_tables(con)
-        record = allow_only_reading(con)
-        try:
-            cursor = con.execute(request["sql"], request["parameters"])
-            rows = cursor.fetchmany(request["limit"] + 1)
-        except (sqlite3.Error, sqlite3.Warning, ValueError, OverflowError, MemoryError) as error:
-            raise explain(error, request, record, tables) from None
-        if cursor.description is None:
-            raise AskError("There is no query to run. Send one SELECT.")
-        check_quoted_names(request["sql"], record["reads"], tables)
+        columns, rows, record, tables = run_query(con, request)
         warnings = [*misreads_text(con, request["sql"], record["reads"], tables), *drops_fractions(con, request, rows)]
     shown = [[plain(value) for value in row] for row in rows[:request["limit"]]]
     while length(shown) > MAX_REPLY - 5000:
         if len(shown) == 1:
             raise AskError("One row alone is too long to show. Select fewer columns, or a part of the long ones.")
         shown = shown[:max(1, len(shown) * 3 // 4)]
-    reply = {"ok": True, "source": source["name"], "columns": [column[0] for column in cursor.description],
+    reply = {"ok": True, "source": source["name"], "columns": columns,
              "rows": shown, "row_count": len(shown), "cut": len(rows) > len(shown),
              "reads": {table: sorted(columns) for table, columns in sorted(record["reads"].items())}}
     notes = {f"{table}.{column}": source["tables"].get(table, {"columns": {}})["columns"].get(column, {}).get("note")
@@ -935,9 +947,9 @@ def explain(error, request, record, tables):
     if record["refused"] or "one statement" in text:
         return AskError("Only one SELECT that reads the opened data can run here. Nothing was changed.")
     if isinstance(error, MemoryError):
-        return AskError("The query needed too much memory, so it was stopped. Read fewer rows or shorter values.")
+        return TooSlow("The query needed too much memory, so it was stopped. Read fewer rows or shorter values.")
     if text == "interrupted":
-        return AskError(f"The query was stopped after {request['seconds']} seconds. "
+        return TooSlow(f"The query was stopped after {request['seconds']} seconds. "
                         "Read fewer rows, or check the joins.")
     if missing:
         return unknown_name(missing[1], missing[2].split(".")[-1], request["sql"], tables)
@@ -1014,6 +1026,42 @@ def check_definition(given):
             raise AskError(f"{field} must be {'text' if field == 'date_column' else 'a list of texts'}.")
 
 
+def run_rule(project, sql):
+    """What a rule gives on the open data: its column names and rows."""
+    with closing(connect(opened(project)[1], RULE_SECONDS)) as con:
+        return run_query(con, {"sql": sql, "parameters": {}, "limit": MAX_ROWS, "seconds": RULE_SECONDS})[:2]
+
+
+def shown(columns, rows):
+    return {"columns": columns, "rows": [[plain(value) for value in row] for row in rows[:5]]}
+
+
+def is_about_open_data(project, rule):
+    """Whether a rule names the open files or their tables. A warehouse table can have the same name as a file."""
+    try:
+        source, database = opened(project)
+    except AskError:
+        return False
+    text = rule.get("source", "").casefold()
+    if any(name.casefold() in text for name in (source["name"], *(Path(file["path"]).name for file in source["files"]))):
+        return True
+    words = set(re.findall(r"\w+", re.sub(r"\S*\w\.\w\S*", " ", text)))   # OPERATIONS.PUBLIC.JOBS is not a table here
+    with closing(connect(database, RULE_SECONDS)) as con:
+        return any(table.casefold() in words for table in list_tables(con)[0])
+
+
+def try_rule(project, rule):
+    """What a rule gives when its data is open here. One that can't work on that data must not be kept."""
+    if "sql" not in rule or not is_about_open_data(project, rule):
+        return None
+    try:
+        return shown(*run_rule(project, rule["sql"]))
+    except TooSlow:
+        return None
+    except AskError as error:
+        raise AskError(f"This rule doesn't run on the open data, so it is not kept. {error}", **error.details) from None
+
+
 def save_definition(project, items, replace):
     given = read_request('{"name": "Active customers", "meaning": "...", "sql": "SELECT ...", "came_from": "..."}')
     check_definition(given)
@@ -1031,9 +1079,71 @@ def save_definition(project, items, replace):
     if old and not replace:
         raise AskError(f"{old[0]['name']} is already defined. To change it, save again with --replace.",
                        existing=old[0])
+    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": try_rule(project, new)}
+    if old:
+        reply["replaced"] = old[0]
+        try:
+            reply["gave"] = reply["gives"] and safe_to_follow(old[0]).get("sql") and try_rule(project, old[0])
+        except AskError:   # the old rule had stopped working
+            pass
+    dates = metric.fixed_dates(new.get("sql", ""))
+    if dates:
+        reply["note"] = (f"The rule holds a fixed date, {', '.join(dates)}. Unless it is part of the rule itself, save it again without the "
+                         "question's own dates.")
     write_definitions(project, [item for item in items if item not in old] + [new])
-    return {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")),
-            **({"replaced": old[0]} if old else {})}
+    return {field: value for field, value in reply.items() if value}
+
+
+METRIC_REQUEST = {"workspace_id": str, "dialect": str, "question": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list}
+
+
+def check_metric_request(asked):
+    for field, value in asked.items():
+        kind = METRIC_REQUEST.get(field)
+        if not kind:
+            raise AskError(f"A metric is made from the kept rule, so {field} can't be set.", fields=list(METRIC_REQUEST))
+        if type(value) is not kind or not value or kind is int and value < 1 or kind is list and not all(isinstance(item, str) for item in value):
+            raise AskError(f"{field} must be {'a list of texts' if kind is list else 'text' if kind is str else 'a whole number from 1'}.")
+    if "workspace_id" not in asked:
+        raise AskError("Give the workspace_id: the workspace in Trident that the metric goes to.")
+    return asked
+
+
+def same_rows(one, other):
+    def alike(a, b):
+        numbers = all(isinstance(value, (int, float)) for value in (a, b))
+        return a == b or numbers and math.isclose(a, b, rel_tol=1e-9)
+    return len(one) == len(other) and all(
+        len(row) == len(also) and all(map(alike, row, also)) for row, also in zip(sorted(one, key=repr), sorted(other, key=repr)))
+
+
+def make_metric(project, rule):
+    """The kept rule as a metric for Trident, put together again and compared with the rule before anyone saves it."""
+    asked = check_metric_request(read_request('{"workspace_id": "workspace_...", "question": "What is our average order?"}'))
+    sql = asked.get("sql", rule.get("sql"))
+    if "sql" not in rule:
+        raise AskError("This rule has no SQL yet, so there is nothing to compare a metric with. Keep it again with its SQL.")
+    if not only_reads(rule["sql"]) or not only_reads(sql):
+        raise AskError("Its SQL is not one SELECT that only reads, so it was not run and can't be shared.")
+    on_file = asked.get("dialect", "sqlite") == "sqlite"
+    try:
+        parts = metric.split(sql)
+        made = metric.build(rule, parts, asked, opened(project)[0]["name"] if on_file else None)
+        if not on_file:
+            return {"ok": True, "compare": {"rule": rule["sql"], "metric": metric.statement(parts)}, "metadata": made}
+        before, after = run_rule(project, rule["sql"]), run_rule(project, metric.statement(parts))
+        gives = shown(*run_rule(project, metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})))
+    except metric.NotAMetric as error:
+        raise AskError(str(error)) from None
+    except AskError as error:
+        if is_about_open_data(project, rule):
+            raise
+        raise AskError(f"This rule doesn't run on the data that is open here. Is it for a warehouse? Then send its dialect, such as snowflake. "
+                       f"Otherwise open its file first. ({error})") from None
+    if not same_rows(before[1], after[1]):
+        raise AskError("The metric gives another number than the kept rule, so don't save it.",
+                       rule_gives=shown(*before)["rows"], metric_gives=shown(*after)["rows"])
+    return {"ok": True, "same_number": True, "gives": gives, "metadata": made}
 
 
 def find_definitions(items, text):
@@ -1076,6 +1186,8 @@ def command_definitions(project, options):
     if not old:
         raise AskError(f"There is no definition called {name}.",
                        did_you_mean=nearest(name, [item["name"] for item in items]))
+    if options.action == "metric":
+        return make_metric(project, old[0])
     if options.action == "shared":
         old[0]["trident"] = options.metric
         write_definitions(project, items)
@@ -1106,6 +1218,7 @@ def parse(arguments):
     actions.add_parser("list")
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
+    actions.add_parser("metric").add_argument("name", nargs="+")
     sharing = actions.add_parser("shared")
     sharing.add_argument("metric")
     sharing.add_argument("name", nargs="+")

@@ -29,8 +29,9 @@ Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to
 2. Keep a metric only if its name or formula measures what was asked. An empty search does not prove
    there is none: try once more with `semantic: false`.
 3. Use a released version only. Skip a rejected or withdrawn one.
-4. Run the metric's formula, filters and level of detail as they are, on the person's own data source.
-   Add only the filters the question needs.
+4. Run it as it is, on the person's own data source: `SELECT <formula> FROM <source.sql> WHERE <mandatory_filters, joined with AND>`.
+   `source.sql` holds the tables with their joins: don't change a join. Add only the window, filters and breakdown the question needs.
+   An older metric can have `source.table` and a list of `joins` instead, which don't say left or inner. When it matters, say which you took.
 5. In the answer, **Based on** names the metric: "<name>, a released metric in Atlan Trident".
 
 If nothing measures the question, carry on with past queries.
@@ -44,34 +45,32 @@ For one rule, which the person confirmed and which is saved in the project.
    Otherwise, choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
-3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
-   `examples`. `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is a `ratio`, a sum over
-   a count. `output.datatype` is `decimal` or `integer`. `timeframe_column` is the date the rule uses, also when it is in a joined table:
-   leave it out when there is none. When the data is a file, `dialect` is `sqlite`, and the description ends with the file it belongs
-   to: "Calculated on tickets.sqlite."
+3. **Make the metric** from the kept rule: `ASK definitions metric <the rule's name>`, with JSON on stdin. Never write or change one by
+   hand: a left join that turns into an inner join gives everyone another number.
 
 ```json
-{"kind": "metric", "metadata": {
-  "name": "on-time-delivery-rate", "display_name": "On-time delivery rate", "workspace_id": "workspace_...",
-  "source_id": "analytics-agent/on-time-delivery-rate",
-  "description": "Share of finished jobs done within 7 days of the planned date.",
-  "definition": {
-    "spec_version": "1.0-draft.4", "version": 1, "dialect": "snowflake",
-    "formula": "COUNT_IF(j.actual_end_date <= DATEADD(day, 7, j.planned_date)) / COUNT(*)",
-    "aggregation": {"type": "ratio", "zero_denominator": "null"},
-    "output": {"alias": "on_time_delivery_rate", "datatype": "decimal"},
-    "source": {"entity": "jobs", "alias": "j", "table": "OPERATIONS.PUBLIC.JOBS", "timeframe_column": "j.actual_end_date"},
-    "joins": [{"name": "s", "to": "OPERATIONS.PUBLIC.SITES", "sql": "s.site_id = j.site_id", "cardinality": "many_to_one", "origin": "analytics-agent"}],
-    "mandatory_filters": ["j.status = 'complete'"], "exclusions": ["cancelled jobs"],
-    "examples": [{"source": "analytics-agent", "question": "What is our on-time delivery rate?", "sql": "SELECT ..."}]}}}
+{"workspace_id": "workspace_...", "question": "What is our on-time delivery rate?", "other_names": ["OTD", "punctuality"], "unit": "EUR",
+ "dialect": "snowflake"}
 ```
 
-   Leave `joins` out when the SQL has none. A refusal names the field to correct: correct it and send it once more. A `conflict`, or a
-   refused `definition.version`, means that the workspace already has a metric with this name: go back to step 2.
-4. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`, then send the changed definition with
-   `registry__append_artifact_version`, that `artifact_id` and its `etag` as `if_match`. Raise `version` by one.
-5. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
-6. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
+   - `other_names`: other words the team uses for it. Trident finds a metric by its name, meaning and these. Leave them out when you know none.
+   - `unit`: only a currency or unit that the data or the person named.
+   - `dialect`: the warehouse. Leave it out for files: then the script runs the rule and the metric, and refuses when they differ.
+   - **For a warehouse**, the reply holds both queries under `compare`. Run both. Only when they give the same result, go on. Otherwise
+     save nothing, and say that this rule can't be shared as a metric yet.
+   - An error says what to change. A rule with steps (`WITH`) needs the same calculation as one plain SELECT, in `sql`.
+4. **Save** with `registry__create_artifact`: the kind `metric`, `"full": true`, and `metadata` exactly as printed. Compare `formula`,
+   `source.sql` and `mandatory_filters` in the reply with what you sent. A `conflict` means that the workspace already has a metric with
+   this name: go back to step 2.
+5. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`. If it isn't the rule as it was before this
+   change, someone else changed it too: show the difference, and ask which one counts. Then make the metric with `"version"` one higher
+   than its `definition.version`, and save it with `registry__append_artifact_version` in place of step 4, with that `artifact_id` and
+   its `etag` as `if_match`.
+6. **Can people use it yet?** Read it back with `registry__get_artifact` and `"channel": "latest"`, and once more after a few seconds if it
+   isn't there. If it still finds nothing, or the version before, say: "It's saved, but not released yet, so people's AI tools don't use
+   it. Someone who looks after <workspace> can release it in Atlan."
+7. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
+8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
 
 To give it to another workspace later, share it again from step 1.
 
@@ -107,10 +106,26 @@ For more than five rules, or a list of metrics the person has from another tool.
 
 1. Ask where, as in step 1 for one rule. Then list the metrics that workspace has: `registry__list_artifacts` with `kind` `metric`, the
    `workspace_id` and `limit` 500, and `select` `["items[].name", "items[].id"]`.
-2. Write a short script that reads the kept rules, or the person's file, and writes `.atlan-analytics/upload.json`: `{"items": [...]}`,
-   each one the `metadata` of the save above, all for one workspace, at most 100. Don't type the items out yourself.
-3. For a list from another tool, run each formula once on the data in use, with its filter. Leave out what fails, and say why. If you can't
-   reach that data, say that the formulas aren't checked.
+2. Write a short script that makes `.atlan-analytics/upload.json`: `{"items": [...]}`, all for one workspace, at most 100. For kept rules,
+   it runs `ASK definitions metric` for each and collects the `metadata`. Leave out a rule that is refused, or that differs under
+   `compare`, and say why. Don't type the items out yourself.
+3. For a list from another tool, the script writes each `metadata` in the form below. Run each once on the data in use. Leave out what
+   fails, and say why. If you can't reach that data, say that the formulas aren't checked.
+
+```json
+{"name": "on-time-delivery-rate", "display_name": "On-time delivery rate", "workspace_id": "workspace_...",
+ "source_id": "analytics-agent/on-time-delivery-rate", "description": "Share of finished jobs done within 7 days of the planned date.",
+ "definition": {
+   "spec_version": "1.0-draft.4", "version": 1, "dialect": "snowflake",
+   "formula": "COUNT_IF(j.actual_end_date <= DATEADD(day, 7, j.planned_date)) / COUNT(*)",
+   "aggregation": {"type": "ratio", "zero_denominator": "error"}, "output": {"alias": "on_time_delivery_rate", "datatype": "decimal"},
+   "source": {"entity": "OPERATIONS.PUBLIC.JOBS", "alias": "j", "timeframe_column": "j.actual_end_date",
+              "sql": "OPERATIONS.PUBLIC.JOBS j LEFT JOIN OPERATIONS.PUBLIC.SITES s ON s.site_id = j.site_id"},
+   "mandatory_filters": ["j.status = 'complete'"], "exclusions": ["cancelled jobs"],
+   "examples": [{"source": "analytics-agent", "question": "What is our on-time delivery rate?", "sql": "SELECT ..."}]}}
+```
+
+   `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is `custom`.
 4. Show the names and the count, and wait for a yes. Name the ones the workspace already has, and leave them out unless the person wants
    to update them: that is step 4 for one rule.
 5. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.

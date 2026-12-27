@@ -173,7 +173,8 @@ Ask it once for each measure, and not for an official definition or a metric fro
 
 On a yes, save it with `ASK definitions save` and say where the file is. It lives in the project, so a team can
 commit it. Leave the question's own dates and file names out of the rule, and put the currency in its meaning when
-you know it. The JSON on stdin:
+you know it. For open files it runs the rule and refuses one that doesn't work: `gives` is the number without the question's window.
+The JSON on stdin:
 
 ```json
 {"name": "On-time delivery rate", "meaning": "Share of finished jobs done within 7 days of the planned date.",
@@ -181,8 +182,8 @@ you know it. The JSON on stdin:
  "rules": {"filters": ["status = 'complete'"], "exclusions": ["cancelled"], "date_column": "actual_end_date"}}
 ```
 
-On a correction, change the rule, run it again, give the new number, and ask again. Save nothing without
-a yes.
+On a correction, change the rule, run it again, and give the number before and after: "Leaving out resale tickets changes it from
+92.10 to 90.97." Then ask again. Save nothing without a yes, and never a rule that you haven't seen run.
 
 **Share it.** When a rule was saved just now, offer this one time in a conversation:
 "Want your team to use the same rule? I can save it to Atlan Trident, where people and AI tools look up your team's metrics."

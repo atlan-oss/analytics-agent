@@ -1068,7 +1068,12 @@ class SourceTest(unittest.TestCase):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"argparse", "collections", "contextlib", "csv", "datetime", "difflib",
                                         "itertools", "json", "math", "os", "pathlib", "re", "sqlite3", "sys",
-                                        "tempfile", "time", "usage", "workbook"})
+                                        "tempfile", "time", "metric", "usage", "workbook"})
+
+    def test_a_metric_is_made_from_text_alone(self):
+        source = (SCRIPT.parent / "metric.py").read_text(encoding="utf-8")
+        self.assertEqual({"hashlib", "json", "re", "unicodedata"}, {name.name for node in ast.walk(ast.parse(source, feature_version=(3, 9)))
+                                                                    if isinstance(node, ast.Import) for name in node.names})
 
     def test_no_way_to_run_code_or_reach_out(self):
         names = {node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name)}

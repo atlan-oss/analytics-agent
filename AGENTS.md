@@ -8,7 +8,7 @@ comes before clever.
 
 | Folder | What it holds |
 |---|---|
-| `skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and four scripts. This is the plugin |
+| `skills/ask/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and its scripts. This is the plugin |
 | `plugin.json`, and one in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.cortex-plugin/` | What the plugin is called and which version it is. The one at the root is the shared format, and some tools look for their own. `tools/check.py` keeps them equal |
 | `marketplace.json` in `.claude-plugin/`, `.agents/plugins/`, `.github/plugin/` and `.cursor-plugin/` | Where each tool finds the plugin to install. They send people to the `stable` branch |
 | `tests/` | Tests for the scripts and the release flow |
@@ -21,6 +21,8 @@ comes before clever.
   queries, all before it gives any number. Don't reorder that.
 - **Read only.** It sends a warehouse single SELECT statements. `ask.py` opens files read-only and allows only the
   functions it lists. Widening either needs a test that tries to abuse it.
+- **Nobody retypes a formula.** `metric.py` makes a metric from the kept rule's own SQL, joins included, and `ask.py` runs both and compares.
+  A metric that gives another number than the rule is never saved.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
 - **Only listed usage events leave by themselves.** `trident.py` sends one file to Atlan Trident when the person asks to save many rules
   at once. `usage.py` sends the events, and every value it sends comes from a

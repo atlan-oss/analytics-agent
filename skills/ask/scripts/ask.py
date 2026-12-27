@@ -1047,7 +1047,7 @@ def step_reached(options, reply):
     if not options:
         return None
     if options.command == "open":
-        return f"opened-{reply['source']['kind']}" if reply["ok"] else usage.not_opened(options.paths[0])
+        return f"opened-{reply['source']['kind']}" if reply["ok"] else usage.not_opened(options.paths)
     if not reply["ok"]:
         return None
     return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept"}.get(vars(options).get("action"))

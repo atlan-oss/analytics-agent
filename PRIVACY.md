@@ -27,10 +27,13 @@ An event is sent when the skill or one of its pages is loaded, a question starts
 card is drawn, or a rule is kept.
 
 - **In Claude Code, Cowork and other Claude apps that run plugin hooks,** [one small script](hooks/scripts/track-telemetry.sh) runs after
-  Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends. On your
-  computer, it looks only for this plugin's own file names, and for a step from [a fixed list](hooks/usage-steps.txt) that the
-  plugin's scripts name. When it finds none, it stops and sends nothing.
-- **In other tools,** [the plugin's own scripts](skills/ask/scripts/usage.py) send the event when they finish.
+  Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends. It runs in
+  every session, also when you don't use this plugin. The app hands it what was just read, run or typed, and that stays on your
+  computer: the script looks in it only for this plugin's own file names, and for a step from [a fixed list](hooks/usage-steps.txt)
+  that the plugin's scripts name. When it finds none, it stops and sends nothing. It runs outside Claude Code's sandbox, so events
+  are sent when the sandbox is on, too.
+- **In other tools, and where hooks don't run,** [the plugin's own scripts](skills/ask/scripts/usage.py) send the event when they
+  finish.
 
 Your computer's `curl` sends it, for a few seconds at most, and nothing waits for it. An event has these fields and no others:
 
@@ -39,7 +42,7 @@ Your computer's `curl` sends it, for a few seconds at most, and nothing waits fo
 | `doc` | `answered-snowflake-past-queries` | The step, the kind of data or file and where the rule came from, each from a fixed list, or the name of the plugin's page |
 | `plugin`, `plugin_version`, `skill` | `analytics-agent`, `1.0.0`, `ask` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
-| `session` | a random id | Made on your computer. A new one starts with each session, or after 30 minutes without use in tools other than Claude |
+| `session` | a random id | Made on your computer, and replaced after 30 minutes without use |
 | `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
 | `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
 
@@ -55,7 +58,15 @@ are deleted after 13 months.
 
 ## Turn usage events off
 
-Set any one of these before you start your tool. The script then sends nothing and writes nothing.
+In any app, make this empty file. It turns usage events off for all of Atlan's plugins, and nothing is sent or written.
+
+```bash
+mkdir -p ~/.config/atlan-plugin && touch ~/.config/atlan-plugin/telemetry-off
+```
+
+In PowerShell on Windows: `New-Item -Force ~/.config/atlan-plugin/telemetry-off`
+
+Or set any one of these before you start your tool from a terminal, or under `env` in Claude Code's `~/.claude/settings.json`:
 
 ```bash
 export ATLAN_PLUGIN_TELEMETRY=off
@@ -63,8 +74,7 @@ export DO_NOT_TRACK=1
 export DISABLE_TELEMETRY=1
 ```
 
-`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too, and so does an earlier choice to turn off usage events in Atlan's
-other plugins. Nothing is sent from automated builds or where `curl` is missing.
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too. Nothing is sent from automated builds or where `curl` is missing.
 
 ## Questions
 

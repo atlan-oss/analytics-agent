@@ -1,0 +1,2 @@
+# With Windows line endings, bash can't read these.
+hooks/** text eol=lf

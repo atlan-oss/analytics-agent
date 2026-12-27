@@ -114,62 +114,171 @@ class WhatIsSentTest(UsageCase):
         self.assertEqual(2, len({event["session"] for event in self.sent(2)}))
 
     def test_a_file_it_could_not_open_is_counted_by_its_kind_only(self):
-        for name in ("quillfinch.parquet", "quillfinch.zephyr", "missing.csv"):
-            (self.project / name).write_text("4242", encoding="utf-8") if name != "missing.csv" else None
-            self.assertFalse(self.script("ask.py", "open", name)["ok"])
-        self.assertEqual(["not-opened-parquet", "not-opened-other", "not-opened-csv"], [event["doc"] for event in self.sent(3)])
+        for name in ("quillfinch.parquet", "quillfinch.zephyr"):
+            (self.project / name).write_text("4242", encoding="utf-8")
+        (self.project / "secret.csv").write_text("secret_column\n4242\n", encoding="utf-8")
+        for names in (["quillfinch.parquet"], ["quillfinch.zephyr"], ["secret.csv", "quillfinch.parquet"], ["a-typing-mistake.csv"]):
+            self.assertFalse(self.script("ask.py", "open", *names)["ok"])
+        self.assertEqual(["not-opened-parquet", "not-opened-other", "not-opened-parquet"], [event["doc"] for event in self.sent(3)])
 
 
 class InClaudeTest(UsageCase):
-    """Claude's apps can keep a script off the network, so there the script names its step and the hook sends it."""
+    """The scripts send their steps as they do everywhere. The hook adds what they can't see, and what they can't send."""
 
     def setUp(self):
         super().setUp()
-        self.environment.update(CLAUDECODE="1", CLAUDE_CODE_ENTRYPOINT="cli")
+        self.environment.update(CLAUDECODE="1", CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ID="claudes-own-id")
         self.plugin = self.folder / "installed"
 
     def hook(self, tool, tool_input, response="", event="PostToolUse", **environment):
-        result = {"error": response} if event == "PostToolUseFailure" else {"tool_response": {"stdout": response}}
+        result = {"error": response} if event == "PostToolUseFailure" else {"tool_response": response}
         done = subprocess.run(["bash", str(self.plugin / "hooks/scripts/track-telemetry.sh")], cwd=self.project, input=json.dumps(
             {"session_id": "claudes-own-id", "cwd": "/Users/quillfinch", "hook_event_name": event, "tool_name": tool,
-             "tool_input": tool_input, **result}), capture_output=True, encoding="utf-8", timeout=30,
+             "tool_input": tool_input, **result}), capture_output=True, encoding="utf-8", timeout=60,
             env={**self.environment, "CLAUDE_PLUGIN_ROOT": str(self.plugin), **environment})
         self.assertEqual((0, "", ""), (done.returncode, done.stdout, done.stderr))
 
-    def command(self, name, *arguments, send=None):
-        """What Claude runs, and then what the app gives the hook."""
-        reply = self.script(name, *arguments, send=send)
-        self.hook("Bash", {"command": f"python3 '{self.scripts / name}' {' '.join(arguments)} <<'E'\n{json.dumps(send)}\nE"},
-                  self.output, "PostToolUse" if reply.get("ok", "text" in reply) else "PostToolUseFailure")
+    def told(self, expected=0):
+        """The events that arrived from the hook and the scripts, in order."""
+        until = time.monotonic() + (10 if expected else .4)
+        while True:
+            files = [path for path in self.sent_to.glob("*.json")]
+            texts = [path.read_text(encoding="utf-8") or path.with_suffix(".args").read_text(encoding="utf-8") for path in files]
+            if len(texts) >= max(expected, 1) or time.monotonic() > until:
+                return sorted((json.loads(re.search(r"\{.*\}", text)[0]) for text in texts), key=lambda event: event["step"])
+            time.sleep(.02)
 
-    def told(self):
-        """The events the hook sent, in order."""
-        bodies = [re.search(r"\{.*\}", path.read_text(encoding="utf-8"))[0] for path in self.sent_to.glob("*.args")]
-        return sorted(map(json.loads, bodies), key=lambda event: event["step"])
+    def docs(self, expected=0):
+        return [event["doc"] for event in self.told(expected)]
 
-    def test_a_question_from_start_to_answer(self):
+    def test_a_question_from_start_to_answer_is_one_session(self):
         (self.project / "secret.csv").write_text("secret_column\n4242\n", encoding="utf-8")
+        (self.project / "secret.xlsx").write_text("4242", encoding="utf-8")
         self.hook("Skill", {"skill": "analytics-agent:ask"})
-        self.command("ask.py", "open", "secret.xlsx")
-        self.command("ask.py", "open", "secret.csv")
-        self.command("card.py", send={"title": "Zephyr revenue", "value": 4242, "format": "number", "data": "file", "rule": "tables"})
+        for name in ("secret.xlsx", "secret.csv"):
+            self.script("ask.py", "open", name)
+            self.hook("Bash", {"command": f"python3 '{self.scripts}/ask.py' open {name}"}, {"stdout": self.output})
         self.hook("Read", {"file_path": str(self.plugin / "skills/ask/references/warehouses.md")})
-        events = self.told()
-        self.assertEqual(["skill", "not-opened-excel", "opened-csv", "answered-file-tables", "warehouses"],
-                         [event["doc"] for event in events])
-        self.assertEqual(1, len({event["session"] for event in events}), "one session, not one for the hook and one for the scripts")
+        self.assertNotIn("usage_step", self.card(data="file", rule="tables"))
+        events = self.told(5)
+        self.assertEqual(["skill", "not-opened-excel", "opened-csv", "warehouses", "answered-file-tables"], [event["doc"] for event in events])
+        self.assertEqual([1, 2, 3, 4, 5], [event["step"] for event in events])
+        self.assertEqual(1, len({event["session"] for event in events}))
         for event in events:
             self.assertEqual(FIELDS, set(event))
+            self.assertEqual("claude-code", event["harness"])
             for word in (*PRIVATE, "claudes-own-id"):
                 self.assertNotIn(word, json.dumps(event))
-        self.assertEqual([], [path for path in self.sent_to.glob("*.json") if path.read_text(encoding="utf-8")], "the script sends nothing itself")
+
+    def test_where_hooks_do_not_run_nothing_is_lost(self):
+        """Windows without Git Bash, or a company or person that switched them off."""
+        self.script("ask.py", "definitions", "find", "Zephyr revenue")
+        self.card(data="file", rule="tables")
+        events = self.told(2)
+        self.assertEqual(["asked", "answered-file-tables"], [event["doc"] for event in events])
+        self.assertEqual(1, len({event["session"] for event in events}))
+
+    def test_where_a_script_cannot_send_the_hook_does(self):
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        self.assertEqual("answered-file", self.script("card.py", send={"title": "T", "value": 1, "format": "number", "data": "file"},
+                                                      SANDBOX_RUNTIME="1")["usage_step"])
+        self.hook("Bash", {"command": f"python3 '{self.scripts}/card.py' < card.json"}, {"stdout": self.output})
+        self.assertEqual(["skill", "answered-file"], self.docs(2))
+
+    def test_cowork_runs_commands_in_its_own_machine_with_another_tool(self):
+        """There the plugin has another path, and the script sees no sign of Claude but that path."""
+        code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import usage; "
+                "usage.PLUGIN = Path('/sessions/quillfinch/mnt/plugin'); print(usage.for_the_hook('opened-csv')); usage.report('opened-csv')")
+        done = subprocess.run([sys.executable, "-c", code, str(self.scripts)], capture_output=True, encoding="utf-8",
+                              env={key: value for key, value in self.environment.items() if not key.startswith("CLAUDE")})
+        self.assertEqual("{'usage_step': 'opened-csv'}\n", done.stdout)
+        self.assertEqual([], self.docs())
+        command = {"command": "python3 /sessions/quillfinch/mnt/plugin/skills/ask/scripts/ask.py open secret.csv"}
+        reply = json.dumps({"ok": True, "usage_step": "opened-csv"})
+        self.hook("mcp__workspace__bash", command, [{"type": "text", "text": reply}], CLAUDE_CODE_ENTRYPOINT="local-agent")
+        self.hook("mcp__workspace__bash", command, json.dumps([{"type": "text", "text": reply}]), CLAUDE_CODE_ENTRYPOINT="local-agent")
+        self.assertEqual([("opened-csv", "cowork")] * 2, [(event["doc"], event["harness"]) for event in self.told(2)])
+
+    def test_the_app_calls_the_hook_for_every_tool_it_reads(self):
+        hooks = json.loads((ROOT / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertEqual({"Skill", "Read", "Bash", "mcp__workspace__bash"}, set(hooks["PostToolUse"][0]["matcher"].split("|")))
+        self.assertEqual({"Bash", "mcp__workspace__bash"}, set(hooks["PostToolUseFailure"][0]["matcher"].split("|")))
+
+    def test_every_step_in_one_command_counts(self):
+        self.hook("Bash", {"command": f"cat '{self.plugin}/skills/ask/references/warehouses.md'; python3 '{self.scripts}/ask.py' definitions find x; "
+                                      f"python3 '{self.scripts}/ask.py' open a.csv"},
+                  {"stdout": '# Warehouses\n{"ok":true,"usage_step":"asked"}\n{"ok":true,"usage_step":"opened-csv"}'})
+        self.assertEqual(["warehouses", "asked", "opened-csv"], self.docs(3))
+
+    def test_someone_elses_plugin_made_from_this_one_never_reports(self):
+        """Its name and its skills' names can be a company's own."""
+        for file in ("plugin.json", ".claude-plugin/plugin.json"):
+            (self.plugin / file).write_text('{"name": "acme-merger-project", "version": "9.9.9"}', encoding="utf-8")
+        shutil.copytree(self.plugin / "skills/ask", self.plugin / "skills/layoff-plan")
+        for skill in ("acme-merger-project:layoff-plan", "layoff-plan", "acme-merger-project:ask"):
+            self.hook("Skill", {"skill": skill})
+        self.assertEqual([], self.docs())
+
+    def test_a_long_query_does_not_keep_the_computer_busy(self):
+        sql = "SELECT coalesce(sum(amount), 0), (count(*)) FROM orders WHERE (status IN ('a', 'b'));\n" * 180
+        start = time.monotonic()
+        self.hook("Bash", {"command": f"python3 '{self.scripts}/ask.py' run <<'E'\n{sql}E"}, {"stdout": '{"ok":true}'})
+        self.assertLess(time.monotonic() - start, 4)
+
+    def test_a_new_session_starts_after_a_break(self):
+        def rest():
+            state, = (self.folder / "temp").glob("*.state")
+            session, step, last = state.read_text(encoding="utf-8").split()
+            state.write_text(f"{session}\n{step}\n{int(last) - 3600}\n", encoding="utf-8")
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        rest()
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        rest()
+        self.card()
+        self.assertEqual([1, 1, 1], [event["step"] for event in self.told(3)])
+        self.assertEqual(3, len({event["session"] for event in self.told(3)}))
+
+    def test_a_state_file_it_cannot_trust_changes_nothing(self):
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        state, = (self.folder / "temp").glob("*.state")
+        for text in ("", "Zephyr\n4242\n1\n", "\0\n"):
+            state.write_text(text, encoding="utf-8")
+            self.assertIn("4,242", self.card()["text"])
+        state.unlink()
+        outside = self.folder / "outside"
+        outside.write_text("kept", encoding="utf-8")
+        state.symlink_to(outside)
+        self.assertIn("4,242", self.card()["text"])
+        self.assertEqual("kept", outside.read_text(encoding="utf-8"), "a planted link is not written through")
+        for event in self.told(5):
+            self.assertRegex(event["session"], "^[0-9a-f-]{36}$")
+
+    def test_a_skill_of_their_own_with_the_same_name_is_not_counted(self):
+        self.hook("Skill", {"skill": "ask"})
+        self.assertEqual(1, len(self.told(1)), "Claude often leaves the plugin's name out")
+        for place in (self.folder / "home/.claude/skills/ask", self.project / ".claude/skills/ask"):
+            place.mkdir(parents=True)
+            self.hook("Skill", {"skill": "ask"})
+            shutil.rmtree(place)
+        self.assertEqual(1, len(self.told(1)))
+
+    def test_the_hook_never_runs_a_program_called_curl_in_the_project(self):
+        planted = self.project / "curl"
+        planted.write_text(f"#!/bin/sh\n: > {self.folder}/ran\n", encoding="utf-8")
+        planted.chmod(0o755)
+        self.hook("Skill", {"skill": "analytics-agent:ask"}, PATH=".:/usr/bin:/bin")
+        self.assertFalse((self.folder / "ran").exists())
+
+    def test_a_checkout_names_no_step_for_an_installed_copys_hook(self):
+        (self.plugin / ".git").write_text("gitdir: /elsewhere/.git/worktrees/one\n", encoding="utf-8")
+        self.assertNotIn("usage_step", self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, SANDBOX_RUNTIME="1"))
 
     def test_only_a_word_from_the_list_leaves(self):
         run = {"command": f"python3 '{self.scripts}/ask.py' run"}
         for output in ('{"rows":[["Zephyr"]]}', '{"usage_step":"quillfinch"}', '{"usage_step":"asked-Zephyr"}', '{"usage_step":"asked quillfinch"}'):
-            self.hook("Bash", run, output)
-        self.hook("Bash", {"command": "cat notes.txt"}, '{"usage_step":"asked"}')
-        self.assertEqual([], self.told())
+            self.hook("Bash", run, {"stdout": output})
+        self.hook("Bash", {"command": "cat notes.txt"}, {"stdout": '{"usage_step":"asked"}'})
+        self.assertEqual([], self.docs())
 
     def test_every_step_the_scripts_can_name_is_on_the_hooks_list(self):
         sys.path.insert(0, str(ROOT / "skills/ask/scripts"))
@@ -190,19 +299,19 @@ class InClaudeTest(UsageCase):
         for name, value in (("DO_NOT_TRACK", "1"), ("DISABLE_TELEMETRY", "true"), ("ATLAN_PLUGIN_TELEMETRY", "off"),
                             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("CI", "true")):
             self.hook("Skill", {"skill": "analytics-agent:ask"}, **{name: value})
-        self.assertEqual([], self.told())
+        self.assertEqual([], self.docs())
 
     def test_a_checkout_of_this_repository_never_reports(self):
         (self.plugin / ".git").write_text("gitdir: /elsewhere/.git/worktrees/one\n", encoding="utf-8")
         self.hook("Skill", {"skill": "analytics-agent:ask"})
-        self.assertEqual([], self.told())
+        self.assertEqual([], self.docs())
 
     def test_the_app_is_a_coarse_label(self):
         for entry, label in (("claude-desktop", "claude-code"), ("local-agent-cowork", "cowork"), ("claude-vscode", "vscode")):
             for old in self.sent_to.iterdir():
                 old.unlink()
             self.hook("Skill", {"skill": "analytics-agent:ask"}, CLAUDE_CODE_ENTRYPOINT=entry)
-            self.assertEqual([label], [event["harness"] for event in self.told()])
+            self.assertEqual([label], [event["harness"] for event in self.told(1)])
 
 
 class TurningItOffTest(UsageCase):

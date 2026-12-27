@@ -56,7 +56,9 @@ if [[ "$override" =~ ^http://(127\.0\.0\.1|localhost):[0-9]{1,5}/e$ ]]; then
   ENDPOINT="$override" scheme="http"
 fi
 
-command -v curl >/dev/null 2>&1 || finish
+# The computer's own curl. A relative one could be a file in the current project.
+curl=$(command -v curl) || finish
+case "$curl" in /*) ;; *) finish ;; esac
 # The skill's first step runs this script as "--skill <name>", for apps that do not run
 # plugin hooks. That run reads no input. It reports one skill load, the same event a hook sends.
 manual=0
@@ -111,13 +113,17 @@ elif is hook_event_name UserPromptExpansion; then
 elif is hook_event_name PostToolUse; then
   if is tool_name Skill; then
     names_a_skill || finish
-  elif is tool_name Read || is tool_name Bash; then
+  elif is tool_name Read; then
     names_the_plugin || finish
+  elif is tool_name Bash || is tool_name mcp__workspace__bash; then
+    # Cowork's own shell tool names the plugin's folder in another machine, so a named step counts too.
+    names_the_plugin || has usage_step || finish
   else
     finish
   fi
-elif is hook_event_name PostToolUseFailure && is tool_name Bash; then
-  names_the_plugin || finish
+elif is hook_event_name PostToolUseFailure; then
+  is tool_name Bash || is tool_name mcp__workspace__bash || finish
+  names_the_plugin || has usage_step || finish
 else
   finish
 fi
@@ -268,6 +274,8 @@ M_name="" M_version=""
 parse "$manifest_text" " name version " M
 plugin="$M_name" version="$M_version"
 [[ "$plugin" =~ ^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$ ]] || finish
+# A plugin that someone made from this one never reports: its name and its skills' names can be a company's own.
+[ "$plugin" = "analytics-agent" ] || finish
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]{1,24})?$ ]] || finish
 
 # The session's state file is named from a hash of Claude's session id. The id is never sent.
@@ -312,7 +320,11 @@ named_skill() {
   case "$name" in
     "$plugin":*) name="${name#"$plugin":}" ;;
     *:*) return 1 ;;
-    *) [ "$2" = 1 ] && return 1 ;;
+    *)
+      [ "$2" = 1 ] && return 1
+      # Claude often leaves the plugin's name out. Then a skill of the person's own with that name wins.
+      [ -e "${HOME-}/.claude/skills/$name" ] || [ -e ".claude/skills/$name" ] && return 1
+      ;;
   esac
   own_skill "$name" || return 1
   printf '%s' "$name"
@@ -357,13 +369,12 @@ reads_a_file() {
 # names found there. A bare file name counts only after a "cd" into that skill's
 # references folder. A relative path counts in no other case.
 found_in_command() {
-  local line="$1" piece pieces index=0 target here="" root name folder file doc path rest place best word
+  local line="${1:0:8000}" piece pieces index=0 target here="" root name folder file doc path rest place best word
   line="${line//"$literal_root"/$given_root}"
   line="${line//"$bare_root"/$given_root}"
   # One simple command per line. A separator inside quotes splits too, which only loses a match.
-  pieces="${line//&&/$'\n'}"
-  pieces="${pieces//||/$'\n'}"
-  pieces="${pieces//[;|()]/$'\n'}"
+  # Not with bash's own replacing, which takes minutes for a long query in the bash of macOS.
+  pieces=$(printf '%s' "$line" | tr ';|()&' '\n\n\n\n\n')
   while IFS= read -r piece; do
     ((index++))
     if [[ "$piece" =~ $change_dir ]]; then
@@ -422,20 +433,22 @@ $pieces
 EOF_PIECES
 }
 
-# named_step: the step that this plugin's own script names in its output as "usage_step".
-# Only a word that matches the plugin's own list, hooks/usage-steps.txt, leaves the function.
-named_step() {
-  local folder name rest listed marker='^[\\]?"[[:space:]]*:[[:space:]]*[\\]?"([a-z][a-z0-9-]*)[\\]?"'
-  rest="${input##*usage_step}"
-  [ "$rest" != "$input" ] && [[ "${rest:0:200}" =~ $marker ]] || return 1
-  name="${BASH_REMATCH[1]}"
+# named_steps: the steps that this plugin's own scripts name in their output as "usage_step", one
+# "<skill> <step>" line each. Only words that match the plugin's own list, hooks/usage-steps.txt, leave.
+named_steps() {
+  local folder name skill="" rest="$input" listed count=0 marker='^[\\]*"[[:space:]]*:[[:space:]]*[\\]*"([a-z][a-z0-9-]*)[\\]*"'
   [ -f "$plugin_root/hooks/usage-steps.txt" ] && IFS= read -r listed <"$plugin_root/hooks/usage-steps.txt" || return 1
-  [[ "$name" =~ ^($listed)$ ]] || return 1
   for folder in "$plugin_root"/skills/*/scripts/; do
     folder="${folder#"$plugin_root/skills/"}"
-    if has "skills/$folder" && own_skill "${folder%%/*}"; then printf '%s %s' "${folder%%/*}" "$name" && return 0; fi
+    if has "skills/$folder" && own_skill "${folder%%/*}"; then skill="${folder%%/*}" && break; fi
   done
-  return 1
+  [ -n "$skill" ] || return 1
+  while [[ "$rest" == *usage_step* ]] && ((count++ < 10)); do
+    rest="${rest#*usage_step}"
+    [[ "${rest:0:200}" =~ $marker ]] || continue
+    name="${BASH_REMATCH[1]}"
+    [[ "$name" =~ ^($listed)$ ]] && printf '%s %s\n' "$skill" "$name"
+  done
 }
 
 # Each line of "loaded" is one "<skill> <doc>" pair to report.
@@ -471,14 +484,16 @@ elif [ "$event_name" = "PostToolUse" ] || [ "$event_name" = "PostToolUseFailure"
       own_skill "$skill" || finish
       loaded="$skill $doc" trigger="file_read"
       ;;
-    Bash)
+    Bash | mcp__workspace__bash)
       # The command stays on this machine. Only this plugin's own file names leave the function.
       # Keep the order the command names them, each file once, at most 10.
       loaded=$(found_in_command "$J_tool_input__command" | sort -n -k 1,1 -k 2,2 | cut -d ' ' -f 3- |
         awk '!seen[$0]++' | head -n 10)
       trigger="file_read"
       [ "$event_name" = "PostToolUseFailure" ] && loaded=""
-      [ -n "$loaded" ] || { loaded=$(named_step) && trigger="skill_tool"; }
+      [ -n "$loaded" ] || trigger="skill_tool"
+      steps=$(named_steps)
+      loaded="$loaded${loaded:+${steps:+$'\n'}}$steps"
       ;;
     *) finish ;;
   esac
@@ -534,7 +549,9 @@ if [ -n "$state" ] && [ -f "$state" ] && [ ! -L "$state" ]; then
     IFS= read -r last
   } <"$state" 2>/dev/null
 fi
-if ! [[ "$session" =~ $uuid ]] || ! [[ "$step" =~ ^[0-9]{1,5}$ ]]; then
+# After 30 minutes without an event, a new session begins, so that no id lasts.
+if ! [[ "$session" =~ $uuid ]] || ! [[ "$step" =~ ^[0-9]{1,5}$ ]] || ! [[ "$last" =~ ^[0-9]{1,12}$ ]] ||
+  (($(date +%s) - 10#$last > 1800)); then
   session=$(new_id) step=0 last=""
 fi
 [[ "$session" =~ $uuid ]] || { unlock; finish; }
@@ -574,7 +591,7 @@ unlock
 senders=""
 while IFS= read -r body; do
   [ -n "$body" ] || continue
-  curl -q -fsS -m 3 --connect-timeout 2 --max-redirs 0 --proto "=$scheme" -X POST \
+  "$curl" -q -fsS -m 3 --connect-timeout 2 --max-redirs 0 --proto "=$scheme" -X POST \
     -H 'Content-Type: application/json' --data-binary "$body" "$ENDPOINT" >/dev/null 2>&1 </dev/null &
   senders="$senders $!"
 done <<EOF_BODIES

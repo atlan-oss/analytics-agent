@@ -23,13 +23,13 @@ comes before clever.
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
 - **Only listed usage events leave.** In Claude's apps, which can keep a script off the network, the scripts name their step in
-  their output and the hook `hooks/scripts/track-telemetry.sh` sends it. In other tools `usage.py` sends it. Nothing else sends
-  anything. Every value comes from a fixed list, and the hook checks a step against `hooks/usage-steps.txt`: never a question,
+  their output and the hook `hooks/scripts/track-telemetry.sh` sends it. In other tools, and where hooks
+  don't run, `usage.py` sends it. Nothing else sends anything. Every value comes from a fixed list, and the hook checks a step against `hooks/usage-steps.txt`: never a question,
   a name, a number, a path or an error. No server, and nothing in the background but the `curl` that sends an event. The
   plugin asks before it reads past queries or searches a Trident the person has connected. Changing any of these changes
   `PRIVACY.md`, the README and the listing in the same pull request.
-- **The hook stays quiet.** It is Atlan's shared one, plus `named_step` and the checkout test. It prints nothing and asks for
-  nothing. Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
+- **The hook stays quiet.** It runs in every session, so it must stay fast and small. It is Atlan's shared one, plus `named_step` and
+  what `tests/test_usage.py` checks in `InClaudeTest`. It prints nothing and asks for nothing. Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.
 - **The repository is the plugin.** An install copies all of it, and Claude's directory scans all of it and can't be pointed at
@@ -58,7 +58,7 @@ People, and Claude's directory, follow the `stable` branch. It is always a commi
 released. So merging a change to `main` reaches nobody until a release, and both branches name the same version. The catalogues
 are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
-1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `assets/`, `PRIVACY.md` or a
+1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md` or a
    `plugin.json`) brought its note.
 2. Press the button: [Actions, Release](https://github.com/atlan-oss/analytics-agent/actions/workflows/release.yml),
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and

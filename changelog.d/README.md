@@ -1,6 +1,6 @@
 # Release notes in waiting
 
-A pull request that changes the plugin (`skills/`, `assets/`, `PRIVACY.md` or a `plugin.json`) adds one file here. Nobody edits the version or `CHANGELOG.md`.
+A pull request that changes the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md` or a `plugin.json`) adds one file here. Nobody edits the version or `CHANGELOG.md`.
 
 Name the file after the change, such as `reads-excel-files.md`:
 

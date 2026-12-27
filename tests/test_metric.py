@@ -140,6 +140,26 @@ class MetricTest(MetricCase):
         for sql in ("amount > 2026", "code = '1899-12-30'", "plz = '20995'", "order_ts > date('now', '-30 days')", "sku = '20261399'"):
             self.assertEqual([], metric.fixed_dates(f"SELECT sum(amount) FROM orders WHERE {sql}"), sql)
 
+    def test_a_rule_that_only_means_something_in_a_breakdown(self):
+        """A running total that came from a dashboard."""
+        self.keep("SELECT id, sum(amount) OVER (ORDER BY id) AS running FROM orders", "Running")
+        path = self.folder / "project/.atlan-analytics/definitions.json"
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        kept["definitions"][-1]["by"] = ["id"]
+        path.write_text(json.dumps(kept), encoding="utf-8")
+        self.assertIn("only means something by id", self.ask_for("Running")["error"])
+
+    def test_the_sql_of_a_breakdown_that_came_with_a_rule(self):
+        self.keep("SELECT sum(amount) FROM orders", "To date")
+        path = self.folder / "project/.atlan-analytics/definitions.json"
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        for lines, field in ((["SELECT id, sum(amount) OVER (ORDER BY id)", "FROM orders"], "sql"), (["DROP TABLE", "orders"], "refused")):
+            kept["definitions"][-1]["broken_down"] = [{"by": ["id"], "sql": lines}]
+            path.write_text(json.dumps(kept), encoding="utf-8")
+            found = self.good("definitions", "find", "to date")["definitions"][0]
+            self.assertIn(field, found)
+            self.assertEqual("\n".join(lines) if field == "sql" else None, found.get("broken_down", [{}])[0].get("sql"))
+
     def test_a_date_of_the_question_is_not_part_of_a_team_metric(self):
         self.keep("SELECT sum(amount) FROM orders WHERE order_ts >= '2026-02-01'", "Revenue")
         self.assertIn("2026-02-01", self.ask_for("Revenue")["error"])

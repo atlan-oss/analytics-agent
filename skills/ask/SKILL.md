@@ -72,7 +72,8 @@ orders is not revenue.
    only the window and the breakdown. It may be a teammate's, so name it in the answer, and read its SQL
    first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column
    or value it uses is gone, say what changed, and ask before replacing it with `ASK definitions save
-   --replace`.
+   --replace`. A rule with `by` came from a chart, such as a running total by month: keep that breakdown. For the one
+   under `broken_down`, use the SQL there, and never group the rule's own.
 3. **A definition the team has made official**, for a warehouse: a semantic view in Snowflake or a metric view in
    Databricks ([warehouses](references/warehouses.md) says how to look), or one that a tool here can list, such as dbt's
    `list_metrics` or Claude's `list_certified_queries`. Looking needs no question: it reads definitions, not what people

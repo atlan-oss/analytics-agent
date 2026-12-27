@@ -964,6 +964,11 @@ COMMON_WORDS = set("a an and are as at by did do does for from had has have how 
                    "per show that the this to us was we were what when where which who with".split())
 
 
+def queries_in(item):
+    """A rule's own SQL, and the SQL for a breakdown that a dashboard works out in another way."""
+    return [each for each in (item, *item.get("broken_down", [])) if "sql" in each]
+
+
 def read_definitions(project):
     path = state_file(project, "definitions.json")
     if not path.exists():
@@ -972,8 +977,8 @@ def read_definitions(project):
         items = json.loads(path.read_text(encoding="utf-8"))["definitions"]
         for item in items:
             item["name"].casefold()
-            if isinstance(item.get("sql"), list):
-                item["sql"] = "\n".join(item["sql"])
+            for query in queries_in(item):
+                query["sql"] = "\n".join(query["sql"]) if isinstance(query["sql"], list) else query["sql"]
             item.get("sql", "").casefold()
         return items
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
@@ -981,9 +986,9 @@ def read_definitions(project):
 
 
 def safe_to_follow(item):
-    if "sql" not in item or metric.only_reads(item["sql"]):   # a file someone else wrote can hold anything
+    if all(metric.only_reads(query["sql"]) for query in queries_in(item)):   # a file someone else wrote can hold anything
         return item
-    return {**{field: value for field, value in item.items() if field != "sql"},
+    return {**{field: value for field, value in item.items() if field not in ("sql", "broken_down")},
             "refused": "Its SQL is not one SELECT, so it was left out. Tell the person, and don't run it."}
 
 
@@ -1144,6 +1149,8 @@ def make_metric(project, rule):
     sql = asked.get("sql", rule.get("sql"))
     if "sql" not in rule:
         raise AskError("This rule has no SQL yet, so there is nothing to compare a metric with. Keep it again with its SQL.")
+    if rule.get("by") and "sql" not in asked:   # a running total or a rank, moved from a dashboard
+        raise AskError(f"This rule only means something by {', '.join(map(str, rule['by']))}, and a metric is one number. It stays a rule in this project.")
     if not metric.only_reads(rule["sql"]) or not metric.only_reads(sql):
         raise AskError("Its SQL is not one SELECT that only reads, so it was not run and can't be shared.")
     on_file = asked.get("dialect", "sqlite") == "sqlite"

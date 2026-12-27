@@ -15,7 +15,8 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
 
-- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later.
+- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Run `ASK
+  definitions declined`, so that the next conversation doesn't offer it again.
 - **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
   `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
@@ -44,11 +45,22 @@ For one rule, which the person confirmed and which is saved in the project.
    Otherwise, choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
    differs, and ask whether to use that one instead of adding a second.
-3. **Save.** Call `registry__create_artifact` with the kind `metric`. Take every value from the kept rule. Its whole SQL goes in
-   `examples`. `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is a `ratio`, a sum over
-   a count. `output.datatype` is `decimal` or `integer`. `timeframe_column` is the date the rule uses, also when it is in a joined table:
-   leave it out when there is none. When the data is a file, `dialect` is `sqlite`, and the description ends with the file it belongs
-   to: "Calculated on tickets.sqlite."
+3. **Write the metric** as the only item of `.atlan-analytics/upload.json`: `{"items": [<the metadata below>]}`. Take every value from the
+   kept rule.
+   - `mandatory_filters` hold only what limits which rows are looked at. What is counted belongs in the `formula`: for a refund share, "refunded
+     only" is in the formula. As a filter, it makes the share 100%.
+   - `joins`: each `sql` is the whole join, as the rule has it. Leave `joins` out when the rule has none.
+   - `aggregation.type` is `sum`, `count`, `count_distinct`, `ratio`, `min`, `max` or `custom`: an average is a `ratio`, a sum over a count.
+   - `output`: `datatype` is `decimal` or `integer`. Add the `unit` when the data or the person names it, such as `EUR`. A
+     share stays a fraction, without a unit.
+   - `timeframe_column` is the date the rule uses, also when it is in a joined table. Leave it out when there is none.
+   - `dimensions`: the breakdown on the card, when there was one.
+   - `examples` hold the rule's whole SQL. `provenance.source` says where the rule came from, in the words of its `came_from`.
+   - When the data is a file, `dialect` is `sqlite`, and the description ends with the file: "Calculated on tickets.sqlite."
+4. **Check it.** `TRIDENT sql .atlan-analytics/upload.json 2026-09-01 2026-10-01`, with the days the card covered, prints the query that this
+   metric stands for. The second day is not included. Run it the way you ran the answer. It must give the number the person confirmed. If it
+   doesn't, the metric is wrong, not the number: correct it and run it again. Never save one that differs. If you can't get it right, say so.
+5. **Save.** Call `registry__create_artifact` with the kind `metric` and the item as `metadata`:
 
 ```json
 {"kind": "metric", "metadata": {
@@ -61,17 +73,21 @@ For one rule, which the person confirmed and which is saved in the project.
     "aggregation": {"type": "ratio", "zero_denominator": "null"},
     "output": {"alias": "on_time_delivery_rate", "datatype": "decimal"},
     "source": {"entity": "jobs", "alias": "j", "table": "OPERATIONS.PUBLIC.JOBS", "timeframe_column": "j.actual_end_date"},
-    "joins": [{"name": "s", "to": "OPERATIONS.PUBLIC.SITES", "sql": "s.site_id = j.site_id", "cardinality": "many_to_one", "origin": "analytics-agent"}],
+    "joins": [{"name": "s", "to": "OPERATIONS.PUBLIC.SITES", "sql": "LEFT JOIN OPERATIONS.PUBLIC.SITES s ON s.site_id = j.site_id", "cardinality": "many_to_one", "origin": "analytics-agent"}],
     "mandatory_filters": ["j.status = 'complete'"], "exclusions": ["cancelled jobs"],
+    "dimensions": [{"name": "region", "kind": "categorical", "sql": "s.region", "datatype": "string", "required_join": "s"}],
+    "provenance": {"source": "past queries", "proposed_by": "analytics-agent"},
     "examples": [{"source": "analytics-agent", "question": "What is our on-time delivery rate?", "sql": "SELECT ..."}]}}}
 ```
 
-   Leave `joins` out when the SQL has none. A refusal names the field to correct: correct it and send it once more. A `conflict`, or a
+   A refusal names the field to correct: correct it and send it once more. A `conflict`, or a
    refused `definition.version`, means that the workspace already has a metric with this name: go back to step 2.
-4. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`, then send the changed definition with
-   `registry__append_artifact_version`, that `artifact_id` and its `etag` as `if_match`. Raise `version` by one.
-5. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
-6. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
+6. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`, check the changed one as in step 4, then send
+   it with `registry__append_artifact_version`, that `artifact_id` and its `etag` as `if_match`. Raise `version` by one.
+7. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
+8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids. First read it back with
+   `registry__get_artifact` and `properties` `[]`: when `is_released` is `false`, that workspace releases by hand, so say that someone who
+   manages it has to release the metric before their team's tools find it.
 
 To give it to another workspace later, share it again from step 1.
 
@@ -109,10 +125,11 @@ For more than five rules, or a list of metrics the person has from another tool.
    `workspace_id` and `limit` 500, and `select` `["items[].name", "items[].id"]`.
 2. Write a short script that reads the kept rules, or the person's file, and writes `.atlan-analytics/upload.json`: `{"items": [...]}`,
    each one the `metadata` of the save above, all for one workspace, at most 100. Don't type the items out yourself.
-3. For a list from another tool, run each formula once on the data in use, with its filter. Leave out what fails, and say why. If you can't
-   reach that data, say that the formulas aren't checked.
+3. Check them all with `TRIDENT sql <file>`, as in step 4 for one rule. For a list from another tool, compare with a number that the person
+   trusts, or else only see that each one runs. Leave out what fails or differs, and say why. If you can't reach that data, say that the
+   metrics aren't checked.
 4. Show the names and the count, and wait for a yes. Name the ones the workspace already has, and leave them out unless the person wants
-   to update them: that is step 4 for one rule.
+   to update them: that is step 6 for one rule.
 5. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
 6. `TRIDENT send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
 7. Call `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`.

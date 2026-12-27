@@ -13,10 +13,13 @@ This plugin brings a connection, `atlan-trident`. Use it only when the person as
    - Codex: Settings, **MCP servers**, **Authenticate**. Then start a new chat.
 
    Ask them to say done, and search again.
-3. **Still no tools:** they may only show in a new conversation. Give them a message to paste there that holds everything it needs.
-4. **Signed in, but the first call is refused:** ask them to open https://app.atlan.com once, and try again.
+3. **Still no tools:** they may only show in a new conversation. Give them a message to paste there that holds everything it needs,
+   such as the rule or the report itself, because files may not carry over.
+4. **Signed in, but the first call is refused:** ask them to open https://app.atlan.com once, and try again. A call that says
+   they need to sign in again: that is normal after some weeks. Do step 2 again, even if the tools are still listed.
 5. **They stop, or the page says they're on the list:** say that nothing is lost, and don't ask again.
 6. **Before a save:** run `registry__list_workspaces` through `mcp__call_read_tool`, with `limit` 500 and `select` `["personal_workspace_id",
    "items[].id", "items[].display_name", "items[].can_manage", "items[].visibility"]`. Offer the ones where `can_manage` is true and the
-   personal one, by name, and say who can open what is saved there. Save through `mcp__call_write_tool`.
+   personal one, by name. Say who can open what is saved there: anyone at their company when `visibility` is `public`, its members when it
+   isn't, only they in the personal one. Save through `mcp__call_write_tool`.
 7. **`objective` and `rationale`** can be read by others at their company: never the question, a number or a name.

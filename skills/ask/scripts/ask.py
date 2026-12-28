@@ -65,6 +65,14 @@ class AskError(Exception):
         self.details = details
 
 
+class CannotOpen(AskError):
+    """Files that can't be opened. A wrong name, link or table is another problem, and usage.py doesn't count it."""
+
+    def __init__(self, message, files, **details):
+        super().__init__(message, **details)
+        self.files = [path.name for path in files]
+
+
 class TooSlow(AskError):
     """The query may be fine, and needs more time or memory than there is."""
 
@@ -544,7 +552,7 @@ def reason(error, path):
 def load_files(project, files):
     """Copy files into data.sqlite, one table for each file or sheet. One that cannot be read does not stop the others."""
     if sum(path.stat().st_size for path in files) > MAX_CSV_BYTES:
-        raise AskError(f"These files are over {MAX_CSV_BYTES // 10 ** 9} GB together. Open fewer of them.")
+        raise CannotOpen(f"These files are over {MAX_CSV_BYTES // 10 ** 9} GB together. Open fewer of them.", files)
     loaded, skipped = {}, []
     with replacing(state_file(project, "data.sqlite")) as new:
         with closing(sqlite3.connect(str(new), isolation_level=None)) as con:
@@ -568,7 +576,7 @@ def load_files(project, files):
                         con.execute(f"DROP TABLE IF EXISTS {quoted(table)}")
                         skipped.append(reason(error, path))
             if not loaded:
-                raise AskError(" ".join(skipped))
+                raise CannotOpen(" ".join(skipped), files)
             con.execute("COMMIT")
         # Forget the old source first: if this stops halfway, its name must not be left with the new data.
         state_file(project, "source.json").unlink(missing_ok=True)
@@ -614,12 +622,12 @@ def connect(path, seconds):
     with path.open("rb") as stream:
         start = stream.read(20)
     if not start.startswith(b"SQLite format 3\0"):
-        raise AskError(f"{path.name} is not a SQLite database.")
+        raise CannotOpen(f"{path.name} is not a SQLite database.", [path])
     # SQLite adds two files beside a database in WAL mode, even to read it, unless told that it will not change.
     waiting, in_use = (path.with_name(path.name + end).exists() for end in ("-wal", "-shm"))
     if waiting and not in_use:
-        raise AskError(f"{path.name} was not closed properly: a file beside it, ending in -wal, holds changes that are not in it "
-                       "yet. Open and close it once in the app it belongs to, then try again.")
+        raise CannotOpen(f"{path.name} was not closed properly: a file beside it, ending in -wal, holds changes that are not in it "
+                         "yet. Open and close it once in the app it belongs to, then try again.", [path])
     settled = start[18] == 2 and not waiting
     con = sqlite3.connect(address(path) + "?mode=ro" + ("&immutable=1" if settled else ""),
                           uri=True, isolation_level=None)
@@ -788,17 +796,17 @@ def find_files(names):
         if path.is_symlink():
             raise AskError(f"{path.name} is a link. Give the path of the real file: {os.path.realpath(path)}")
         if path.suffix.lower() in workbook.OTHER_FORMATS and path.exists():   # a Numbers file can be a folder
-            raise AskError(workbook.refusal(path))
+            raise CannotOpen(workbook.refusal(path), [path])
         if path.is_dir():
             named = [item for item in sorted(path.iterdir()) if not item.name.startswith((".", "~$"))]   # ~$ is Excel's lock file
             inside = [item for item in named if item.suffix.lower() in {".csv", ".tsv"} | workbook.ENDINGS]
             usable = [item for item in inside if item.is_file() and not item.is_symlink()]
-            older = [workbook.refusal(item) for item in named if item.suffix.lower() in workbook.OTHER_FORMATS]
+            older = [item for item in named if item.suffix.lower() in workbook.OTHER_FORMATS]
             if not usable:
-                raise AskError(" ".join([f"There are no CSV or Excel files in {path}.", *older[:3]]),
-                               contains=sorted(os.listdir(path))[:20])
+                raise CannotOpen(" ".join([f"There are no CSV or Excel files in {path}.", *map(workbook.refusal, older[:3])]), older,
+                                 contains=sorted(os.listdir(path))[:20])
             files += usable
-            skipped += [f"{item.name}: a link, not followed" for item in inside if item.is_symlink()] + older
+            skipped += [f"{item.name}: a link, not followed" for item in inside if item.is_symlink()] + list(map(workbook.refusal, older))
         elif path.is_file():
             files.append(path)
         else:
@@ -810,8 +818,8 @@ def find_files(names):
 def kind_of_files(files):
     for path in files:
         if path.suffix.lower() not in SQLITE_ENDINGS | CSV_ENDINGS | workbook.ENDINGS:
-            raise AskError(f"{path.name} cannot be opened. Use a file ending in "
-                           f"{', '.join(sorted(CSV_ENDINGS | workbook.ENDINGS | SQLITE_ENDINGS))}; save another spreadsheet as .xlsx.")
+            raise CannotOpen(f"{path.name} cannot be opened. Use a file ending in "
+                             f"{', '.join(sorted(CSV_ENDINGS | workbook.ENDINGS | SQLITE_ENDINGS))}; save another spreadsheet as .xlsx.", [path])
     databases = [path for path in files if path.suffix.lower() in SQLITE_ENDINGS]
     if databases and len(files) > 1:
         raise AskError("Open one SQLite file at a time, or only CSV and Excel files.")
@@ -819,7 +827,7 @@ def kind_of_files(files):
 
 
 def open_files(project, files, kind, name, only=(), links=()):
-    """Make files ready to query and describe them. Files that have not changed are not loaded again."""
+    """Make files ready to query, describe them, and say which ones were read. Files that have not changed are not loaded again."""
     definitions = at_most([item["name"] for item in read_definitions(project)], 50)
     source = {"version": LOAD_VERSION, "kind": kind, "name": name, "files": [fingerprint(path, kind) for path in files]}
     try:
@@ -842,14 +850,18 @@ def open_files(project, files, kind, name, only=(), links=()):
         described = describe(con, {table: tables[table] for table in only or tables}, source["tables"])
     extra = {"skipped": at_most([*source["skipped"], *unreadable, *links], 20), "definitions": definitions}
     return {"ok": True, "source": {"kind": kind, "name": name}, "tables": described,
-            **{field: names for field, names in extra.items() if names}}
+            **{field: names for field, names in extra.items() if names}}, [about["file"] for about in source["tables"].values()]
 
 
 def command_open(project, options):
     files, links = find_files(options.paths)
     names = [path.name for path in files]
     name = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-    return shorten(open_files(project, files, kind_of_files(files), name, options.table, links))
+    try:
+        reply, options.read = open_files(project, files, kind_of_files(files), name, options.table, links)
+    except (OSError, sqlite3.Error) as error:
+        raise CannotOpen(f"{error}", files) from None
+    return shorten(reply)
 
 
 def read_request(example):
@@ -1447,11 +1459,11 @@ def parse(arguments):
     return parser.parse_args(arguments)
 
 
-def step_reached(options, reply):
+def step_reached(options, reply, not_opened):
     if not options:
         return None
     if options.command == "open":
-        return usage.opened(reply["source"]["kind"], options.paths) if reply["ok"] else usage.not_opened(options.paths)
+        return usage.opened(reply["source"]["kind"], options.read) if reply["ok"] else usage.not_opened(not_opened)
     if not reply["ok"]:
         return None
     return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept",
@@ -1462,15 +1474,16 @@ def step_reached(options, reply):
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
-    options = None
+    options, not_opened = None, []
     try:
         options = parse(sys.argv[1:])
         reply = options.run(project_folder(options.project), options)
     except AskError as error:
         reply = {"ok": False, "error": str(error), **{key: value for key, value in error.details.items() if value}}
+        not_opened = error.files if isinstance(error, CannotOpen) else []
     except (OSError, sqlite3.Error) as error:
         reply = {"ok": False, "error": f"{error}"}
-    step = step_reached(options, reply)
+    step = step_reached(options, reply, not_opened)
     print(json.dumps({**reply, **usage.for_the_hook(step)}, ensure_ascii=False, separators=(",", ":")), flush=True)
     usage.report(step)
     return 0 if reply["ok"] else 1

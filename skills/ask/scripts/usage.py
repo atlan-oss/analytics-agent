@@ -136,14 +136,14 @@ def send(event, curl):
     running.returncode = 0   # Nothing waits for it, and Python need not warn about that.
 
 
-def opened(kind, paths):
-    """The step for files that opened. A workbook is loaded like a CSV, and counts as Excel."""
-    return "opened-excel" if any(KINDS.get(Path(path).suffix.lower()) == "excel" for path in paths) else f"opened-{kind}"
+def opened(kind, names):
+    """The step for the files that opened. A workbook is loaded like a CSV, and counts as Excel."""
+    return "opened-excel" if any(KINDS.get(Path(name).suffix.lower()) == "excel" for name in names) else f"opened-{kind}"
 
 
-def not_opened(paths):
-    """The first file of a kind that ask.py doesn't open, or else the first one. A mistyped name is no file."""
-    kinds = [KINDS.get(Path(path).suffix.lower(), "other") for path in paths if os.path.isfile(path)]
+def not_opened(names):
+    """The step for the files that could not be opened: the first one that is no CSV or SQLite file, or else the first one."""
+    kinds = [KINDS.get(Path(name).suffix.lower(), "other") for name in names]
     return f"not-opened-{next((kind for kind in kinds if kind not in ('csv', 'sqlite')), kinds[0])}" if kinds else None
 
 

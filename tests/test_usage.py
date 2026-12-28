@@ -146,6 +146,39 @@ class WhatIsSentTest(UsageCase):
             self.assertFalse(self.script("ask.py", "open", *names)["ok"])
         self.assertEqual(["not-opened-parquet", "not-opened-other", "not-opened-parquet"], [event["doc"] for event in self.sent(3)])
 
+    def test_the_kind_comes_from_what_was_opened(self):
+        """A person can name a folder, and one file in it can be left out."""
+        book = packed(parts_of({"Zephyr": Sheet([["month", "amount"], ["May", 4242]])}))
+        for folder, files in (("books", {"secret.xlsx": book}), ("both", {"secret.csv": b"secret_column\n4242\n", "broken.xlsx": b"4242"}),
+                              ("bad", {"broken.xlsx": b"4242"}), ("old", {"quillfinch.xls": b"4242"}), ("neither", {"quillfinch.md": b"4242"})):
+            (self.project / folder).mkdir()
+            for name, content in files.items():
+                (self.project / folder / name).write_bytes(content)
+        for folder, step in (("books", "opened-excel"), ("both", "opened-csv"), ("bad", "not-opened-excel"), ("old", "not-opened-excel"),
+                             ("neither", None)):
+            with self.subTest(folder):
+                for old in self.sent_to.iterdir():
+                    old.unlink()
+                self.script("ask.py", "open", folder)
+                self.assertEqual([step] if step else [], [event["doc"] for event in self.sent(1 if step else 0)])
+
+    def test_a_wrong_request_for_a_good_file_is_not_a_file_it_could_not_open(self):
+        for name in ("secret.csv", "one.db", "two.db"):
+            (self.project / name).write_text("secret_column\n4242\n", encoding="utf-8")
+        (self.project / "link.csv").symlink_to(self.project / "secret.csv")
+        for names in (["secret.csv", "--table", "quillfinch"], ["one.db", "two.db"], ["link.csv"]):
+            self.assertFalse(self.script("ask.py", "open", *names)["ok"])
+        (self.project / ".atlan-analytics/definitions.json").write_text("<<<<<<< ours", encoding="utf-8")
+        self.assertIn("definitions.json", self.script("ask.py", "open", "secret.csv")["error"])
+        self.sent(0)
+
+    def test_a_database_it_could_not_open_is_counted(self):
+        (self.project / "text.db").write_text("4242", encoding="utf-8")
+        (self.project / "damaged.db").write_bytes(b"SQLite format 3\0" + b"\x10\0\1\1\0" + b"4242" * 200)
+        for name in ("text.db", "damaged.db"):
+            self.assertFalse(self.script("ask.py", "open", name)["ok"])
+        self.assertEqual(["not-opened-sqlite"] * 2, [event["doc"] for event in self.sent(2)])
+
     def test_a_path_it_may_not_look_at_still_gets_a_clear_answer(self):
         (self.project / "locked").mkdir()
         (self.project / "locked/secret.csv").write_text("secret_column\n4242\n", encoding="utf-8")

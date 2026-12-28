@@ -59,7 +59,8 @@ breakdown, then the rule and what matters about it in text.
 
 1. Write the test first, and see it fail.
 2. Run `make check`, then `make validate` (it needs Claude Code).
-3. For a change to what the agent is told, ask it a real question in a session and read the whole answer.
+3. For a change to what the agent is told, ask it a real question in a session, started as [CONTRIBUTING.md](CONTRIBUTING.md) shows,
+   and read the whole answer.
 4. If the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.
 
 The actions in `.github/workflows/` and the Claude Code version that CI installs are pinned to exact versions. Raise them by

@@ -32,7 +32,7 @@ class UsageCase(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.folder, True)
-        # An installed copy: a checkout of this repository never reports.
+        # An installed copy: in a checkout of this repository the scripts send nothing, and only the hook does.
         shutil.copytree(ROOT, self.folder / "installed", ignore=shutil.ignore_patterns(".git", ".atlan-analytics"))
         self.scripts = self.folder / "installed/skills/ask/scripts"
         self.project, self.sent_to = self.folder / "quillfinch", self.folder / "sent"
@@ -376,7 +376,7 @@ class InClaudeTest(UsageCase):
         planted = self.project / "curl"
         planted.write_text(f"#!/bin/sh\n: > {self.folder}/ran\n", encoding="utf-8")
         planted.chmod(0o755)
-        self.hook("Skill", {"skill": "analytics-agent:ask"}, PATH=".:/usr/bin:/bin")
+        self.hook("Skill", {"skill": "analytics-agent:ask"}, PATH=f".:{self.environment['PATH']}")
         self.assertFalse((self.folder / "ran").exists())
 
     def test_a_checkout_names_no_step_for_an_installed_copys_hook(self):
@@ -496,7 +496,7 @@ class TurningItOffTest(UsageCase):
         self.sent(0)
         self.assertEqual([], list((self.folder / "temp").iterdir()), "nothing is written either")
 
-    def test_a_checkout_of_this_repository_never_reports(self):
+    def test_a_script_in_a_checkout_of_this_repository_never_reports(self):
         git = self.folder / "installed/.git"
         git.mkdir()
         for head in ("ref: refs/heads/main\n", "ref: refs/heads/stable-fix\n", "ref: refs/heads/fix/stable\n"):
@@ -513,6 +513,26 @@ class TurningItOffTest(UsageCase):
         (self.folder / "installed/.git/HEAD").write_text("ref: refs/heads/stable\n", encoding="utf-8")
         self.card()
         self.sent(1)
+
+
+class OtherTestsTest(UsageCase):
+    def test_no_other_test_can_send_an_event(self):
+        """Someone who runs them from a ZIP download has no git folder that stops a script. Each file can also run alone."""
+        code = ("import subprocess, sys; sys.path.insert(0, sys.argv[1]); __import__(sys.argv[2]); "
+                "subprocess.run([sys.executable, sys.argv[3], 'definitions', 'find', 'x'], stdout=subprocess.DEVNULL, check=True)")
+
+        def start_a_script_after(module):
+            subprocess.run([sys.executable, "-c", code, str(self.folder / "installed/tests"), module, str(self.scripts / "ask.py")],
+                           cwd=self.project, env=self.environment, check=True)
+        others = [path.stem for path in sorted((ROOT / "tests").glob("test_*.py")) if path.stem != "test_usage"
+                  and re.search(r"\b(ask|card)\.py\b|\bAskCase\b", path.read_text(encoding="utf-8"))]
+        self.assertLessEqual({"test_ask", "test_card", "test_metric", "test_workbook"}, set(others))
+        for module in others:
+            with self.subTest(module):
+                start_a_script_after(module)
+                self.sent(0)
+        start_a_script_after("json")
+        self.sent(1)   # so the stand-in was within reach
 
 
 class StayingOutOfTheWayTest(UsageCase):

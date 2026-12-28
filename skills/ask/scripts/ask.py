@@ -989,7 +989,7 @@ def safe_to_follow(item):
     if all(metric.only_reads(query["sql"]) for query in queries_in(item)):   # a file someone else wrote can hold anything
         return item
     return {**{field: value for field, value in item.items() if field not in ("sql", "broken_down")},
-            "refused": "Its SQL is not one SELECT, so it was left out. Tell the person, and don't run it."}
+            "refused": "Its SQL is not plainly one SELECT that only reads, so it was left out. Tell the person, and don't run it."}
 
 
 def write_definitions(project, items):

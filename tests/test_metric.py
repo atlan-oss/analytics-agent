@@ -246,6 +246,49 @@ class OnlyReadsTest(unittest.TestCase):
                     "SELECT * FROM EXTERNAL_QUERY('c', 'DELETE FROM t')", "WITH d AS (DELETE FROM a RETURNING *) SELECT * FROM d", "SELECT * INTO b FROM a", "SELECT 1 ->> DELETE FROM a"):
             self.assertFalse(metric.only_reads(sql), sql)
 
+    def test_a_quote_that_only_some_tools_know_hides_nothing(self):
+        for sql in ("SELECT [']'] ; DROP TABLE a; SELECT '['", "SELECT ARRAY[']'] ; DROP TABLE a; SELECT '['", "SELECT 1 AS [a]]'] ; DROP TABLE b; SELECT '",
+                    "SELECT ` ; DROP TABLE a; SELECT `", "SELECT 1 AS `'` ; DROP TABLE a; SELECT '", "SELECT '\"' AS `\"` ; DROP TABLE a; SELECT \"",
+                    "SELECT $a1$ ' $a1$; DROP TABLE a; SELECT '", "SELECT $é$ ' $é$; DROP TABLE a; SELECT '", "SELECT $€$ ' $€$; DROP TABLE a; SELECT '", "SELECT $$1 ' $$; DROP TABLE a; SELECT '",
+                    "SELECT '''it's''' ; DROP TABLE a; SELECT '", 'SELECT """it"s""" ; DROP TABLE a; SELECT "', "SELECT [']'] INTO b FROM a WHERE '[' = '['",
+                    "SELECT [']'], pg_terminate_backend(1), '['"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_comment_that_only_some_tools_know_hides_nothing(self):
+        for sql in ("SELECT 1 --1 ; DROP TABLE a", "SELECT 1 // 2 ; DROP TABLE a", "SELECT 1 # 2 ; DROP TABLE a", "SELECT 1 /*! ; DROP TABLE a */", "SELECT 1 /*!50001 INTO OUTFILE 'x' */",
+                    "/*/* */ DROP TABLE a -- */ SELECT 1", "SELECT 1 /* /* */ */ ; DROP TABLE a", "SELECT 1 /*/*/ ; DROP TABLE a /**/ */", "SELECT 1 -- x\r; DROP TABLE a",
+                    "SELECT 1 -- \\\n ' \n; DROP TABLE a; -- '", "// SELECT\nDROP TABLE a", "--SELECT 1\nDROP TABLE a", "# SELECT 1\nDROP TABLE a",
+                    "SELECT 1 --1 ; call x()", "SELECT 1 // 2 ; (DELETE a)", "SELECT 1 --1 ; [sp_x]", "SELECT 1; no tax"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_second_statement_needs_no_semicolon_everywhere(self):
+        for sql in ("SELECT 1 DROP TABLE a", "SELECT 1 FROM b\nDELETE FROM a", "SELECT 1 FROM b\nGO\nTRUNCATE TABLE a", "SELECT 1 FROM b UPDATE a SET c = 1", "SELECT 1 EXEC sp_x",
+                    "SELECT 1 FROM b INSERT INTO a SELECT 1", "SELECT 1INTO b FROM a", "SELECT 1; [sp_x]", "\"sp_x\" 'a' SELECT 1"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_functions_that_act_or_reach_another_server(self):
+        for call in ("http_request(conn => 'c', method => 'POST', path => '/x', json => to_json(collect_list(email)))", "net.http_post('https://example.com', x)", "reflect('java.lang.Runtime', 'x')",
+                     "try_reflect('a', 'b')", "java_method('a', 'b')", "remote_query('c', query => 'x')", "pg_drop_replication_slot('s')", "pg_create_restore_point('s')", "pg_wal_replay_pause()",
+                     "pg_try_advisory_lock(1)", "pg_replication_slot_advance('s', '0/0')", "pg_file_write('a', 'b', false)", "lo_put(1, 0, 'x')", "lo_from_bytea(0, 'x')", "pg_stat_reset()",
+                     '"pg_terminate_backend"(1)', "pg_catalog.\"lo_unlink\" (1)", "`reflect`('a', 'b')"):
+            self.assertFalse(metric.only_reads(f"SELECT {call} FROM users"), call)
+        self.assertFalse(metric.only_reads("SELECT * FROM OPENQUERY(other, 'DELETE t')"))
+        for name in ("pg_create_date", "pg_start_time", "reflected", "http_requests", "java_methods"):   # columns with such a name
+            self.assertTrue(metric.only_reads(f"SELECT max({name}), sum({name}) FROM pages"), name)
+
+    def test_a_comment_with_a_semicolon_or_a_quote_in_it(self):
+        for sql in ("SELECT sum(amount) FROM orders -- test orders are not sales; finance agreed\nWHERE status = 'paid'", "-- net; finance agreed\nSELECT sum(net) FROM orders;",
+                    "SELECT sum(net) -- it's net; without tax\nFROM orders WHERE a <> ';'", "/* net; without tax */ SELECT sum(net) FROM orders", "SELECT sum(net) FROM orders; -- done; it's fine\r\n",
+                    "SELECT sum(net) FROM orders --net; no tax", "SELECT sum(net) FROM orders // net; no tax\nWHERE status = 'paid'", "SELECT sum(net) FROM orders # net; no tax",
+                    "#standardSQL\nSELECT 1 FROM a", "// net sales\nSELECT 1 FROM a", "--net sales\nSELECT 1 FROM a", "SELECT 1 /* see s3://bucket/*/a.csv */ FROM a"):
+            self.assertTrue(metric.only_reads(sql), sql)
+
+    def test_signs_that_one_tool_reads_as_a_quote_or_a_comment(self):
+        for sql in ("SELECT ARRAY['a', 'b;c'], tags[0] FROM t WHERE x = 'y;z'", "SELECT `Order Total` FROM `a-b.c.d` WHERE x = 'y;z'", "SELECT [Order Total] FROM [Sales Data] WHERE note = 'a;b'",
+                    "SELECT data #>> '{a,b}' FROM t WHERE c = 'x;y'", "SELECT 10 // 3 FROM t", "SELECT * FROM #paid WHERE c = 'x;y'", "SELECT regexp_replace(a, '(x)(y)', '$1$2') FROM b",
+                    "SELECT count(*) FROM a WHERE note = 'drop table; delete from b'", "SELECT sum(x) AS drop, max(y) AS exec FROM a", "SELECT count(*) FROM {{ ref('orders') }}"):
+            self.assertTrue(metric.only_reads(sql), sql)
+
     def test_ordinary_queries(self):
         for sql in ("SELECT count(*), 'drop; into' FROM orders;", "SELECT SPLIT(tags, ';') FROM b WHERE c = 'it''s'", "SELECT a->>'b', 'https://x' FROM orders", "SELECT 1 FROM a WHERE data->>'status' IN ('x', 'y')",
                     "(SELECT 1 FROM a)", "WITH a AS (SELECT 1 AS b) SELECT b FROM a", "SELECT REPLACE(a, '''', '') FROM b -- it's fine", "SELECT REGEXP_REPLACE(a, '\\d+', '') FROM b",

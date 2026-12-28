@@ -1077,6 +1077,16 @@ class DefinitionsTest(AskCase):
         kept.write_text("not json", encoding="utf-8")
         self.assertTrue(offered("four"), "a broken note is no reason to fail")
 
+    def test_rules_from_the_released_version_still_work(self):
+        """The file is as that version wrote it."""
+        self.state.mkdir()
+        sql = {"Revenue": ["SELECT sum(amount)", "FROM orders -- test orders are not sales; finance agreed", "WHERE status = 'paid'"],
+               "Net": ["/* net; without tax */ SELECT sum(net) FROM orders -- it's net"], "Orders": ["SELECT count(*), 'a;b' FROM orders;"]}
+        (self.state / "definitions.json").write_text(json.dumps({"about": "x", "definitions": [
+            {"name": name, "meaning": "x", "sql": lines, "source": "shop.db", "date": "2026-11-02"} for name, lines in sql.items()]}, indent=2), encoding="utf-8")
+        self.assertEqual({name: "\n".join(lines) for name, lines in sql.items()},
+                         {item["name"]: item.get("sql") for item in self.good("definitions", "list")["definitions"]})
+
     def test_a_shared_rule_that_changes_is_not_offered_as_new(self):
         self.good("definitions", "save", send=self.ACTIVE)
         self.good("definitions", "trident", self.ACTIVE["name"], "metric_01abc")

@@ -171,11 +171,8 @@ def _fetch(conn, sql: str) -> list[dict]:
 def _shape_key(sql: str) -> str:
     """Identity for "the same question asked again".
 
-    Collapsing on exact text does not work: in a live run every single
-    candidate came back with run_count=1, because
-    analysts re-run a question with a different date literal or account id
-    rather than byte-identical SQL. That made the `representative` signal
-    uniformly useless.
+    Grouping by exact text treats each date literal or account ID as a different query,
+    even when the analyst is asking the same question again.
 
     Normalising literals away groups those re-runs together, so run count and
     distinct users measure recurring demand rather than copy-paste exactness.

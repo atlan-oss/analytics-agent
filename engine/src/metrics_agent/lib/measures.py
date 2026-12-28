@@ -73,8 +73,7 @@ def is_label_passthrough(formula: str, datatype_of: Any = None) -> bool:
     """Is this aggregate a MEASURE, or a label being carried through a GROUP BY?
 
     `SELECT account_id, MAX(account_name) ... GROUP BY account_id` wraps the label so the
-    engine will project it; nobody is measuring anything. Measured on a real layer, 114 of
-    514 published metrics were this shape, and 46 of them wrapped a text column.
+    engine will project it. The expression still returns a label.
 
     The test is narrow on purpose: exactly `MAX`/`MIN`/`ANY_VALUE` of ONE bare column, with
     no arithmetic, no CASE and no second argument. `MIN(first_touch_date)` is a real measure
@@ -132,10 +131,8 @@ def _last_seen(c: dict) -> str:
 # evidenced by both lanes, so it outranks a BI statement nobody has been seen running.
 # `bi` was declared by a modeller. `history` is an analyst's own SQL.
 #
-# LEXICOGRAPHIC, DELIBERATELY. A weighted score has a crossover point, and the crossover lands
-# exactly where the rule matters most — the estate where an analyst query has 50,000 executions
-# and the BI measure sits on one dashboard. The gap between `bi` and `history` is a wall, not
-# a magnitude. The values live in policy (rule 5); the ORDER is asserted here, because a
+# A weighted score can let a popular analyst query outrank a governed BI measure. Ranking
+# by lane first keeps that from happening. The values live in policy (rule 5). Code asserts the order, because a
 # policy file that could place history above BI would let a config overturn a governance
 # decision.
 LANES = ("merged", "bi", "history")
@@ -375,19 +372,12 @@ def group_by_measure(candidates: Iterable[dict],
 def is_foreign_population(formula: str, entity: str) -> bool:
     """Is this 'measure' computed over a population the card does not declare?
 
-    A SCALAR SUBQUERY BRINGS ITS OWN FROM. `SELECT (SELECT COUNT(*) FROM
-    landing.support.ticket WHERE account = 'A-1001') AS new_tickets` has no top-level FROM at
-    all: the entity is inferred from whatever else the shape touched, and the card then
-    states a population its own statement never reads. Measured on this estate, one such card
-    reached D4b claiming `ANALYTICS.CX.CALL_RECORDINGS` while counting support tickets for one
-    hardcoded account, and blocked the layer — correctly, but at the last gate, after 464
-    cards had been built.
+    A scalar subquery brings its own FROM. In `SELECT (SELECT COUNT(*) FROM
+    example.sales.orders) AS order_count`, the outer SELECT has no FROM. Inferring the
+    entity from another part of the shape can give the card the wrong population.
 
-    The test is narrow on purpose. A subquery over a CTE the statement defines is a real
-    measure over the statement's own data and stays: six of the twelve subquery formulas on
-    this estate are exactly that (`(SELECT COUNT(*) FROM ai_ready_accounts)`), and refusing
-    them would throw away good cards. Only a QUALIFIED name — a physical table, dotted — that
-    differs from the declared entity is a foreign population.
+    A subquery over a CTE defined in the statement can be a valid measure. Only a qualified
+    table name that differs from the declared entity is a foreign population.
     """
     f = str(formula or "").strip()
     if not re.match(r"^\(\s*select\b", f, re.I):

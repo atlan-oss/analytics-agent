@@ -10,10 +10,13 @@ it once CI passes: release.py due says when. Each plugin downloads one version, 
 import hashlib
 import json
 import re
+import stat
 import subprocess
 import sys
 import tarfile
 import zipfile
+from ast import literal_eval
+from email.parser import BytesParser
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -61,6 +64,42 @@ def built(dist, root):
     return [Path(dist) / name for name in names]
 
 
+def project_metadata(project):
+    """Read the quoted strings and string arrays used for package metadata in pyproject.toml."""
+    def fields(section):
+        found = re.search(rf'^\[{re.escape(section)}\]\n(.*?)(?=^\[|\Z)', project, re.M | re.S)
+        if not found:
+            return {}
+        fields = re.findall(r'^([\w-]+)\s*=\s*(.*?)(?=^[ \t]*[\w-]+\s*=|\Z)', found[1], re.M | re.S)
+        return dict(fields)
+
+    main, extras = fields('project'), fields('project.optional-dependencies')
+    required = literal_eval(main['dependencies'].strip())
+    return {
+        'Name': [literal_eval(main['name'].strip())],
+        'Version': [literal_eval(main['version'].strip())],
+        'Requires-Python': [literal_eval(main['requires-python'].strip())],
+        'Provides-Extra': list(extras),
+        'Requires-Dist': required + [f"{item}; extra == '{extra}'" for extra, items in extras.items() for item in literal_eval(items.strip())],
+    }
+
+
+def package_name(name):
+    return re.sub(r'[-_.]+', '-', name).lower()
+
+
+def specifiers(value):
+    return sorted(part.strip() for part in value.split(','))
+
+
+def requirement(value):
+    name = re.fullmatch(r'''([\w.-]+)(?:\[([\w., -]+)\])?\s*([^;]*?)(?:;\s*extra\s*==\s*(['"])([\w.-]+)\4)?''', value)
+    if not name:
+        raise Refused('Cannot read Requires-Dist in the wheel METADATA.')
+    package, extras, pins, _, marker = name.groups()
+    return package_name(package), sorted(package_name(extra.strip()) for extra in extras.split(',')) if extras else [], specifiers(pins), marker or ''
+
+
 def check(dist, root='.'):
     def committed(name):
         return subprocess.run(['git', 'show', f'HEAD:{name}'], cwd=root, check=True, capture_output=True).stdout
@@ -70,10 +109,26 @@ def check(dist, root='.'):
     about = {name: FOLDER + name for name in ('LICENSE', 'README.md', 'pyproject.toml')}
     wheel, sdist = built(dist, root)
     info, top = wheel.name.split('-py3')[0] + '.dist-info/', sdist.name[:-len('.tar.gz')] + '/'
+    in_wheel, in_sdist = {}, {}
     with zipfile.ZipFile(wheel) as opened:
-        in_wheel = {name: opened.read(name) for name in opened.namelist()}
+        for member in opened.infolist():
+            kind = stat.S_IFMT(member.external_attr >> 16)
+            if kind not in (0, stat.S_IFDIR if member.is_dir() else stat.S_IFREG):
+                raise Refused(f'{member.filename} in {wheel.name} is not a file or folder.')
+            if not member.is_dir():
+                if member.filename in in_wheel:
+                    raise Refused(f'{member.filename} occurs twice in {wheel.name}.')
+                in_wheel[member.filename] = opened.read(member)
     with tarfile.open(sdist) as opened:
-        in_sdist = {member.name[len(top):]: opened.extractfile(member).read() for member in opened if member.isfile()}
+        for member in opened:
+            if member.isdir():
+                continue
+            if not member.isfile():
+                raise Refused(f'{member.name} in {sdist.name} is not a file or folder.')
+            name = member.name[len(top):]
+            if not member.name.startswith(top) or name in in_sdist:
+                raise Refused(f'Unexpected archive path {member.name} in {sdist.name}.')
+            in_sdist[name] = opened.extractfile(member).read()
     for path, found, expected, made in (
             (wheel, in_wheel, {**{name[len('src/'):]: place for name, place in source.items()}, info + 'licenses/LICENSE': about['LICENSE']},
              {info + name for name in ('METADATA', 'RECORD', 'WHEEL')}),
@@ -81,6 +136,12 @@ def check(dist, root='.'):
         wrong = set(found) ^ (set(expected) | made) or {name for name, place in expected.items() if found[name] != committed(place)}
         if wrong:
             raise Refused(f'{path.name} differs from the source: {", ".join(sorted(wrong)[:10])}')
+    metadata = BytesParser().parsebytes(in_wheel[info + 'METADATA'], headersonly=True)
+    normalize = {'Name': package_name, 'Requires-Python': specifiers, 'Provides-Extra': package_name, 'Requires-Dist': requirement}
+    for header, expected in project_metadata(committed(PROJECT).decode()).items():
+        value = normalize.get(header, str)
+        if sorted(map(value, metadata.get_all(header, []))) != sorted(map(value, expected)):
+            raise Refused(f'{wheel.name} METADATA {header} differs from {PROJECT}.')
     return f'{wheel.name} and {sdist.name} match the source: {len(source)} files.'
 
 
@@ -88,18 +149,21 @@ def publish(dist, sha, root='.', run=gh, fetch=download):
     number = version(root)
     tag, files = TAG + number, built(dist, root)
     found = released(tag, run)
-    if found and not found['isDraft']:
-        raise Refused(f'{tag} is already out, and what is out is never replaced.')
-    if found:   # an earlier run stopped before anyone could see it
-        run('release', 'delete', tag, '--yes')
+    public = found and not found['isDraft']
     sums = Path(dist) / 'SHA256SUMS'
     digests = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
-    sums.write_bytes(''.join(f'{digest}  {name}\n' for name, digest in digests.items()).encode())
-    run('release', 'create', tag, *map(str, [*files, sums]), '--draft', '--latest=false', '--target', sha, '--title', f'Analytics engine {number}',
-        '--notes', "The code that Atlan's analytics plugins share. They download it themselves, so there is nothing to install here.")
-    run('release', 'edit', tag, '--draft=false', '--latest=false')
+    receipt = ''.join(f'{digest}  {name}\n' for name, digest in digests.items()).encode()
+    if not public:
+        if found:   # an earlier run stopped before anyone could see it
+            run('release', 'delete', tag, '--yes')
+        sums.write_bytes(receipt)
+        run('release', 'create', tag, *map(str, [*files, sums]), '--draft', '--latest=false', '--target', sha, '--title', f'Analytics engine {number}',
+            '--notes', "The code that Atlan's analytics plugins share. They download it themselves, so there is nothing to install here.")
+        run('release', 'edit', tag, '--draft=false', '--latest=false')
     for path in (*files, sums):
-        if fetch(tag, path.name) != path.read_bytes():
+        if fetch(tag, path.name) != (receipt if path == sums else path.read_bytes()):
+            if public:
+                raise Refused(f'{tag} is already out, and what is out is never replaced.')
             raise Refused(f'What {tag} gives for {path.name} differs from the build.')
     return f'Released {tag}. Plugins use:\n\n{DOWNLOADS}/{tag}/{files[0].name}\nsha256 {digests[files[0].name]}'
 

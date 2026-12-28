@@ -62,8 +62,8 @@ def assert_policy(require_lineage_citation: bool, allow_name_similarity: bool) -
             "published.")
     if allow_name_similarity:
         raise FoldPolicyError(
-            "metrics.provenance.fold.allow_name_similarity=true is not supported: a name is "
-            "not an identity. Six different measures on this estate were called `arr`.")
+            "metrics.provenance.fold.allow_name_similarity=true is not supported. Different "
+            "measures can share a name.")
 
 
 def _lower(s: Any) -> str:

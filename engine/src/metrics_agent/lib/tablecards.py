@@ -3,11 +3,8 @@
 """What a TABLE is, said in the language of the questions it answered.
 
 Retrieval could reach a table only when a metric card happened to name it in its SQL.
-Measured on this estate, the table an answer needs was absent from the retrieved layer for
-9 of 19 lost questions, and no ranker built from the question text, the table's name or its
-columns put the right table in a top-5 shortlist more than 40% of the time: a column is
-called `LAST_CL_PEAK_STAGE_NUMBER` and the question says "peak", a table is called
-`FCT_ONBOARDING_ACTIVITY` and the question says "booked or completed".
+That can leave out the table a question needs. Ranking by table and column names alone
+can miss it because those names may use different words from the question.
 
 A table card closes that by making the TABLE a retrievable object described the way people
 ask for it — the questions the estate already answered with it, the columns it actually
@@ -119,8 +116,8 @@ def rank(question: str, cards: list[dict], k: int = 5) -> list[tuple[str, float]
     """Rank tables for a question against their cards.
 
     Scored on the card's QUESTION text first, because that is the register a question
-    arrives in; the columns and the table's own name contribute less, since the measured
-    failure was exactly that they do not match business language. Usage breaks ties: where
+    arrives in. Column and table names contribute less because they may use different
+    words. Usage breaks ties: where
     two tables answer equally well on text, the estate's own preference decides.
     """
     q = _toks(question)

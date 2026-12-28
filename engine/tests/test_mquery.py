@@ -93,8 +93,6 @@ def test_the_schema_item_form_is_read():
 # ---------------------------------------------------------------------------
 
 def test_a_native_query_names_the_table_inside_its_sql():
-    """This is the shape that took object-naming from 32 to 963 on the reference extract:
-    the old inline code returned early on a native query with `object: None`."""
     m = ('let Source = Value.NativeQuery(Snowflake.Databases("h","w"), '
          '"SELECT a, b FROM RETAIL.MERCH.FCT_SALES WHERE channel <> \'\'STAFF\'\'") in Source')
     got = lin(m)

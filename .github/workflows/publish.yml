@@ -42,7 +42,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      actions: read
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,10 +49,11 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 tools/release.py publish | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: python3 tools/release.py publish "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.due.outputs.plugin }}
 
   # Building runs code from PyPI, so this job can only read.
   build-engine:
@@ -99,6 +99,7 @@ jobs:
         with:
           name: engine
           path: dist
+      - run: python3 tools/release_engine.py check dist
       - run: python3 tools/release_engine.py publish dist "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:

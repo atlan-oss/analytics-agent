@@ -2,13 +2,8 @@
 # Copyright 2026 Atlan Pte. Ltd.
 """Power Query (M) lineage mining, shared by every Power BI reader.
 
-PROVENANCE. A COPY of the M lineage miner from an earlier project (guardrail 6:
-ported, never imported). Its measured claim, kept because it is the reason this file exists: on the
-1,644 M-backed tables of the reference extract this names the warehouse object on **963**,
-where the inline `M_SQL`/`M_DB`/`M_ITEM` regexes previously in `readers/powerbi.py` named
-**32**. Those knew only the `[Name=..., Kind=...]` navigation form; the dominant form in the
-wild is `Value.NativeQuery` with the target inside the SQL, and on that form the old code
-named no object at all.
+The earlier inline regexes handled `[Name=..., Kind=...]` navigation only. The shared
+miner also names the target of `Value.NativeQuery` from its SQL.
 
 WHY IT IS SHARED. `powerbi.py` (TMDL), `pbix.py` (a .pbix zip) and `tabular.py` (.bim) read
 the SAME Power Query expressions out of three different containers, so a warehouse target one
@@ -72,7 +67,7 @@ _BLOB_NAME_RE = re.compile(
 
 # Connection first-arguments. The structured `connection` field already carries the host
 # for lineage, so the copy inside raw_expression is redundant exposure, not evidence.
-# WHAT GETS SCRUBBED, AND WHY THAT LINE IS WHERE IT IS (operator decision, 2026-09-03).
+# Which values are kept, and why.
 #
 # KEPT — the connection endpoint, the Snowflake warehouse name, AND the role. All three are
 # join keys for correlating a Power BI table against the query history extracted from
@@ -80,13 +75,10 @@ _BLOB_NAME_RE = re.compile(
 # and ROLE_NAME. Redacting them would cost a real correlation capability to hide identifiers
 # that are not secrets.
 #
-# SCRUBBED — credential VALUES only. There were zero in the reference extract, because Power
-# BI keeps secrets out of a model definition, but a secret value must never be carried into
-# `facts.json` whatever the policy on identifiers is.
+# Credential values must never reach `facts.json`, whatever the policy on identifiers is.
 #
-# CONSEQUENCE, recorded deliberately rather than left implicit: `facts.json` therefore
-# carries warehouse endpoints, warehouse names and role names (909 x ACCOUNTADMIN in the
-# reference extract), and `facts.json` is read by the LLM stages. That is an accepted
+# `facts.json` therefore carries warehouse endpoints, warehouse names and role names,
+# and the LLM stages read it. That is an accepted
 # trade for the correlation it buys, not an oversight -- revisit it if `facts.json` ever
 # starts flowing somewhere less controlled than a run directory.
 # The keyword must START a name (`(?<![A-Za-z0-9_])`): without that, `company_code = x` read
@@ -208,9 +200,8 @@ def decode_m_escapes(s: str) -> str:
     Power BI writes a multi-line native query as ONE M string with `#(lf)` for each line
     break (also `#(cr)`, `#(tab)`, `#(#)`, a comma list such as `#(cr,lf)`, and 4- or 8-digit
     hex such as `#(000D)`). Left encoded, the whole statement is a single line, so the first
-    `--` comment either blanks everything after it or — the case measured on a real model —
-    a `-- ... flag from index.html` comment is read as `FROM index.html` and the model gains
-    a warehouse table named ACME_PROD.INDEX.HTML. An escape this function does not
+    `--` comment can blank everything after it or be mistaken for a table reference.
+    An escape this function does not
     recognise is left exactly as written rather than guessed at.
     """
     def _one(m: "re.Match") -> str:
@@ -960,8 +951,7 @@ def attach_native_statements(tables: list[dict]) -> list[dict]:
     and what each model column is called in it, for the shapes that read one query alone.
 
     The reader LOWERCASES source_column, which is right for comparison and wrong for a quoted
-    alias: a query that emits `"AE Name"` has no column `"ae name"`, and 10 of 14 witnessed
-    statements on one model failed on exactly that. The exact spelling is recovered from the
+    alias: a query that emits `"Team Name"` must be read with the same case. The exact spelling is recovered from the
     query's own quoted identifiers, or from the model, which holds the names the warehouse
     returned (`_native_names`); a name of one case that the query does not quote is emitted
     bare, which the warehouse resolves case-insensitively. Where a name is not a plain

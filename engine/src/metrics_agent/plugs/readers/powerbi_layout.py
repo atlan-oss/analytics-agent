@@ -18,10 +18,8 @@ and porting the earlier project's parser wholesale would duplicate it.
 WHY A CRAWLER EXTRACT NEEDS ITS OWN MODULE AT ALL. Pointing `--bi` at one is not like
 pointing it at a workbook:
 
-  * **An extract is a whole TENANT, not a model.** The reference extract held 345 semantic
-    models across 29 workspaces, 302 of them copies of one. A run builds ONE model
-    (`bi_facts.schema.json` describes one), so the root is not a runnable input — it is a
-    thing to inventory and choose from.
+  * **An extract can hold many models.** A run builds one model, so inventory the extract
+    and choose a model before running it.
   * **A model and its reports live in SEPARATE TREES.** `semanticModels/<ws>/<model>/` holds
     the TMDL; the visuals that use it are under `reports/<ws>/<report>/`. Nothing inside the
     model directory points at them. A parser handed only the model directory therefore finds
@@ -156,7 +154,7 @@ def build_report_index(root: pathlib.Path) -> dict[str, list[pathlib.Path]]:
     silently drops every PBIR-format report.
 
     Built once and handed to each parse: rebuilding it per model is a full re-scan of every
-    report in the extract, which on the reference extract was 345 x 341 file reads.
+    report in the extract.
     """
     index: dict[str, list[pathlib.Path]] = {}
     reports = root / "reports"

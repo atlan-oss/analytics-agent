@@ -305,10 +305,8 @@ def body(ctx: stage.Ctx) -> None:
             logical_to_physical[t["name"].split(".")[-1].lower()] = t["name"]
             # THE ACTUAL LOGICAL NAME. Both keys above are leaves of the PHYSICAL name — by the
             # time this runs the partition has already rewritten `name`, so neither can ever be
-            # the TMDL name a Power BI measure declares as its home. On a real model that left
-            # every `home_table` unresolved, so all 67 units had no warehouse lineage.
-            # The synthetic fixture missed it because its measures share names with their
-            # columns, so the column branch resolved them regardless.
+            # the TMDL name a Power BI measure declares as its home. Resolving that name
+            # gives measure-only units their warehouse lineage.
         # It wins over a leaf: a table named Orders is that table, whichever other table of
         # the model reads a warehouse table called ORDERS.
         for t in facts["tables"]:

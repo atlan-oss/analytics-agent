@@ -544,9 +544,8 @@ def body(ctx: stage.Ctx) -> None:
     if not compiled:
         ctx.say(f"s0: the witness is {witness_mode!r}, so NOTHING IS COMPILED against a "
                 "warehouse this run. Every record ships label: parse_only, and a canonical "
-                "metric statement that parses may still be unrunnable — measured on a real "
-                "estate, 38% of them were. This is a legitimate build only where no warehouse "
-                "exists; it is not the same as a missing lane, and it is not evidence. "
+                "metric statement that parses may still fail to compile. Set parse mode "
+                "explicitly when no warehouse is available. "
                 "Recorded as run_inputs.json `sql_check.warning`"
                 + ("" if sql_check["declared"] else
                    "; run.yml does not state this choice (set `witness_mode: parse`, or list "

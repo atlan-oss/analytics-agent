@@ -67,11 +67,8 @@ class Scrubber:
         """Redact matching literals in place. Never truncates.
 
         Redaction replaces a matched literal and leaves a statement that still parses. A
-        length cap would cut mid-clause, and a statement cut mid-clause does not parse: on
-        the working corpus that silently destroys exactly the longest, most complex queries
-        (measured on a real estate: 13% of the corpus truncated, 10.9% then dropped as
-        `parse_failed`), and on published text it ships SQL nobody can run. So nothing here
-        cuts, for any caller.
+        length cap can cut a statement mid-clause. That silently drops long queries from
+        the corpus and can leave published SQL that nobody can run.
         """
         out = sql
         for pat in self.patterns:

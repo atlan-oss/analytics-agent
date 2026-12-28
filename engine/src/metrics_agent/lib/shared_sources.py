@@ -3,8 +3,7 @@
 """One copy of each BI native query per prompt bundle.
 
 A statement compiled over a BI table that is a native query carries that query whole as its
-derived table, so every widget on the table repeats it: measured on one report, 13 copies of
-a 3 KB query in each of four bundles, nearly half of what the model read. The bundle keeps one
+derived table, so every widget on the table repeats it. The bundle keeps one
 copy under `shared_sources` and each statement names it where the query stood. Nothing the
 model is shown is lost, and nothing it answers is read against the bundle: every gate checks
 its answer against the statements in the run, never against this text.

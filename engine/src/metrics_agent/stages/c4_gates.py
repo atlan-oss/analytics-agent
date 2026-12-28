@@ -23,9 +23,8 @@ sees `needs_review` and the gotcha naming the unsupported claim. The one thing t
 the run is the band: if most objects fail, the pipeline is broken rather than the estate.
 
 WHAT GATE 2 CANNOT CATCH: its authority is per-object. It will not catch a column used against
-the wrong one of an object's own declared tables, nor a type error. Only execution catches
-those — measured at roughly five per run AFTER a clean column gate. That is the honest
-argument for turning the witness on, and the honest cost of leaving it off.
+the wrong one of an object's own declared tables, nor a type error. The witness can catch
+these errors even after the column gate passes.
 
 GATE 2 BLOCKS ONLY WHAT IT CAN SEE. A column it cannot find on a table it COULD read is a
 hallucination and blocks. A column it cannot find because a table could not be read at all is

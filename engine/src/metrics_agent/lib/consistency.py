@@ -108,8 +108,7 @@ def within(metric: dict, *, dialect: str,
     # it wanted every mandatory filter to ALSO appear in `filters`, which held when the two
     # lists were one. They are now deliberately disjoint — `mandatory_filters` is what makes
     # the metric this metric, `filters` is what a caller may drop — so the old rule fired on
-    # every correctly-authored card. Measured: 111 advisories on a 125-metric layer, none of
-    # them a defect. What IS a contradiction is a filter declared in both, because the card
+    # correctly authored cards. A filter declared in both is a contradiction because the card
     # then says a caller may drop something the metric cannot survive without.
     both = {_norm(m) for m in mandatory} & fnorm
     if both:

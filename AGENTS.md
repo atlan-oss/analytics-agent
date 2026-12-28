@@ -75,12 +75,13 @@ are the exception: tools read those from `main`, so a change to one reaches peop
 
 1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md` or a
    `plugin.json`) brought its note.
-2. Press the button: [Actions, Release](https://github.com/atlan-oss/analytics-agent/actions/workflows/release.yml),
+2. Press the button: [Actions, Prepare a release](https://github.com/atlan-oss/analytics-agent/actions/workflows/prepare-release.yml),
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and
-   the changelog. The run's summary has the pull request, or a link that opens it with one click.
-3. A code owner who did not open it approves it, and one of you merges it. When CI passes on `main`, `stable` gets
-   that version and the release is published with the tag `analytics-agent--v1.2.0`. If CI or that job fails, re-run its failed
-   jobs. If the plugin itself is at fault, merge a fix without a note: it becomes part of the version that is not out yet.
+   the changelog. It releases nothing. The run's summary has the pull request, or a link that opens it with one click.
+3. A code owner who did not open it approves it, and one of you merges it. That is the release: "Publish a new version" starts by
+   itself, waits for the tests on `main`, puts that version on `stable` and publishes it with the tag `analytics-agent--v1.2.0`.
+   It starts only when a version number can have changed, so no other merge needs it. If it fails, re-run its failed jobs. If the
+   plugin itself is at fault, merge a fix without a note, which becomes part of the version that is not out yet, and then re-run them.
 
 If something is merged while a release waits, press the button again to include it. If its checks then don't start, click
 "Approve workflows to run" on the pull request. To undo a release, revert the change
@@ -91,7 +92,7 @@ on `main` with a note, and release again.
 of them. They say what stops working in the button's only field, and that makes it a major version.
 
 **When someone asks Claude to release:** show them `git fetch && python3 tools/release.py preview` on an up-to-date `main`.
-After they say yes to that version, run `gh workflow run release.yml`, and open the pull request from the link in its
+After they say yes to that version, run `gh workflow run prepare-release.yml`, and open the pull request from the link in its
 summary. Never fill in the field for a major version, and never approve or merge it for them.
 
 **The engine has releases of its own,** named `engine-v1.1.0`. A pull request that changes it raises its version, and merging

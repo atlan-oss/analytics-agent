@@ -21,7 +21,7 @@ class FakeGitHub:
 
     def __init__(self, root):
         self.root, self.releases, self.pull = root, {}, None
-        self.fail_on, self.ci_failed = None, set()
+        self.fail_on, self.ci_failed, self.ci_running = None, set(), {}   # ci_running: how often it is looked at before it ends
 
     def git(self, *args, send=None, index=None):
         return subprocess.run(['git', '-c', 'user.name=bot', '-c', 'user.email=bot@example.com', *args], cwd=self.root,
@@ -46,7 +46,11 @@ class FakeGitHub:
         if self.fail_on and path.startswith(self.fail_on) and method == 'POST':
             raise release.Refused('GitHub Actions is not permitted to create or approve pull requests')
         if path.startswith('actions/workflows/ci.yml/runs?'):
-            return {'total_count': int(path.split('head_sha=')[1] not in self.ci_failed)}
+            commit = path.split('head_sha=')[1]
+            if self.ci_running.get(commit, 0):
+                self.ci_running[commit] -= 1
+                return {'workflow_runs': [{'status': 'in_progress', 'conclusion': None}]}
+            return {'workflow_runs': [{'status': 'completed', 'conclusion': 'failure' if commit in self.ci_failed else 'success'}]}
         if path.startswith('releases/tags/'):
             return self.releases.get(path.split('/')[-1])
         if path == 'releases':
@@ -166,7 +170,8 @@ class CheckingAPullRequest(Repo):
     def test_a_fix_to_a_version_that_is_not_out_yet_needs_no_note(self):
         """Otherwise a release whose CI fails on main could never be repaired."""
         self.github.ci_failed.add(self.first)
-        self.assertIn('CI has not passed', self.publish())
+        with self.assertRaisesRegex(release.Refused, 'CI has not passed'):
+            self.publish()
         self.write('skills/ask/SKILL.md', 'fixed')
         self.assertIn('part of 1.0.0', self.check())
         self.assertIn('Released 1.0.0', self.publish())
@@ -220,7 +225,7 @@ class CheckingAPullRequest(Repo):
         base = self.change('a')
         for version in ('1.0.1', '1.1.0', '3.0.0', '0.9.0'):
             self.version(version)
-            self.refused('Release button', base=base)
+            self.refused('Prepare a release', base=base)
 
 
 class PreparingARelease(Repo):
@@ -270,7 +275,7 @@ class PreparingARelease(Repo):
         self.prepare()
         head = self.change('late', 'minor')
         self.merge()
-        with self.assertRaisesRegex(release.Refused, 'press Release again'):
+        with self.assertRaisesRegex(release.Refused, 'press it again'):
             release.check_pr(head, self.root, 'ann')
 
     def test_nothing_else_can_ride_along(self):
@@ -361,7 +366,8 @@ class PublishingIt(Repo):
 
     def test_it_waits_until_ci_has_passed(self):
         self.github.ci_failed.add(self.first)
-        self.assertIn('CI has not passed', self.publish())
+        with self.assertRaisesRegex(release.Refused, 'CI has not passed'):
+            self.publish()
         self.assertEqual(self.github.releases, {})
 
     def test_merged_as_several_commits_it_releases_the_last_one(self):
@@ -388,6 +394,62 @@ class PublishingIt(Repo):
         self.github.fail_on = None
         self.assertIn('Released 1.0.0', self.publish())
         self.assertEqual(halfway, self.git('rev-parse', REMOTE + 'stable'))
+
+
+class WhatIsDue(Repo):
+    """The Publish workflow starts when a version number on main changes. It asks this first."""
+
+    def setUp(self):
+        super().setUp()
+        self.waited = []
+
+    def due(self):
+        return release.due(self.root, self.github, self.waited.append)[0]
+
+    def engine(self, version):
+        self.write(release.engine.PROJECT, f'[project]\nversion = "{version}"\n')
+
+    def test_a_merge_without_a_new_version_waits_for_nothing(self):
+        self.publish()
+        self.write('README.md', 'a new sentence')
+        self.github.ci_running[self.commit()] = 99
+        self.assertEqual(({}, []), (self.due(), self.waited))
+
+    def test_it_waits_for_the_tests_on_main(self):
+        self.github.ci_running[self.first] = 3
+        self.assertEqual({'plugin': self.first}, self.due())
+        self.assertEqual(3, len(self.waited))
+
+    def test_when_they_fail_it_says_what_to_do(self):
+        self.github.ci_failed.add(self.first)
+        with self.assertRaisesRegex(release.Refused, 'Re-run'):
+            self.due()
+
+    def test_a_fix_without_a_note_goes_out_as_that_version(self):
+        self.github.ci_failed.add(self.first)
+        self.write('skills/ask/SKILL.md', 'fixed')
+        fixed = self.commit()
+        self.assertEqual({'plugin': fixed}, self.due())
+        self.publish()
+        self.assertTrue(self.same_files(REMOTE + 'stable', fixed))
+
+    def test_it_does_not_wait_for_ever(self):
+        self.github.ci_running[self.first] = 10_000
+        with self.assertRaisesRegex(release.Refused, 'still running'):
+            self.due()
+
+    def test_a_new_engine_is_due_without_the_plugin(self):
+        self.publish()
+        self.engine('1.1.0')
+        raised = self.commit()
+        self.assertEqual({'engine': raised}, self.due())
+        self.github.releases['engine-v1.1.0'] = {'tag_name': 'engine-v1.1.0'}
+        self.assertEqual({}, self.due())
+
+    def test_both_can_be_due(self):
+        self.engine('1.1.0')
+        both = self.commit()
+        self.assertEqual({'plugin': both, 'engine': both}, self.due())
 
 
 class MajorVersions(Repo):
@@ -425,6 +487,23 @@ class MajorVersions(Repo):
 
 
 class ThisRepository(unittest.TestCase):
+    def workflow(self, name):
+        return (ROOT / f'.github/workflows/{name}.yml').read_text(encoding='utf-8')
+
+    def starts_on(self, name):
+        """What starts a workflow, as its lines say it."""
+        return self.workflow(name).split('\non:\n')[1].split('\n\n')[0]
+
+    def test_publishing_starts_only_when_a_version_number_can_have_changed(self):
+        self.assertEqual(f'  push:\n    branches: [main]\n    paths: [{release.MANIFEST}, {release.engine.PROJECT}]', self.starts_on('publish'))
+
+    def test_the_button_prepares_and_never_publishes(self):
+        self.assertTrue(self.starts_on('prepare-release').startswith('  workflow_dispatch:'))
+        self.assertNotIn('push', self.starts_on('prepare-release'))
+        self.assertNotIn('release.py publish', self.workflow('prepare-release'))
+        self.assertNotIn('workflow_dispatch', self.workflow('publish'))
+        self.assertFalse((ROOT / '.github/workflows/release.yml').exists())
+
     def test_it_names_its_release_owners(self):
         self.assertTrue(release.owners(ROOT, 'HEAD'))
 

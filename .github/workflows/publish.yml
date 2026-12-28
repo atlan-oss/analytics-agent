@@ -1,53 +1,44 @@
-name: Release
+name: Publish a new version
 
-# The Release button (Run workflow) prepares the pull request that sets the next version on main. Once that is merged and
-# CI passes, the publish job puts it on the stable branch and releases it. The two engine jobs release a new version of the
-# engine, whenever one is merged. AGENTS.md, "Releasing".
+# Starts when a version number on main can have changed, and at no other merge: the plugin's, which a release pull request sets, or the
+# engine's. It waits for the tests on main. Then it puts the plugin on the stable branch and releases it, or releases the engine.
 on:
-  workflow_dispatch:
-    inputs:
-      breaks:
-        description: 'Leave empty. Only for a major version: what stops working, and what to do about it.'
-        type: string
-        default: ''
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
+    paths: [.claude-plugin/plugin.json, engine/pyproject.toml]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name }}
+  group: publish
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  due:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35
     permissions:
-      contents: write
-      pull-requests: write
+      actions: read
+      contents: read
+    outputs:
+      plugin: ${{ steps.due.outputs.plugin }}
+      engine: ${{ steps.due.outputs.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 tools/release.py prepare | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: due
+        run: python3 tools/release.py due | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BREAKS: ${{ inputs.breaks }}
-          WHO: ${{ github.triggering_actor }}
 
   publish:
-    if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    needs: due
+    if: needs.due.outputs.plugin
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -66,42 +57,27 @@ jobs:
 
   # Building runs code from PyPI, so this job can only read.
   build-engine:
-    if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    needs: due
+    if: needs.due.outputs.engine
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-    outputs:
-      version: ${{ steps.due.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.due.outputs.engine }}
           persist-credentials: false
-      - id: due
-        run: |
-          version=$(python3 tools/release_engine.py due)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.due.outputs.version
         with:
           python-version: '3.12'
       - name: Build it
-        if: steps.due.outputs.version
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --no-deps -r build-requirements.txt
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" python -m hatchling build -t wheel -t sdist
         working-directory: engine
-      - if: steps.due.outputs.version
-        run: python tools/release_engine.py check engine/dist
+      - run: python tools/release_engine.py check engine/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.due.outputs.version
         with:
           name: engine
           path: engine/dist/
@@ -109,8 +85,7 @@ jobs:
           overwrite: true
 
   publish-engine:
-    needs: build-engine
-    if: needs.build-engine.outputs.version
+    needs: [due, build-engine]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -118,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.due.outputs.engine }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -128,4 +103,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ needs.due.outputs.engine }}

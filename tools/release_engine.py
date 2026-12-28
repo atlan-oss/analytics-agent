@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Release the engine that Atlan's analytics plugins share. Standard library, git and the gh command line tool only.
 
-    release_engine.py due                 the version on main, if it is not out yet
     release_engine.py check DIST          that the built files hold the committed source and nothing else
     release_engine.py publish DIST SHA    release them as engine-v<version>, on this repository's GitHub releases
 
 The version is in engine/pyproject.toml. A pull request that changes the engine raises it, and merging that one releases
-it once CI passes. Each plugin downloads one version, by its address and its hash, so what is out is never replaced.
+it once CI passes: release.py due says when. Each plugin downloads one version, by its address and its hash, so what is out is never replaced.
 """
 import hashlib
 import json
@@ -52,11 +51,6 @@ def version(root='.'):
 
 def released(tag, run):
     return run('release', 'view', tag, '--json', 'isDraft')
-
-
-def due(root='.', run=gh):
-    found = released(TAG + version(root), run)
-    return version(root) if found is None or found['isDraft'] else ''
 
 
 def built(dist, root):
@@ -112,9 +106,7 @@ def publish(dist, sha, root='.', run=gh, fetch=download):
 
 def main(arguments):
     try:
-        if arguments == ['due']:
-            print(due())
-        elif arguments[:1] == ['check'] and len(arguments) == 2:
+        if arguments[:1] == ['check'] and len(arguments) == 2:
             print(check(arguments[1]))
         elif arguments[:1] == ['publish'] and len(arguments) == 3:
             print(publish(*arguments[1:]))

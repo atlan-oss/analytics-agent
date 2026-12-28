@@ -33,7 +33,7 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 tools/release.py check-pr "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - name: What the Release button would release
+      - name: What the next release would hold
         if: github.event_name == 'push'
         run: python3 tools/release.py preview | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash

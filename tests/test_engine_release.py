@@ -107,11 +107,6 @@ class CheckingTheBuild(Release):
 
 
 class Publishing(Release):
-    def test_it_is_due_until_it_is_out(self):
-        self.assertEqual(VERSION, engine.due(self.root, self.run_gh))
-        self.publish()
-        self.assertEqual('', engine.due(self.root, self.run_gh))
-
     def test_everything_is_there_before_anyone_can_see_it(self):
         said = self.publish()
         made = self.online[f'engine-v{VERSION}']
@@ -128,7 +123,6 @@ class Publishing(Release):
 
     def test_one_that_stopped_halfway_is_made_again(self):
         self.online[f'engine-v{VERSION}'] = {'isDraft': True, 'files': {}}
-        self.assertEqual(VERSION, engine.due(self.root, self.run_gh))
         self.publish()
         self.assertEqual(3, len(self.online[f'engine-v{VERSION}']['files']))
 

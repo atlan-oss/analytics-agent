@@ -1133,7 +1133,7 @@ class SourceTest(unittest.TestCase):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"argparse", "collections", "contextlib", "csv", "datetime", "difflib",
                                         "itertools", "json", "math", "os", "pathlib", "re", "sqlite3", "sys",
-                                        "tempfile", "time", "metric", "usage", "workbook"})
+                                        "tempfile", "time", "unicodedata", "metric", "usage", "workbook"})
 
     def test_a_metric_is_made_from_text_alone(self):
         source = (SCRIPT.parent / "metric.py").read_text(encoding="utf-8")

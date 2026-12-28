@@ -21,6 +21,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import unicodedata
 from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import date, timedelta
@@ -45,6 +46,7 @@ MAX_CELL = 500
 MAX_VALUES = 20  # A column with at most this many different values lists them all.
 DESCRIBE_SECONDS = 60
 RULE_SECONDS = 30
+MAX_COMPARED = 100_000  # Rows of a rule and of its metric. They are compared in full, or not at all.
 LOAD_VERSION = 1  # Raise it when files must be loaded again to be read correctly.
 
 
@@ -1030,54 +1032,49 @@ def may_offer_to_share(project):
         return True
 
 
-def run_rule(project, sql):
+def run_rule(project, sql, most=MAX_ROWS):
     """What a rule gives on the open data: its column names and rows."""
     with closing(connect(opened(project)[1], RULE_SECONDS)) as con:
-        return run_query(con, {"sql": sql, "parameters": {}, "limit": MAX_ROWS, "seconds": RULE_SECONDS})[:2]
+        return run_query(con, {"sql": sql, "parameters": {}, "limit": most, "seconds": RULE_SECONDS})[:2]
+
+
+def every_row(project, sql):
+    columns, rows = run_rule(project, sql, MAX_COMPARED)
+    if len(rows) > MAX_COMPARED:
+        raise AskError(f"This gives over {MAX_COMPARED:,} rows, too many to compare a metric with the rule. A metric is the number without the "
+                       "breakdown: keep the rule again without it, and share that one.")
+    return columns, rows
 
 
 def shown(columns, rows):
     return {"columns": columns, "rows": [[plain(value) for value in row] for row in rows[:5]]}
 
 
-def is_about_open_data(project, rule):
-    """Whether a rule says that it belongs to the open files."""
+def why_not_here(project, rule):
+    """Why a rule is not run on the open data. Only its source can say that it belongs to it: a warehouse can have a table of the same name."""
     try:
-        source, database = opened(project)
-    except AskError:
-        return False
-    text = rule.get("source", "").casefold()
-    if names_a_file(project, rule):
-        return True
-    words = set(re.findall(r"\w+", re.sub(r"\S*\w\.\w\S*", " ", text)))   # OPERATIONS.PUBLIC.JOBS is not a table here
-    with closing(connect(database, RULE_SECONDS)) as con:
-        return any(table.casefold() in words for table in list_tables(con)[0])
-
-
-WAREHOUSE = re.compile(r"snowflake|databricks|big ?query|redshift|postgres|warehouse|\w+\.\w+\.\w+", re.I)
-
-
-def names_a_file(project, rule):
-    source = opened(project)[0]
-    return any(name.casefold() in rule.get("source", "").casefold() for name in (source["name"], *(Path(file["path"]).name for file in source["files"])))
+        source = opened(project)[0]
+    except AskError as error:
+        return str(error)
+    said = unicodedata.normalize("NFC", str(rule.get("source")))   # a Mac can write é as two characters in a file's name
+    for name in (source["name"], *(Path(file["path"]).name for file in source["files"])):
+        if re.search(rf"(?<![\w.-]){re.escape(unicodedata.normalize('NFC', name))}(?!\w)", said, re.I):
+            return None
+    return "The rule's source names no file that is open here, so the rule was not run."
 
 
 def try_rule(project, rule):
-    """What a rule gives when its data is open here: the result, or why it wasn't run. One that can't work on that data must not be kept."""
+    """What a rule gives on its data when that is open here: the result, or why it wasn't run. One that can't work on it must not be kept."""
     if "sql" not in rule:
         return None, None
+    elsewhere = why_not_here(project, rule)
+    if elsewhere:
+        return None, elsewhere
     try:
         return shown(*run_rule(project, rule["sql"])), None
     except TooSlow as error:
         return None, str(error)
     except AskError as error:
-        try:
-            opened(project)
-        except AskError as closed:
-            return None, str(closed)
-        elsewhere = re.match("There is no table|SQLite could not run|The function|Only one SELECT", str(error)) or WAREHOUSE.search(rule.get("source", ""))
-        if elsewhere and not is_about_open_data(project, rule) or WAREHOUSE.search(rule.get("source", "")) and not names_a_file(project, rule):
-            return None, f"It isn't for the data that is open here ({error})"
         raise AskError(f"This rule doesn't run on the open data, so it is not kept. {error}", **error.details) from None
 
 
@@ -1114,7 +1111,7 @@ def save_definition(project, items, replace):
     return {**{field: value for field, value in reply.items() if value}, "offer_to_share": "trident" not in new and may_offer_to_share(project)}
 
 
-METRIC_REQUEST = {"workspace_id": str, "dialect": str, "question": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
+METRIC_REQUEST = {"workspace_id": str, "dialect": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
                   "dimensions": dict, "value": str}
 
 
@@ -1135,17 +1132,67 @@ def check_metric_request(asked):
     return asked
 
 
-def same_rows(one, other):
+def same_rows(one, other, number):
+    """Whether two results hold the same rows, in any order. `number` is the place of the column that was worked out: only that one can differ in
+    its last digit, so the others say which rows belong together."""
     def alike(a, b):
         numbers = all(isinstance(value, (int, float)) for value in (a, b))
         return a == b or numbers and math.isclose(a, b, rel_tol=1e-9)
+
+    def in_order(rows):
+        return sorted(rows, key=lambda row: (repr([value for place, value in enumerate(row) if place != number]), [
+            (True, value) if isinstance(value, (int, float)) else (False, repr(value)) for value in row[number:number + 1]]))
     return len(one) == len(other) and all(
-        len(row) == len(also) and all(map(alike, row, also)) for row, also in zip(sorted(one, key=repr), sorted(other, key=repr)))
+        len(row) == len(also) and all(map(alike, row, also)) for row, also in zip(in_order(one), in_order(other)))
+
+
+def queries_of(parts, made, dimensions):
+    """The metric as SQL again: as a whole, with the rule's breakdown when it has one, and once for its date column and for each other breakdown."""
+    value, when = parts["selected"][parts["value"]], made["definition"]["source"].get("timeframe_column")
+    whole = [each for number, each in enumerate(parts["selected"]) if number not in parts["others"]]
+    return {"metric": metric.statement({**parts, "selected": whole}),
+            "window": when and metric.statement({**parts, "selected": [value], "group": None, "filters": [*parts["filters"], f"{when} IS NOT NULL"]}),
+            "breakdowns": [{"name": name, "sql": metric.statement({**parts, "selected": [(column, "part"), value], "group": column})}
+                           for name, column in dimensions.items()]}
+
+
+def compare_here(project, rule, parts, made, queries):
+    """Run the rule and the metric on the open data. Only the same number can be shared."""
+    before, after = every_row(project, rule["sql"]), every_row(project, queries["metric"])
+    kept = [number for number in range(len(parts["selected"])) if number not in parts["others"]]
+    if parts["others"]:
+        before = before[0], [[value for number, value in enumerate(row) if number not in parts["others"]] for row in before[1]]
+    if not same_rows(before[1], after[1], kept.index(parts["value"])):
+        raise AskError("The metric gives another number than the kept rule, so don't save it.",
+                       rule_gives=shown(*before)["rows"], metric_gives=shown(*after)["rows"])
+    for each in queries["breakdowns"]:   # each one must be a column that the rule's tables have
+        run_rule(project, each["sql"])
+    note = {}
+    try:
+        if queries["window"]:
+            run_rule(project, queries["window"])
+    except AskError as error:
+        when = made["definition"]["source"].pop("timeframe_column")
+        note = {"note": f"The metric has no date column, so nobody can ask it for one month: {when} can't be used with its tables ({error}). If it "
+                        "should have one, correct the rule's date_column, or send sql whose tables pass that column on."}
+    total = metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})
+    return {"ok": True, "same_number": True, "gives": shown(*run_rule(project, total)), **note, "metadata": made}
+
+
+def compare_there(rule, parts, made, queries):
+    """The queries that show whether the metric is right, for the agent to run in the warehouse."""
+    if not all(map(metric.only_reads, filter(None, (queries["metric"], queries["window"], *(each["sql"] for each in queries["breakdowns"]))))):
+        raise AskError("With these dimensions or this date_column it is not one SELECT that only reads. Give each as a column, such as s.region.")
+    formula, name = parts["selected"][parts["value"]]
+    compare = {"rule": rule["sql"], **queries, "column": (name or formula) if parts["others"] else None}
+    return {"ok": True, "compare": {name: value for name, value in compare.items() if value}, "metadata": made,
+            "note": "Run every query in compare before you save. rule and metric must give the same result, and window and each of the breakdowns must "
+                    "run. If one of those fails, correct the rule's date_column or that dimension, and make the metric again."}
 
 
 def make_metric(project, rule):
     """The kept rule as a metric for Trident, put together again and compared with the rule before anyone saves it."""
-    asked = check_metric_request(read_request('{"workspace_id": "workspace_...", "question": "What is our average order?"}'))
+    asked = check_metric_request(read_request('{"workspace_id": "workspace_...", "dialect": "snowflake"}'))
     sql = asked.get("sql", rule.get("sql"))
     if "sql" not in rule:
         raise AskError("This rule has no SQL yet, so there is nothing to compare a metric with. Keep it again with its SQL.")
@@ -1154,31 +1201,17 @@ def make_metric(project, rule):
     if not metric.only_reads(rule["sql"]) or not metric.only_reads(sql):
         raise AskError("Its SQL is not one SELECT that only reads, so it was not run and can't be shared.")
     on_file = asked.get("dialect", "sqlite") == "sqlite"
+    elsewhere = why_not_here(project, rule) if on_file else None
+    if elsewhere:
+        raise AskError(f"{elsewhere} Is it for a warehouse? Then send its dialect, such as snowflake. If it is about a file, open that file, and keep the "
+                       "rule again with the file's name as its source.")
     try:
         parts = metric.split(sql, asked.get("value"))
         made = metric.build(rule, parts, asked, opened(project)[0]["name"] if on_file else None)
-        # Only what the metric holds: one number, with the rule's breakdown when it has one.
-        one = {**parts, "selected": [each for number, each in enumerate(parts["selected"]) if number not in parts["others"]]}
-        if not on_file:
-            named = {"column": parts["selected"][parts["value"]][1]} if parts["others"] else {}
-            return {"ok": True, "compare": {"rule": rule["sql"], "metric": metric.statement(one), **named}, "metadata": made}
-        before, after = run_rule(project, rule["sql"]), run_rule(project, metric.statement(one))
-        if parts["others"]:
-            before = before[0], [[value for number, value in enumerate(row) if number not in parts["others"]] for row in before[1]]
-        for called, column in asked.get("dimensions", {}).items():   # each one must be a column that the rule's tables have
-            run_rule(project, metric.statement({**parts, "selected": [(column, "part"), parts["selected"][parts["value"]]], "group": column}))
-        gives = shown(*run_rule(project, metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})))
     except metric.NotAMetric as error:
         raise AskError(str(error)) from None
-    except AskError as error:
-        if is_about_open_data(project, rule):
-            raise
-        raise AskError(f"This rule doesn't run on the data that is open here. Is it for a warehouse? Then send its dialect, such as snowflake. "
-                       f"Otherwise open its file first. ({error})") from None
-    if not same_rows(before[1], after[1]):
-        raise AskError("The metric gives another number than the kept rule, so don't save it.",
-                       rule_gives=shown(*before)["rows"], metric_gives=shown(*after)["rows"])
-    return {"ok": True, "same_number": True, "gives": gives, "metadata": made}
+    queries = queries_of(parts, made, asked.get("dimensions", {}))
+    return compare_here(project, rule, parts, made, queries) if on_file else compare_there(rule, parts, made, queries)
 
 
 def mentioned_file(project):

@@ -27,9 +27,10 @@ OPERATORS = {"AND", "OR", "NOT", "IS", "LIKE", "ILIKE", "IN", "BETWEEN", "DISTIN
 # Power BI's zero date, 30 December 1899, stands for an empty one and names no period.
 MONTH, DAY = "(?:0[1-9]|1[0-2])", "(?:0[1-9]|[12]\\d|3[01])"
 DATES = [re.compile(form, re.I) for form in (
-    rf"'(?!1899-12-30)((?:19|20)\d\d-{MONTH}(?:-{DAY})?)(?!\d)[^']*'", rf"'((?:19|20)\d\d{MONTH}{DAY})'",
+    rf"['\"](?!1899-12-30)((?:19|20)\d\d-{MONTH}(?:-{DAY})?)(?!\d)[^'\"]*['\"]", rf"['\"]((?:19|20)\d\d{MONTH}{DAY})['\"]",
     r"\bdate(?:_from_parts|fromparts)?\s*\(\s*((?:19|20)\d\d\s*,\s*\d+\s*,\s*\d+)\s*\)",
-    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*'%Y'\s*,[^()]*\))\s*[<>=!]+\s*'?((?:19|20)\d\d)\b")]
+    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*['\"]%Y['\"]\s*,[^()]*\)|(?<!per_)year\b[\"`\]]?)"
+    r"\s*(?:[<>=!]+|(?:not\s+)?(?:in\s*\(|between\b))\s*['\"]?((?:19|20)\d\d)\b")]
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Functions that do something, or reach another server, although they stand in a SELECT.
 ACTS = re.compile(r"\bsystem\$|\bpg_(?:terminate|cancel|reload|rotate|switch|promote|advisory|read|write|ls|stat_file|sleep|logical|notify)\w*|\bdblink\w*"
@@ -175,6 +176,8 @@ def main_table(tables):
         table, alias = inside[1] if inside else "query", named[1] if named else None
     else:
         found = TABLE.match(tables)
+        if not found:
+            raise NotAMetric(WHY_PLAIN.format("names its table in a way that a metric can't hold"))
         table, alias = found[1], found[2]
     if not alias or alias.upper() in NOT_A_NAME:
         alias = re.findall(NAME, table)[-1]
@@ -182,16 +185,19 @@ def main_table(tables):
 
 
 def date_column(text, tables):
-    """orders.order_ts as o.order_ts, when the rule calls orders o."""
-    found = re.match(r"[\w.\"`]+", text or "")
-    if not found or "." not in found[0]:
-        return found[0] if found else None
-    table, column = found[0].rsplit(".", 1)
-    if bare(table) == main_table(tables)[1]:
-        return found[0]
-    last = re.escape(bare(table.rsplit(".", 1)[-1]))
-    named = re.search(rf"(?<![\w]){last}[\"`]?\s+(?:AS\s+)?(\w+)", tables, re.I)
-    return f"{named[1]}.{column}" if named and named[1].upper() not in NOT_A_NAME else found[0]
+    """The rule's date column as these tables have it: orders.order_ts is o.order_ts when they call orders o, and p.order_ts when p is a subquery."""
+    found = re.match(rf"\s*({NAME}(?:\s*\.\s*{NAME})*)", text or "")
+    if not found:
+        return None
+    *table, column = re.findall(NAME, found[1])
+    alias = main_table(tables)[1]
+    if not table or bare(table[-1]) == alias:
+        return found[1]
+    outside_brackets = " ".join(token[0] for token in tokens(tables))
+    named = re.search(rf"(?<!\w){re.escape(bare(table[-1]))}(?!\w)[\"`\]]?(?:\s+(?:AS\s+)?({NAME}))?", outside_brackets, re.I)
+    if named and named[1] and named[1].upper() not in NOT_A_NAME:
+        return f"{named[1]}.{column}"
+    return f"{alias}.{column}" if tables.startswith("(") and not named else found[1]
 
 
 def kind_of_number(formula):
@@ -199,7 +205,7 @@ def kind_of_number(formula):
     if "/" in whole:
         return "ratio"
     call = re.match(r"(count|sum|min|max)\s*\(\s*(distinct\b)?", formula, re.I)
-    if not call or len(whole) != 3:   # the name and its two brackets, and nothing after them
+    if not call or len(whole) != 3 or call[2] and call[1].lower() != "count":   # the name and its two brackets, and nothing after them
         return "custom"
     return "count_distinct" if call[2] else call[1].lower()
 
@@ -252,7 +258,8 @@ def only_reads(sql):
 
 def check_shareable(rule, metadata, allowed):
     """A rule may hold things in a project that don't belong in a team's workspace."""
-    dates = [date for date in fixed_dates(f"{rule['sql']}\n{metadata['definition']['examples'][0]['sql']}") if date not in allowed]
+    made = metadata["definition"]
+    dates = [date for date in fixed_dates("\n".join([rule["sql"], made["formula"], made["source"]["sql"], *made["mandatory_filters"]])) if date not in allowed]
     if dates:
         raise NotAMetric(f"The rule holds a fixed date, {', '.join(dates)}. A team's metric has no window of its own: everyone adds theirs. Keep the "
                          "rule without it, with definitions save --replace, and try again. Only when the date is part of the rule itself, such as "
@@ -281,7 +288,7 @@ def build(rule, parts, asked, file=None, maker="analytics-agent"):
         **({"dimensions": [{"name": called, "kind": "categorical", "datatype": "string", **({"sql": column} if isinstance(column, str) else column)}
                            for called, column in asked["dimensions"].items()]} if asked.get("dimensions") else {}),
         "mandatory_filters": parts["filters"], "exclusions": rules.get("exclusions", []),
-        "examples": [{"source": maker, "question": asked.get("question") or f"What is our {rule['name']}?", "sql": rule["sql"]}],
+        "examples": [{"source": maker, "question": f"What is our {rule['name']}?", "sql": rule["sql"]}],
         "provenance": {"source": rule.get("came_from", "the person"), "proposed_by": maker}}
     metadata = {"name": name, "display_name": rule["name"], "workspace_id": asked["workspace_id"], "source_id": f"{maker}/{name}",
             "description": meaning + (("" if meaning.endswith((".", "!", "?")) else ".") + f" Calculated on {file}." if file else ""),

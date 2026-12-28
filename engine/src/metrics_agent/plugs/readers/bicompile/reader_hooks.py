@@ -1670,12 +1670,7 @@ class FormulaCompiler:
         # it.
         measure_formulas = {m["name"].lower(): m["formula"] for m in facts["measures"]
                             if m.get("formula") and m.get("formula_language") == "dax"}
-        model_columns = {(str(t.get("logical_name") or t["name"]).lower(), c["name"].strip().lower())
-                         for t in facts["tables"] for c in t["columns"]}
-        qualified_measures = {(str(m["home_table"]).lower(), m["name"].strip().lower())
-                              for m in facts["measures"]
-                              if m.get("home_table") and m["name"].lower() in measure_formulas}
-        qualified_measures = frozenset(qualified_measures - model_columns)
+        qualified_measures = qualified_dax_measures(facts)
         # A measure named with a trailing or leading space (`[Margin (%) LFL ]`) is referenced
         # with it, but a reference is read without it (`_column_ref`): it is found under the
         # trimmed name too, where no other measure has that name.
@@ -2013,6 +2008,7 @@ class FormulaCompiler:
 # call each other, and a name is looked up only when a function runs.
 from .parser import (  # noqa: E402
     _Parser,
+    qualified_dax_measures,
     _column_ref,
     _table_ref,
     _sql_string,

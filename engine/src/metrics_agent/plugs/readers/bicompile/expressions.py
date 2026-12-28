@@ -667,9 +667,7 @@ def _tokens(formula: str, language: str) -> list:
     qualified_measures = _QUALIFIED_MEASURES.get()
     if qualified_measures:
         toks = [
-            ("col", v) if k in ("qualified", "quoted_qualified")
-            and (_table_ref(v).lower(), _column_ref(v).lower()) in qualified_measures
-            else (k, v)
+            ("col", v) if is_qualified_measure(k, v, qualified_measures) else (k, v)
             for k, v in toks
         ]
     return _each_date_lookup(toks) or _intersect_rewrite(toks) or _direct_date_variable(toks) or toks
@@ -892,6 +890,7 @@ def _lod_refusal(kind: str, why: str = "") -> CompileError:
 # call each other, and a name is looked up only when a function runs.
 from .parser import (  # noqa: E402
     _Parser,
+    is_qualified_measure,
     tokenize,
     _column_ref,
     _table_ref,

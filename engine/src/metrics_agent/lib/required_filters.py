@@ -67,42 +67,43 @@ def _matches(actual, target, estate):
     return long[-len(short):] == short and len(choices) == 1 and target in choices
 
 
-def _source_column(source, name, seen):
+def _source_column(source, name, seen, norm):
     if isinstance(source, exp.Table):
-        return _table_key(source), _norm(name)
-    key = (id(source), _norm(name))
+        return tuple(norm(p.name) for p in source.parts), norm(name)
+    key = (id(source), norm(name))
     if key in seen or not isinstance(source.expression, exp.Select):
         return None
     seen = seen | {key}
     projections = source.expression.expressions
     outer = getattr(source, 'outer_columns', []) or []
     if outer:
-        positions = [i for i, c in enumerate(outer) if _norm(c) == _norm(name)]
+        positions = [i for i, c in enumerate(outer) if norm(c) == norm(name)]
         selected = [projections[i] for i in positions if i < len(projections)]
     else:
-        selected = [p for p in projections if _norm(p.alias_or_name) == _norm(name)]
+        selected = [p for p in projections if norm(p.alias_or_name) == norm(name)]
     if len(selected) == 1:
         column = selected[0].this if isinstance(selected[0], exp.Alias) else selected[0]
-        return _origin(column, source, seen) if isinstance(column, exp.Column) else None
+        return column_origin(column, source, seen, norm=norm) if isinstance(column, exp.Column) else None
     if not selected and len(projections) == 1 and projections[0].is_star:
-        return _origin(exp.column(name), source, seen)
+        return column_origin(exp.column(name), source, seen, norm=norm)
     return None
 
 
-def _origin(column, scope, seen=frozenset()):
+def column_origin(column, scope, seen=frozenset(), *, norm=_norm):
+    """Resolve an unambiguous column through transparent projections to its physical source."""
     if not isinstance(column, exp.Column) or column.is_star:
         return None
-    sources = {_norm(alias): source for alias, (_, source) in scope.selected_sources.items()}
+    sources = {norm(alias): source for alias, (_, source) in scope.selected_sources.items()}
     if column.table:
-        source = sources.get(_norm(column.table))
+        source = sources.get(norm(column.table))
     else:
         source = next(iter(sources.values())) if len(sources) == 1 else None
     if source is None:
         return None
-    result = _source_column(source, column.name, seen)
+    result = _source_column(source, column.name, seen, norm)
     # Repeated source aliases (including a self-joined CTE) cannot establish which
     # occurrence the unit's unaliased physical member declaration intended.
-    if result and sum(_source_column(s, column.name, seen) == result for s in sources.values()) > 1:
+    if result and sum(_source_column(s, column.name, seen, norm) == result for s in sources.values()) > 1:
         return None
     return result
 
@@ -161,13 +162,13 @@ def _selection(node, scope):
             left, right = right, left
         v = _literal(right)
         # SQL equality with NULL never binds a blank member.
-        return (_origin(left, scope), {v}) if v and v[0] != 'null' else (None, None)
+        return (column_origin(left, scope), {v}) if v and v[0] != 'null' else (None, None)
     if isinstance(node, exp.In) and not node.args.get('query'):
         values = [_literal(v) for v in node.expressions]
         if values and all(v and v[0] != 'null' for v in values):
-            return _origin(node.this, scope), set(values)
+            return column_origin(node.this, scope), set(values)
     if isinstance(node, exp.Is) and isinstance(node.expression, exp.Null):
-        return _origin(node.this, scope), {('null', None)}
+        return column_origin(node.this, scope), {('null', None)}
     return None, None
 
 
@@ -195,7 +196,7 @@ def _native_origins(name, unit, scope):
     if not unit.get('native_source') or (len(sources) != 1 and not unit.get('variant_of')):
         return set()
     # A variant may join the native query that supplies its member's output column.
-    return {_origin(exp.column(name, table=alias, quoted=True), scope) for alias in sources} - {None}
+    return {column_origin(exp.column(name, table=alias, quoted=True), scope) for alias in sources} - {None}
 
 
 def _expected_values(filters, column, target, estate, dialect):
@@ -244,7 +245,7 @@ def _unproved(sql, dialect, unit, required):
         where = scope.expression.args.get('where')
         restrictions = [_selection(n, scope) for n in _conjuncts(where.this)] if where else []
         group = scope.expression.args.get('group')
-        grouped = [_origin(_text_key(g), scope) for g in group.expressions] if group else []
+        grouped = [column_origin(_text_key(g), scope) for g in group.expressions] if group else []
         return [p['column'] for p in required
                 if not _proves(p, unit, scope, grouped, restrictions, estate, dialect)]
     except Exception:

@@ -154,6 +154,32 @@ def _table_ref(token: str) -> str | None:
     return head or None
 
 
+def qualified_dax_measures(facts: dict) -> frozenset[tuple[str, str]]:
+    columns = {(str(t.get("logical_name") or t["name"]).lower(), c["name"].strip().lower())
+               for t in facts["tables"] for c in t["columns"]}
+    measures = {(str(m["home_table"]).lower(), m["name"].strip().lower())
+                for m in facts["measures"] if m.get("home_table")
+                and m.get("formula") and m.get("formula_language") == "dax"}
+    return frozenset(measures - columns)
+
+
+def is_qualified_measure(kind, token, measures):
+    return (kind in ("qualified", "quoted_qualified")
+            and (_table_ref(token).lower(), _column_ref(token).lower()) in measures)
+
+
+def display_dax(formula, measures):
+    """Keep the original layout and shorten qualified references to measures for display."""
+    if not measures:
+        return formula
+
+    def show(match):
+        token = match.group()
+        return token[token.index("["):] if is_qualified_measure(match.lastgroup, token, measures) else token
+
+    return _TOKEN.sub(show, formula)
+
+
 def _related_projection(formula: str) -> str | None:
     """A calculated column whose entire value is RELATED(Table[column])."""
     try:

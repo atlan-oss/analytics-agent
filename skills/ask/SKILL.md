@@ -172,3 +172,10 @@ you know it. The JSON on stdin:
 
 On a correction, change the rule, run it again, give the new number, and ask again. Save nothing without
 a yes.
+
+**A saved rule, used again.** When a definition saved in this project gave the answer for a warehouse, it has no
+`trident` field, and Atlan Trident's tools are already connected here, end with this question instead:
+"Want <measure> in Atlan Trident too, so your team gets the same number? It saves the rule and its SQL, not your data or
+this answer, and teammates there may see it right away."
+On a yes, follow [save to Trident](references/save-to-trident.md). On a no, run `ASK definitions trident "<name>" no`, so
+that it is never asked again. Without Trident's tools, say nothing about it.

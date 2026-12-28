@@ -1,8 +1,8 @@
 # Metrics already released in Atlan Trident
 
 Use this only when Atlan Trident's tools are already in this conversation and the person agreed to the search: it
-sends the name of the measure to Trident. This plugin does not add or sign in to that connection, and never
-writes to it.
+sends the name of the measure to Trident. This plugin does not add or sign in to that connection. It writes there only to
+[save a rule](save-to-trident.md), after a yes of its own.
 
 1. Search released metrics with `extension__metric__search_metrics`: the measure as `query`,
    `semantic: true`, `include_definition: true` and `definition_limit: 2`. When Trident lists

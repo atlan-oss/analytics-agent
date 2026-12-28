@@ -24,7 +24,7 @@ comes before clever.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
 - **Only listed usage events leave.** `usage.py` is the one file that sends anything, and every value it sends comes from a
   fixed list: never a question, a name, a number, a path or an error. No hook, no server, and nothing in the background but
-  the `curl` that sends an event. The plugin asks before it reads past queries or searches a Trident the person has
+  the `curl` that sends an event. The plugin asks before it reads past queries, and before it searches or saves a rule to a Trident the person has
   connected. Changing any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.

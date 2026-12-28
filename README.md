@@ -46,7 +46,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 | **Past queries** | The ones your team already runs, if you say yes and your role can read them |
 | **Atlan Trident** | Your team's released metrics, if you have already connected it and say yes |
 
-It only reads your data.
+It only reads your data. When you use a rule you kept before, it can also save that rule to Atlan Trident for your team, if
+you have already connected it and say yes.
 
 ## Install
 

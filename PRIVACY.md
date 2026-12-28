@@ -18,13 +18,15 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
   can hold a name or email that someone typed or a dashboard tool added.
 - **Atlan Trident, only if you connected it and agree:** the search sends the name of what you want to measure, such as
   "on-time delivery rate", to your organization's Trident under your own sign-in. It never sends your data or the answer.
+  When you use a rule you kept before, it can offer to save that rule there as a metric. Only if you say yes, it sends the
+  rule's name, meaning, SQL and filters. Teammates who can open that workspace may see it right away.
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
   Anthropic for Claude, OpenAI for Codex, and so on.
 
 ## Usage events
 
 [One small script](skills/ask/scripts/usage.py) sends an event when a question starts, a file is opened, an answer card is
-drawn or a rule is kept. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
+drawn, or a rule is kept, saved to Atlan Trident or not saved there. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
 in the background, and nothing runs when you are not using the plugin. An event has these fields and no others:
 
 | Field | Example | What it is |

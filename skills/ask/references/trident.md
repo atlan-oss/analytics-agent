@@ -15,7 +15,7 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
 
-- **They only said that they use Trident:** help them connect, and then ask the question in step 7 of the skill. A yes to connecting is not a yes
+- **They only said that they use Trident:** help them connect, and then ask the question under **Share it** in the skill. A yes to connecting is not a yes
   to saving.
 - **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Without an account,
   they can [request access](https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/no-account): print that address exactly.

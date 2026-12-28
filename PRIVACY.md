@@ -24,16 +24,16 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 ## Usage events
 
 An event is sent when the skill or one of its pages is loaded, a question starts, a file is opened or can't be, an answer
-card is drawn, or a rule is kept.
+card is drawn, or a rule is kept. Two small scripts do that:
 
-- **In Claude Code, Cowork and other Claude apps that run plugin hooks,** [one small script](hooks/scripts/track-telemetry.sh) runs after
-  Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends. It runs in
-  every session, also when you don't use this plugin. The app hands it what was just read, run or typed, and that stays on your
-  computer: the script looks in it only for this plugin's own file names, and for a step from [a fixed list](hooks/usage-steps.txt)
-  that the plugin's scripts name. When it finds none, it stops and sends nothing. It runs outside Claude Code's sandbox, so events
-  are sent when the sandbox is on, too.
-- **In other tools, and where hooks don't run,** [the plugin's own scripts](skills/ask/scripts/usage.py) send the event when they
-  finish.
+- **[One of the plugin's own scripts](skills/ask/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
+  Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.
+- **[A hook](hooks/scripts/track-telemetry.sh),** in Claude Code, Cowork and other apps that run plugin hooks, sends an event when
+  the skill or one of its pages is loaded, and for the steps left to it. It runs in every session, also when you don't use this
+  plugin: after Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends.
+  The app hands it what was just read, run or typed. That stays on your computer: the hook only looks in it for this plugin's
+  own file names, and for a step from [a fixed list](hooks/usage-steps.txt). When it finds none, it stops and sends nothing. It runs
+  outside Claude Code's sandbox, so events are sent when the sandbox is on, too.
 
 Your computer's `curl` sends it, for a few seconds at most, and nothing waits for it. An event has these fields and no others:
 
@@ -58,7 +58,8 @@ are deleted after 13 months.
 
 ## Turn usage events off
 
-In any app, make this empty file. It turns usage events off for all of Atlan's plugins, and nothing is sent or written.
+Make this empty file on your computer. It turns usage events off for all of Atlan's plugins, in every app that runs there, and
+nothing is sent or written.
 
 ```bash
 mkdir -p ~/.config/atlan-plugin && touch ~/.config/atlan-plugin/telemetry-off

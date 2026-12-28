@@ -22,14 +22,16 @@ comes before clever.
 - **Read only.** It sends a warehouse single SELECT statements. `ask.py` opens files read-only and allows only the
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
-- **Only listed usage events leave.** In Claude's apps, which can keep a script off the network, the scripts name their step in
-  their output and the hook `hooks/scripts/track-telemetry.sh` sends it. In other tools, and where hooks
-  don't run, `usage.py` sends it. Nothing else sends anything. Every value comes from a fixed list, and the hook checks a step against `hooks/usage-steps.txt`: never a question,
-  a name, a number, a path or an error. No server, and nothing in the background but the `curl` that sends an event. The
-  plugin asks before it reads past queries or searches a Trident the person has connected. Changing any of these changes
-  `PRIVACY.md`, the README and the listing in the same pull request.
-- **The hook stays quiet.** It runs in every session, so it must stay fast and small. It is Atlan's shared one, plus `named_step` and
-  what `tests/test_usage.py` checks in `InClaudeTest`. It prints nothing and asks for nothing. Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
+- **Only listed usage events leave.** `usage.py` sends what the scripts did. The hook `hooks/scripts/track-telemetry.sh` sends what
+  they can't see, such as the skill being loaded, and the steps from places where a script often can't reach the internet: Cowork
+  and Claude Code's sandbox. There the scripts only name the step in their output. Nothing else sends anything. Every value
+  comes from a fixed list, and the hook checks a step against `hooks/usage-steps.txt`: never a question, a name, a number, a path
+  or an error. No server, and nothing in the background but the `curl` that sends an event. The plugin asks before it reads past
+  queries or searches a Trident the person has connected. Changing any of these changes `PRIVACY.md`, the README and the listing in
+  the same pull request.
+- **The hook stays quiet.** It runs in every session, so it stays fast, prints nothing and asks for nothing. It is Atlan's shared
+  one with changes, and `InClaudeTest` in `tests/test_usage.py` shows what each is for. Codex stops people to review the hooks of
+  a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.
 - **The repository is the plugin.** An install copies all of it, and Claude's directory scans all of it and can't be pointed at

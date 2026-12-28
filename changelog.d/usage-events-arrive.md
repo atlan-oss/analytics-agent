@@ -1,9 +1,8 @@
 release: minor
 
-- In Claude Code, Cowork and other Claude apps that run plugin hooks, a small hook now sends the anonymous usage events,
-  because these apps can keep the plugin's scripts off the network. The hook runs in every session, after Claude reads a file or
-  runs a command, and stops at once when that has nothing to do with this plugin. It also sends events when Claude Code's sandbox is
-  on, which the plugin didn't do before.
-- The events now also say that the skill was loaded, which of its pages were read, and that a file couldn't be opened and what
-  kind it was. They still never hold a question, an answer, a number, SQL or a name.
-- The privacy page lists every field, and a way to turn the events off that works in every app.
+- Atlan can now see where people stop, such as at the first question or with a file that can't be opened. For that, the plugin
+  has a small hook in apps that run plugin hooks, such as Claude Code and Cowork. It runs in every session, after Claude reads
+  a file or runs a command, and stops at once when that has nothing to do with this plugin.
+- Anonymous usage events are now also sent when Claude Code's sandbox is on, which the plugin didn't do before.
+- The events still never hold a question, an answer, a number, SQL or a name. The privacy page lists every field, and a way to
+  turn them off that works without a terminal setting.

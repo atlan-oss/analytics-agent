@@ -132,7 +132,10 @@ def in_words(step, data, rule):
 
 def for_the_hook(step, data=None, rule=None):
     """What a script adds to its output where only the plugin's hook can send the step."""
-    return {"usage_step": in_words(step, data, rule)} if step in STEPS and only_the_hook_can_send() and not is_checkout() else {}
+    try:
+        return {"usage_step": in_words(step, data, rule)} if step in STEPS and only_the_hook_can_send() and not is_checkout() else {}
+    except (OSError, ValueError):   # An answer never fails because of this.
+        return {}
 
 
 def report(step, data=None, rule=None):

@@ -272,6 +272,9 @@ class InClaudeTest(UsageCase):
     def test_a_checkout_names_no_step_for_an_installed_copys_hook(self):
         (self.plugin / ".git").write_text("gitdir: /elsewhere/.git/worktrees/one\n", encoding="utf-8")
         self.assertNotIn("usage_step", self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, SANDBOX_RUNTIME="1"))
+        (self.plugin / ".git").unlink()
+        (self.plugin / ".git").mkdir()   # damaged: it names no branch
+        self.assertIn("text", self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, SANDBOX_RUNTIME="1"))
 
     def test_only_a_word_from_the_list_leaves(self):
         run = {"command": f"python3 '{self.scripts}/ask.py' run"}

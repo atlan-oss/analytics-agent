@@ -17,6 +17,7 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 
+os.environ["ATLAN_PLUGIN_TELEMETRY"] = "off"   # The scripts that these tests start send nothing.
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "ask"
 SCRIPT = SKILL / "scripts" / "ask.py"

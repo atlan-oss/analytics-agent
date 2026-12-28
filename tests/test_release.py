@@ -158,7 +158,7 @@ class CheckingAPullRequest(Repo):
                      '.claude-plugin/marketplace.json'):
             self.write(name, 'new')
         self.assertIn('nothing to release', self.check())
-        for name in ('PRIVACY.md', 'assets/logo.svg', 'skills/another/SKILL.md'):
+        for name in ('PRIVACY.md', 'assets/logo.svg', 'hooks/hooks.json', 'skills/another/SKILL.md'):
             self.write(name, 'new')
             self.refused('changelog.d')
             self.git('reset', '-q', '--hard', 'HEAD~1')

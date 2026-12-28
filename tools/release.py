@@ -24,7 +24,7 @@ NAME = 'analytics-agent'
 MANIFEST = '.claude-plugin/plugin.json'
 MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
 # What changes something for the person who uses the plugin. The rest of the repository needs no release.
-PLUGIN = ('skills', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
+PLUGIN = ('skills', 'hooks', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 # What the engine's own releases hold (tools/release_engine.py). Its tests and its notes for contributors are not in them.

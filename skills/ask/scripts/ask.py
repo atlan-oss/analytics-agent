@@ -975,6 +975,18 @@ def save_definition(project, items, replace):
             **({"replaced": old[0]} if old else {})}
 
 
+def mentioned_file(project):
+    return state_file(project, "trident-mentioned")
+
+
+def mention_trident(project):
+    """Note that the person was told about Atlan Trident, so that it happens once for each project."""
+    if mentioned_file(project).exists():
+        raise AskError("Atlan Trident was already mentioned in this project. Say nothing about it.")
+    mentioned_file(project).write_text(date.today().isoformat() + "\n", encoding="utf-8")
+    return {"ok": True}
+
+
 def share_definition(project, items, name, metric):
     """Note that a definition is also in Atlan Trident, or that the person said no, so that nobody is asked twice."""
     name = " ".join(name.split())
@@ -1018,10 +1030,12 @@ def command_definitions(project, options):
         found = [safe_to_follow(item) for item in find_definitions(items, " ".join(options.words))]
         while len(found) > 1 and length(found) > MAX_REPLY - 5000:
             found.pop()
-        return {"ok": True, "definitions": found,
-                "all_names": [item["name"] for item in items]}
+        return {"ok": True, "definitions": found, "all_names": [item["name"] for item in items],
+                "trident_mentioned": mentioned_file(project).exists()}
     if options.action == "save":
         return save_definition(project, items, options.replace)
+    if options.action == "mention-trident":
+        return mention_trident(project)
     if options.action == "trident":
         return share_definition(project, items, options.name, options.metric)
     name = " ".join(" ".join(options.name).split())
@@ -1056,6 +1070,7 @@ def parse(arguments):
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
     actions.add_parser("remove").add_argument("name", nargs="+")
+    actions.add_parser("mention-trident")
     trident = actions.add_parser("trident")
     trident.add_argument("name")
     trident.add_argument("metric", help="the metric's id in Atlan Trident, or no")
@@ -1066,7 +1081,7 @@ def step_reached(options, reply):
     if options.command == "open":
         return f"opened-{reply['source']['kind']}"
     return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept",
-            "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
+            "mention-trident": "trident-mentioned", "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
             }.get(vars(options).get("action"))
 
 

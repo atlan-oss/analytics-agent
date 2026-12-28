@@ -83,8 +83,10 @@ class WhatIsSentTest(UsageCase):
                                                            "source": "s"})
         self.script("ask.py", "definitions", "trident", "Zephyr revenue", "metric_quillfinch")
         self.script("ask.py", "definitions", "trident", "Zephyr revenue", "no")
-        events = self.sent(3)
-        self.assertEqual(["rule-kept", "rule-shared", "rule-not-shared"], [event["doc"] for event in events])
+        self.script("ask.py", "definitions", "mention-trident")
+        self.script("ask.py", "definitions", "mention-trident")   # refused, so not counted
+        events = self.sent(4)
+        self.assertEqual(["rule-kept", "rule-shared", "rule-not-shared", "trident-mentioned"], [event["doc"] for event in events])
         self.assertNotRegex(json.dumps(events), "quillfinch|Zephyr")
 
     def test_it_goes_to_one_address_and_nothing_about_the_person_does(self):

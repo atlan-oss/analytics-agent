@@ -24,11 +24,19 @@ comes before clever.
 - **Nobody retypes a formula.** `metric.py` makes a metric from the kept rule's own SQL, joins included, and `ask.py` runs both and compares.
   A metric that gives another number than the rule is never saved.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
-- **Only listed usage events leave by themselves.** `trident.py` sends one file to Atlan Trident when the person asks to save many rules
-  at once. `usage.py` sends the events, and every value it sends comes from a
-  fixed list: never a question, a name, a number, a path or an error. No hook, and nothing in the background but the `curl`
-  that sends an event. The plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing
-  any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **Only listed usage events leave by themselves.** `usage.py` sends what the scripts did. The hook `hooks/scripts/track-telemetry.sh` sends what
+  they can't see, such as the skill being loaded, and the steps from places where a script often can't reach the internet: Cowork
+  and Claude Code's sandbox. There the scripts only name the step in their output, and not when they see that the person opted out.
+  `hooks/usage-words.txt` lists every name that may leave, each written out: this plugin, its skill, its pages and its steps. A new page
+  or step goes on it, and a test compares it with the folder and `usage.py`. An event never holds a question, a path, an error, or a
+  name or number from someone's data. `trident.py` sends one file to Atlan Trident when the person asks to save many rules at once.
+  Nothing is in the background but the hook and the `curl` that sends an event. The plugin asks before it reads past queries, searches
+  Atlan Trident or saves a rule there. Changing any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **The hook is Atlan's shared one.** `hooks/scripts/track-telemetry.sh`, byte for byte, and the events in `hooks/hooks.json` come from
+  `atlan-plugin-telemetry` and are the same in every Atlan plugin. Change them there, never here. Only `hooks/usage-words.txt` and the
+  description in `hooks.json` are ours. The hook runs in every session, so it stays fast, prints nothing and asks for nothing. On Windows,
+  Git usually changes the line endings of an install from GitHub, so the hook can't run there and what it would send is not counted.
+  Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `references/connect.md` is meant to be the same everywhere too, so keep what
   fits only this plugin out of it. Name Trident's tools where the skill needs them.
@@ -51,7 +59,8 @@ breakdown, then the rule and what matters about it in text.
 
 1. Write the test first, and see it fail.
 2. Run `make check`, then `make validate` (it needs Claude Code).
-3. For a change to what the agent is told, ask it a real question in a session and read the whole answer.
+3. For a change to what the agent is told, ask it a real question in a session, started as [CONTRIBUTING.md](CONTRIBUTING.md) shows,
+   and read the whole answer.
 4. If the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.
 
 The actions in `.github/workflows/` and the Claude Code version that CI installs are pinned to exact versions. Raise them by
@@ -63,7 +72,7 @@ People, and Claude's directory, follow the `stable` branch. It is always a commi
 released. So merging a change to `main` reaches nobody until a release, and both branches name the same version. The catalogues
 are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
-1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `assets/`, `PRIVACY.md` or a
+1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md` or a
    `plugin.json`) brought its note.
 2. Press the button: [Actions, Release](https://github.com/atlan-oss/analytics-agent/actions/workflows/release.yml),
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and

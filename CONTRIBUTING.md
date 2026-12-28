@@ -27,8 +27,10 @@ make check
 [Claude Code](https://code.claude.com). To try your change in a real session:
 
 ```bash
-claude --plugin-dir .
+ATLAN_PLUGIN_TELEMETRY=off claude --plugin-dir .
 ```
+
+Keep the first part: without it, the plugin's hook counts your try as someone's use.
 
 ## Send a pull request
 
@@ -36,8 +38,8 @@ claude --plugin-dir .
 2. Write the test first, then the change.
 3. **If the plugin changed, add a note** in `changelog.d/`: a small file that says what changes for the person using it.
    [Its README](changelog.d/README.md) shows how. Never edit the version or `CHANGELOG.md`.
-4. **If you changed what the agent is told** (`SKILL.md` or `references/`), ask it a real question in a session and read the
-   whole answer. Paste both into the pull request, with made-up data.
+4. **If you changed what the agent is told** (`SKILL.md` or `references/`), ask it a real question in a session, started as
+   above, and read the whole answer. Paste both into the pull request, with made-up data.
 5. Run `make check`, open the pull request and fill in the template.
 
 A maintainer reviews every pull request, and it needs one approval from a code owner. Pull requests are squashed, so the

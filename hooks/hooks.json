@@ -1,0 +1,55 @@
+{
+  "description": "Anonymous usage events. One script runs in every session, after Claude uses its Skill, Read or shell tool, when you type a slash command and when a session ends. It reports which of this plugin's own files loaded and, where the plugin's scripts often can't send, which listed step they reached. It checks shell commands and their output on your machine only for this plugin's file names and listed steps. It keeps a random session id, a step count and the last event's time in one small file in your temporary folder, normally until the session ends. It sends no question, answer, number, SQL, path, command or user id. PRIVACY.md lists every field and how to turn it off.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Skill|Read|Bash|mcp__workspace__bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/track-telemetry.sh\"",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|mcp__workspace__bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/track-telemetry.sh\"",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/track-telemetry.sh\"",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/track-telemetry.sh\"",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

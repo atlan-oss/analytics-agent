@@ -38,8 +38,8 @@ comes before clever.
   Git usually changes the line endings of an install from GitHub, so the hook can't run there and what it would send is not counted.
   Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
-  a person with several of them signs in once. The connection and `references/connect.md` come from
-  `plugin-kit` in `atlan-oss/.github`. Change them there, never here: the Release button takes the newest. Name Trident's tools where the skill needs them.
+  a person with several of them signs in once. `references/connect.md` is meant to be the same everywhere too, so keep what
+  fits only this plugin out of it. Name Trident's tools where the skill needs them.
 - **Trident never gets in the way.** One offer in 30 days for each project, whatever the person answers, and one mention for each project to someone who
   isn't signed in. The sentence with the link is the same in every Atlan plugin.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.

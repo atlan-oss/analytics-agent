@@ -24,7 +24,8 @@ PLUGIN = Path(__file__).resolve().parents[3]
 KINDS = {".csv": "csv", ".tsv": "csv", ".txt": "csv", ".db": "sqlite", ".db3": "sqlite", ".sqlite": "sqlite", ".sqlite3": "sqlite",
          ".xls": "excel", ".xlsm": "excel", ".xlsx": "excel", ".parquet": "parquet", ".json": "json", ".jsonl": "json", ".pdf": "pdf"}
 STEPS = {"asked", "opened-csv", "opened-excel", "opened-sqlite", *(f"not-opened-{kind}" for kind in (*KINDS.values(), "other")), "answered",
-         "rule-kept", "rule-replaced", "rule-shared", "rule-not-shared", "trident-mentioned"}
+         "rule-kept", "rule-replaced", "sharing-came-up", "rule-shared", "rule-not-shared",
+         "trident"}   # The link to Atlan Trident was shown. Atlan's dashboards count its clicks against this name, so no page may have it.
 DATA = {"snowflake", "databricks", "warehouse", "file"}
 RULES = {"person", "saved", "official", "trident", "past-queries", "project-file", "tables"}
 BREAK = 30 * 60   # Seconds without an event after which a new session begins, where the hook keeps none.

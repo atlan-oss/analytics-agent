@@ -44,8 +44,8 @@ usage events, so that we can see whether it works for people, and you can [turn 
 ## Usage events
 
 An event is sent when the skill or one of its pages is loaded, a question starts, a file is opened or can't be, an answer
-card is drawn, a rule is kept, a kept rule is saved to Atlan Trident or found there, you decline to share one, or Trident is
-mentioned. Two small scripts do that:
+card is drawn, a rule is kept, sharing one comes up, it is saved to Atlan Trident or found there, you decline to share it, or the
+link to Trident is shown. Two small scripts do that:
 
 - **[One of the plugin's own scripts](skills/ask/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
   Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.

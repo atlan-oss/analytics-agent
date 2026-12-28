@@ -99,13 +99,19 @@ class WhatIsSentTest(UsageCase):
     def test_sharing_a_rule_is_counted_without_its_name_or_id(self):
         self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 1",
                                                            "source": "s"})
+        self.script("ask.py", "definitions", "offered")
         self.script("ask.py", "definitions", "trident", "Zephyr revenue", "metric_quillfinch")
         self.script("ask.py", "definitions", "trident", "Zephyr revenue", "no")
+        events = self.sent(4)
+        self.assertEqual(["rule-kept", "sharing-came-up", "rule-shared", "rule-not-shared"], [event["doc"] for event in events])
+        self.assertNotRegex(json.dumps(events), "quillfinch|Zephyr")
+
+    def test_the_link_to_trident_has_the_name_that_atlans_dashboards_count(self):
+        """They set the clicks on a plugin's link against the events called trident, one for each time the link was shown."""
+        self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 1", "source": "s"})
         self.script("ask.py", "definitions", "mention-trident")
         self.script("ask.py", "definitions", "mention-trident")   # refused, so not counted
-        events = self.sent(4)
-        self.assertEqual(["rule-kept", "rule-shared", "rule-not-shared", "trident-mentioned"], [event["doc"] for event in events])
-        self.assertNotRegex(json.dumps(events), "quillfinch|Zephyr")
+        self.assertEqual(["rule-kept", "trident"], [event["doc"] for event in self.sent(2)])
 
     def test_it_goes_to_one_address_and_nothing_about_the_person_does(self):
         self.card(data="snowflake", rule="past-queries")
@@ -236,6 +242,14 @@ class InClaudeTest(UsageCase):
             self.assertEqual("claude-code", event["harness"])
             for word in (*PRIVATE, "claudes-own-id"):
                 self.assertNotIn(word, json.dumps(event))
+
+    def test_reading_a_page_never_counts_as_showing_the_link_to_trident(self):
+        pages = sorted((self.plugin / "skills/ask/references").glob("*.md"))
+        for page in pages:
+            self.hook("Read", {"file_path": str(page)})
+        names = self.docs(len(pages))
+        self.assertEqual([page.stem for page in pages], names)
+        self.assertNotIn("trident", names)
 
     def test_where_hooks_do_not_run_nothing_is_lost(self):
         """Windows without Git Bash, or a company or person that switched them off."""

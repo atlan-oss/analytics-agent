@@ -1472,7 +1472,7 @@ def step_reached(options, reply, not_opened):
     if not reply["ok"]:
         return None
     return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept",
-            "mention-trident": "trident-mentioned", "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
+            "offered": "sharing-came-up", "mention-trident": "trident", "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
             }.get(vars(options).get("action"))
 
 

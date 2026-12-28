@@ -1,4 +1,4 @@
-<!-- The same in every Atlan plugin. Change it in github.com/atlan-oss/.github, folder plugin-kit, not here. -->
+<!-- Meant to be the same in every Atlan plugin. -->
 # Connect to Atlan Trident
 
 In Claude, this plugin brings a connection, `atlan-trident`. Use it only when the person asked for something that needs it.

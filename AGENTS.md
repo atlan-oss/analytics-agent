@@ -24,14 +24,20 @@ comes before clever.
   functions it lists. Widening either needs a test that tries to abuse it.
 - **Nobody retypes a formula.** `metric.py` makes a metric from the kept rule's own SQL, joins included, and `ask.py` runs both and compares.
   A metric that gives another number than the rule is never saved.
-- **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
+- **Ask needs no packages.** Its scripts use the standard library and run on Python 3.9 and later, on macOS, Linux and Windows.
+  Nothing in the `ask` skill asks for a package.
+- **Build tools are pinned.** The build skills need the shared engine and a few pinned packages. Setup shows what it needs,
+  where it comes from and about how big it is. Only setup's `prepare.py --apply` can contact a package source, after the person
+  says yes to that plan. After a plugin update, setup can fetch the pinned versions of the tools they approved, from the same
+  source. Every other command stays offline when it checks or runs those tools.
 - **Only listed usage events leave by themselves.** `usage.py` sends what the scripts did. The hook `hooks/scripts/track-telemetry.sh` sends what
   they can't see, such as the skill being loaded, and the steps from places where a script often can't reach the internet: Cowork
   and Claude Code's sandbox. There the scripts only name the step in their output, and not when they see that the person opted out.
   `hooks/usage-words.txt` lists every name that may leave, each written out: this plugin, its skill, its pages and its steps. A new page
   or step goes on it, and a test compares it with the folder and `usage.py`. An event never holds a question, a path, an error, or a
   name or number from someone's data. `trident.py` sends one file to Atlan Trident when the person asks to save many rules at once.
-  Nothing is in the background but the hook and the `curl` that sends an event. The plugin asks before it reads past queries, searches
+  Only the hook and the `curl` that sends an event work in the background for usage events. The side page serves the selected
+  build on loopback and stops when idle. The plugin asks before it reads past queries, searches
   Atlan Trident or saves a rule there. Changing any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
 - **The hook is Atlan's shared one.** `hooks/scripts/track-telemetry.sh`, byte for byte, and the events in `hooks/hooks.json` come from
   `atlan-plugin-telemetry` and are the same in every Atlan plugin. Change them there, never here. Only `hooks/usage-words.txt` and the
@@ -44,7 +50,7 @@ comes before clever.
 - **Trident never gets in the way.** One offer in 30 days for each project, whatever the person answers, and one mention for each project to someone who
   isn't signed in. The sentence with the link is the same in every Atlan plugin.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
-- **Never tell the agent to add a server or download a package.** Claude's directory refuses that. `tools/check.py` looks for it.
+- **No other downloads.** Never tell the agent to add a server, install software globally or download anything outside the setup command.
   `connect.md` may say where a person adds the Trident connection in their own app's settings. The agent never does it for them.
 - **The repository is the plugin,** except `engine/`, which a release leaves out. An install copies all of the rest, and Claude's directory scans all of it and can't be pointed at
   another folder later. So keep the skill where it is, and commit nothing that shouldn't reach a person's computer.

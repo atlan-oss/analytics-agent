@@ -30,7 +30,7 @@
       "interface": {
         "displayName": "Analytics Agent",
         "shortDescription": "Ask your data a question and check the answer",
-        "longDescription": "Ask a question about your data in plain English. Analytics Agent first looks for how your team already calculates the number: a rule you confirmed, a dashboard, dbt or LookML model or SQL file in your project, or the queries your team runs, if you agree. Then it answers with the number, the rule behind it and what it is based on. It works with Snowflake, Databricks, BigQuery and other warehouses and databases that Codex can query. It also opens Excel, CSV and SQLite files, and points out what would make a total wrong. It only reads your data, and keeps the rules you confirm in your project.",
+        "longDescription": "Ask a question about your data in plain English. Analytics Agent first looks for how your team already calculates the number: a rule you confirmed, a dashboard, dbt or LookML model or SQL file in your project, or the queries your team runs, if you agree. Then it answers with the number, the rule behind it and what it is based on. It works with Snowflake, Databricks, BigQuery and other warehouses and databases that Codex can query. It also opens Excel, CSV and SQLite files, and points out what would make a total wrong. It only reads your data, and keeps the rules you confirm in your project. A build or accuracy check can use helper agents after you agree. The shared usage hook counts public skill and page names.",
         "developerName": "Atlan",
         "category": "Data & Analytics",
         "capabilities": [
@@ -41,6 +41,7 @@
         "websiteURL": "https://atlan.com",
         "defaultPrompt": [
           "Open sales.csv. What was revenue by month?",
+          "Show me the Analytics Agent demo",
           "In our Snowflake warehouse, how many active customers did we have last month?",
           "How do we calculate our on-time delivery rate?"
         ],

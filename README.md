@@ -16,6 +16,19 @@ Agent  On-time delivery rate: 71.4%  (5 of 7 finished jobs)
        Is this how you calculate it? I can keep the rule, so next time I use the same one.
 ```
 
+## Build a set of metrics
+
+Type `/analytics-agent:analytics-demo` to try the guided flow with sample data. Use
+`/analytics-agent:analytics-build` to build metrics from your own dashboards, tables or past
+queries. You can make test questions, check answers and open the dashboard from the build. Helper agents stay in your chat.
+For example, a build can use them to read sources and write the metrics. The chat says so
+before the first one starts. The shared usage hook counts the public skill and page names.
+
+Type `/analytics-agent:setup` to check the tools for a build. If packages are missing,
+setup shows what it needs, where it comes from (PyPI and the engine release on GitHub), and about how big it is. It downloads
+only after you agree. After approval, setup can prepare the versions it pins from the same
+sources after a plugin update. Asking a data question works without these packages.
+
 ## Why
 
 Your AI tool can write the SQL. What it can't know is the rule behind a number: which orders count, which date, how late is

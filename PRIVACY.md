@@ -41,9 +41,21 @@ usage events, so that we can see whether it works for people, and you can [turn 
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
   Anthropic for Claude, OpenAI for Codex, and so on. Only what you choose to send to Atlan Trident, as described above, goes there too.
 
+## Guided builds
+
+Setup shows the packages a build needs, where they come from and their size. With your
+approval it downloads them to the tool cache from PyPI and the Analytics Agent release on
+GitHub. Package requests carry no questions, project paths or source data.
+
+The build stores its checked metrics, saved queries and test questions in the project.
+Its side page runs on this computer and serves the selected local run on loopback. It sends
+build definitions and test questions to Atlan Trident only when you choose to save them there
+and approve the checked plan. The guided build has no separate usage sender.
+
 ## Usage events
 
-An event is sent when the skill or one of its pages is loaded, a question starts, a file is opened or can't be, an answer
+The shared hook counts when Analytics Agent skills or listed reference pages are loaded, including the guided skills.
+Ask also counts when a question starts, a file is opened or can't be, an answer
 card is drawn, a rule is kept, sharing one comes up, it is saved to Atlan Trident or found there, you decline to share it, or the
 link to Trident is shown. Two small scripts do that:
 

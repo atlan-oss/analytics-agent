@@ -31,7 +31,11 @@
   "documentationUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/README.md",
   "network": {
     "hosts": [
-      "atlan-plugin-telemetry.atlan1858.workers.dev"
+      "atlan-plugin-telemetry.atlan1858.workers.dev",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com",
+      "release-assets.githubusercontent.com"
     ]
   }
 }

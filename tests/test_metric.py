@@ -49,7 +49,7 @@ class MetricCase(AskCase):
 
 class MetricTest(MetricCase):
     def test_a_rule_becomes_a_metric_with_the_same_number(self):
-        reply = self.metric(PRICE, question="What is our average order?", unit="EUR", other_names=["basket size", "AOV"])
+        reply = self.metric(PRICE, unit="EUR", other_names=["basket size", "AOV"])
         self.assertTrue(reply["same_number"])
         self.assertEqual([[65.0]], self.number(reply))
         made = reply["metadata"]
@@ -63,7 +63,7 @@ class MetricTest(MetricCase):
             "output": {"alias": "average_order", "datatype": "decimal", "unit": "EUR"},
             "source": {"entity": "orders", "alias": "o", "sql": "orders o", "timeframe_column": "o.order_ts"},
             "mandatory_filters": ["o.status = 'paid'", "o.channel <> 'shop'"], "exclusions": ["test orders"],
-            "examples": [{"source": "analytics-agent", "question": "What is our average order?", "sql": PRICE}],
+            "examples": [{"source": "analytics-agent", "question": "What is our Average order?", "sql": PRICE}],
             "provenance": {"source": "past queries", "proposed_by": "analytics-agent"}}, made["definition"])
 
     def test_a_left_join_stays_a_left_join(self):
@@ -89,6 +89,7 @@ class MetricTest(MetricCase):
 
     def test_what_kind_of_number_it_is(self):
         for formula, kind, datatype in (("count(*)", "count", "integer"), ("COUNT(DISTINCT customer_id)", "count_distinct", "integer"),
+                                        ("sum(DISTINCT amount)", "custom", "decimal"),
                                         ("sum(amount)", "sum", "decimal"), ("max(amount)", "max", "decimal"), ("avg(amount)", "custom", "decimal"),
                                         ("sum(amount) - count(*)", "custom", "decimal"), ("sum(amount) / count(*)", "ratio", "decimal")):
             made = self.metric(f"SELECT {formula} FROM orders")["metadata"]["definition"]
@@ -117,6 +118,25 @@ class MetricTest(MetricCase):
         self.assertEqual([[180.0]], self.number(right))
         self.assertIn("WITH paid", right["metadata"]["definition"]["examples"][0]["sql"], "the person's own rule stays readable")
 
+    def test_a_plain_version_is_the_same_to_the_cent_and_in_every_group(self):
+        self.keep("WITH paid AS (SELECT * FROM orders WHERE status = 'paid') SELECT sum(amount) * 10000 FROM paid", "Paid revenue")
+        self.assertTrue(self.ask_for("Paid revenue", sql="SELECT sum(amount) * 10000 FROM orders WHERE status = 'paid'")["ok"])
+        self.assertIn("another number", self.ask_for("Paid revenue", sql="SELECT sum(amount) * 10000 + 0.01 FROM orders WHERE status = 'paid'")["error"])
+        self.keep("WITH real AS (SELECT * FROM orders WHERE status <> 'test') SELECT status, sum(amount) FROM real GROUP BY status", "Revenue by status")
+        plain = "SELECT status, sum(amount) FROM orders{} GROUP BY status"
+        self.assertTrue(self.ask_for("Revenue by status", sql=plain.format(" WHERE status <> 'test'"))["ok"])
+        for others in ("", " WHERE status = 'paid'"):   # one group more, and one group less
+            self.assertIn("another number", self.ask_for("Revenue by status", sql=plain.format(others))["error"])
+
+    def test_a_date_in_the_plain_version_is_not_shared_either(self):
+        """Nothing is later than that day yet, so today both give the same number."""
+        self.keep("WITH paid AS (SELECT * FROM orders WHERE status = 'paid') SELECT sum(amount) FROM paid", "Paid revenue")
+        for sql in ("SELECT sum(amount) FROM orders WHERE status = 'paid' AND order_ts < '2026-03-01'",
+                    "SELECT sum(p.amount) FROM (SELECT * FROM orders WHERE status = 'paid' AND order_ts < '2026-03-01') AS p",
+                    "SELECT sum(CASE WHEN order_ts < '2026-03-01' THEN amount END) FROM orders WHERE status = 'paid'"):
+            self.assertIn("2026-03-01", self.ask_for("Paid revenue", sql=sql).get("error", ""), sql)
+            self.assertTrue(self.ask_for("Paid revenue", sql=sql, dates=["2026-03-01"])["ok"])
+
     def test_other_shapes_that_are_not_one_number(self):
         for sql in ("SELECT DISTINCT status FROM orders", "SELECT sum(amount) FROM orders UNION ALL SELECT sum(amount) FROM refunds",
                     "SELECT status, count(*) FROM orders GROUP BY 1 HAVING count(*) > 1", "SELECT 1", "SELECT id, amount FROM orders",
@@ -144,9 +164,13 @@ class MetricTest(MetricCase):
     def test_every_way_to_write_a_fixed_date(self):
         for sql, date in (("strftime('%Y-%m', order_ts) = '2026-09'", "2026-09"), ("order_ts LIKE '2026-09%'", "2026-09"), ("YEAR(order_ts) = 2026", "2026"),
                           ("order_ts >= DATE(2026, 9, 1)", "2026, 9, 1"), ("day_key >= '20260901'", "20260901"), ("strftime('%Y', order_ts) = '2026'", "2026"),
-                          ("EXTRACT(YEAR FROM order_ts) = 2026", "2026"), ("order_ts > '2026-09-01 10:00'", "2026-09-01")):
+                          ("EXTRACT(YEAR FROM order_ts) = 2026", "2026"), ("order_ts > '2026-09-01 10:00'", "2026-09-01"),
+                          ('order_ts >= "2026-09-01"', "2026-09-01"), ('order_ts >= DATE "2026-09-01"', "2026-09-01"), ('day_key = "20260901"', "20260901"),
+                          ('STRFTIME("%Y", order_ts) = "2026"', "2026"), ("year = 2026 AND month = 9", "2026"), ("o.order_year >= '2026'", "2026"),
+                          ("fiscal_year IN (2025, 2026)", "2025"), ("d.Year BETWEEN 2025 AND 2026", "2025"), ('"Year" = 2026', "2026"), ("[Fiscal Year] = 2026", "2026")):
             self.assertEqual([date], metric.fixed_dates(f"SELECT sum(amount) FROM orders WHERE {sql}"), sql)
-        for sql in ("amount > 2026", "code = '1899-12-30'", "plz = '20995'", "order_ts > date('now', '-30 days')", "sku = '20261399'"):
+        for sql in ("amount > 2026", "code = '1899-12-30'", "plz = '20995'", "order_ts > date('now', '-30 days')", "sku = '20261399'",
+                    "amount_per_year > 2000", "years > 2000", "year = 20261", "year = strftime('%Y', 'now')"):
             self.assertEqual([], metric.fixed_dates(f"SELECT sum(amount) FROM orders WHERE {sql}"), sql)
 
     def test_a_rule_that_only_means_something_in_a_breakdown(self):
@@ -187,12 +211,26 @@ class MetricTest(MetricCase):
         self.assertIn("median_days, jobs", self.ask_for("Median days", dialect="snowflake")["error"])
         reply = self.ask_for("Median days", dialect="snowflake", value="median_days")
         self.assertNotIn("same_number", reply)
-        self.assertEqual({"rule": sql, "metric": sql.replace(", COUNT(*) AS jobs", ""), "column": "median_days"}, reply["compare"])
+        only = sql.replace(", COUNT(*) AS jobs", "")
+        self.assertEqual({"rule": sql, "metric": only, "column": "median_days", "window": only + "\n  AND j.finished_on IS NOT NULL"}, reply["compare"])
         made = reply["metadata"]
         self.assertEqual("What a paid order brings in.", made["description"])
         self.assertEqual(("snowflake", "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY j.days)", "custom", "OPS.PUBLIC.JOBS", "j", "j.finished_on"),
                          (made["definition"]["dialect"], made["definition"]["formula"], made["definition"]["aggregation"]["type"],
                           *(made["definition"]["source"][field] for field in ("entity", "alias", "timeframe_column"))))
+
+    def test_a_warehouse_breakdown_comes_with_a_query_that_tries_it(self):
+        self.keep("SELECT SUM(j.net) AS net, COUNT(*) AS jobs FROM OPS.PUBLIC.JOBS j WHERE j.done", "Net", source="OPS.PUBLIC.JOBS", rules={})
+        compare = self.ask_for("Net", dialect="snowflake", value="net", dimensions={"Region": "j.region", "Month": "DATE_TRUNC('month', j.day)"})["compare"]
+        self.assertEqual([{"name": "Region", "sql": "SELECT j.region AS part, SUM(j.net) AS net\nFROM OPS.PUBLIC.JOBS j\nWHERE j.done\nGROUP BY j.region"},
+                          {"name": "Month", "sql": "SELECT DATE_TRUNC('month', j.day) AS part, SUM(j.net) AS net\nFROM OPS.PUBLIC.JOBS j\nWHERE j.done\n"
+                                                   "GROUP BY DATE_TRUNC('month', j.day)"}], compare["breakdowns"])
+        self.assertIn("SELECT", self.ask_for("Net", dialect="snowflake", value="net", dimensions={"Region": "j.region FROM x; DROP TABLE x"})["error"])
+
+    def test_a_table_that_a_metric_cannot_name(self):
+        for tables in ("@stage/orders.csv", "{{ ref('orders') }}", "'orders'"):
+            self.keep(f"SELECT count(*) FROM {tables}", "Orders", source="Snowflake")
+            self.assertIn("names its table", self.ask_for("Orders", dialect="snowflake").get("error", ""), tables)
 
     def test_without_open_data_it_asks_which_warehouse(self):
         self.keep("SELECT sum(net) FROM SALES.PUBLIC.ORDERS", "Net revenue", source="SALES.PUBLIC.ORDERS")
@@ -223,7 +261,7 @@ class MetricTest(MetricCase):
     def test_what_is_asked_for(self):
         self.keep(PRICE)
         for send, word in (({}, "workspace_id"), ({**TEAM, "joins": []}, "joins"), ({**TEAM, "other_names": "x"}, "other_names"),
-                           ({**TEAM, "sql": "DROP TABLE orders"}, "SELECT")):
+                           ({**TEAM, "sql": "DROP TABLE orders"}, "SELECT"), ({**TEAM, "question": "What was our revenue in November, for the board?"}, "question")):
             self.assertIn(word, self.bad("definitions", "metric", "Average order", send=send)["error"])
         self.assertEqual(["Average order"], self.ask_for("Average orders")["did_you_mean"])
         self.good("definitions", "save", send={"name": "Margin", "meaning": "x", "formula": "a / b"})
@@ -233,6 +271,86 @@ class MetricTest(MetricCase):
         path = self.state / "definitions.json"
         path.write_text(json.dumps({"definitions": [{"name": "Revenue", "meaning": "x", "sql": "DROP TABLE orders"}]}), encoding="utf-8")
         self.assertIn("SELECT", self.ask_for("Revenue")["error"])
+
+
+class ManyGroupsTest(MetricCase):
+    """A rule by customer has more rows than a reply can show, and every one of them counts."""
+
+    def setUp(self):
+        super().setUp()
+        self.good("open", self.database("sales.db", """
+            CREATE TABLE sales (customer INTEGER, amount REAL);
+            WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999) INSERT INTO sales SELECT i, i % 7 FROM n;
+            CREATE TABLE regions (customer INTEGER, region TEXT);
+            INSERT INTO regions SELECT customer, 'north' FROM sales;
+            CREATE TABLE twice (customer INTEGER, region TEXT);
+            INSERT INTO twice SELECT customer, 'north' FROM sales UNION ALL SELECT customer, 'south' FROM sales WHERE customer = 2998;"""))
+
+    def by_customer(self, table, order=""):
+        rule = "SELECT s.customer, sum(s.amount) AS revenue FROM sales s{} GROUP BY s.customer"
+        self.keep(rule.format("") + order, "Revenue", source="sales.db", rules={})
+        return self.ask_for("Revenue", sql=rule.format(f" LEFT JOIN {table} r ON r.customer = s.customer"), dimensions={"region": "r.region"})
+
+    def test_a_difference_in_a_late_group_is_found(self):
+        self.assertIn("another number", self.by_customer("twice").get("error", ""))
+
+    def test_the_order_of_the_rows_means_nothing(self):
+        reply = self.by_customer("regions", " ORDER BY revenue DESC")
+        self.assertTrue(reply["ok"], reply)
+        self.assertTrue(reply["same_number"])
+
+    def test_more_rows_than_can_be_compared(self):
+        many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100001) SELECT i, count(*) FROM n GROUP BY i"
+        self.keep(many, "Many", source="sales.db", rules={})
+        self.assertIn("too many to compare", self.ask_for("Many", sql="SELECT customer, count(*) FROM sales GROUP BY customer")["error"])
+
+    def test_a_last_digit_that_differs_does_not_mix_up_the_rows(self):
+        import ask
+        close = 0.1 + 0.2
+        self.assertTrue(ask.same_rows([(close, 17), (0.3, 5)], [(0.3, 17), (close, 5)], 0))
+        self.assertFalse(ask.same_rows([(close, 17), (0.3, 5)], [(0.3, 17), (0.31, 5)], 0))
+        self.assertTrue(ask.same_rows([("a", None), ("a", 5), (None, "x")], [(None, "x"), ("a", 5.0), ("a", None)], 1))
+
+
+class DateColumnTest(MetricCase):
+    """Everyone who asks a metric for last month uses its date column."""
+
+    def timeframe(self, reply):
+        return reply["metadata"]["definition"]["source"].get("timeframe_column")
+
+    def test_names_as_the_metric_can_use_them(self):
+        for given, tables, column in (
+                ('o."Order Date"', "orders o", 'o."Order Date"'), ('orders."Order Date"', "orders AS o", 'o."Order Date"'), ("[Order Date]", "orders", "[Order Date]"),
+                ("`orders`.`paid.on`", "`orders` o", "o.`paid.on`"), ("SALES.PUBLIC.ORDERS.order_ts", "SALES.PUBLIC.ORDERS", "SALES.PUBLIC.ORDERS.order_ts"),
+                ("SALES.PUBLIC.ORDERS.order_ts", 'SALES.PUBLIC."ORDERS" o', "o.order_ts"), ("orders.order_ts, in UTC", "orders o", "o.order_ts"),
+                ("orders.order_ts", "(SELECT * FROM orders WHERE status = 'paid') AS p", "p.order_ts"), ("orders.order_ts", "(SELECT * FROM refunds r) p JOIN orders o ON o.id = p.id", "o.order_ts"),
+                ("orders.order_ts", "refunds r LEFT JOIN orders ON orders.id = r.id", "orders.order_ts"), ("", "orders", None), (None, "orders", None)):
+            self.assertEqual(column, metric.date_column(given, tables), given)
+
+    def test_a_name_with_a_space_is_kept_whole(self):
+        self.good("open", self.database("days.db", 'CREATE TABLE orders ("Order Date" TEXT, amount REAL); INSERT INTO orders VALUES (\'2026-01-05\', 5);'))
+        self.keep("SELECT sum(o.amount) FROM orders o", "Revenue", source="days.db", rules={"date_column": 'orders."Order Date"'})
+        reply = self.ask_for("Revenue")
+        self.assertEqual('o."Order Date"', self.timeframe(reply))
+        self.assertNotIn("note", reply)
+
+    def test_one_that_the_tables_do_not_pass_on_is_left_out(self):
+        self.keep("WITH paid AS (SELECT * FROM orders WHERE status = 'paid') SELECT sum(amount) FROM paid", "Paid revenue")
+        plain = "SELECT sum(p.amount) FROM (SELECT {} FROM orders WHERE status = 'paid') AS p"
+        reply = self.ask_for("Paid revenue", sql=plain.format("amount"))
+        self.assertIsNone(self.timeframe(reply))
+        self.assertIn("order_ts", reply["note"])
+        reply = self.ask_for("Paid revenue", sql=plain.format("amount, order_ts"))
+        self.assertEqual("p.order_ts", self.timeframe(reply))
+        self.assertNotIn("note", reply)
+
+    def test_for_a_warehouse_there_is_a_query_that_tries_it(self):
+        self.keep("SELECT SUM(net) FROM OPS.PUBLIC.JOBS j WHERE j.done", "Net", source="OPS.PUBLIC.JOBS", rules={"date_column": "JOBS.finished_on"})
+        reply = self.ask_for("Net", dialect="snowflake")
+        self.assertEqual("SELECT SUM(net)\nFROM OPS.PUBLIC.JOBS j\nWHERE j.done\n  AND j.finished_on IS NOT NULL", reply["compare"]["window"])
+        self.assertIn("window", reply["note"])
+        self.keep("SELECT SUM(net) FROM OPS.PUBLIC.JOBS j", "Net", source="OPS.PUBLIC.JOBS", rules={})
+        self.assertNotIn("window", self.ask_for("Net", dialect="snowflake")["compare"])
 
 
 class OnlyReadsTest(unittest.TestCase):
@@ -245,6 +363,49 @@ class OnlyReadsTest(unittest.TestCase):
                     "SELECT SYSTEM$CANCEL_ALL_QUERIES(1)", "SELECT pg_terminate_backend(1)", "SELECT dblink_exec('x', 'y')", "SELECT setval('s', 1)",
                     "SELECT * FROM EXTERNAL_QUERY('c', 'DELETE FROM t')", "WITH d AS (DELETE FROM a RETURNING *) SELECT * FROM d", "SELECT * INTO b FROM a", "SELECT 1 ->> DELETE FROM a"):
             self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_quote_that_only_some_tools_know_hides_nothing(self):
+        for sql in ("SELECT [']'] ; DROP TABLE a; SELECT '['", "SELECT ARRAY[']'] ; DROP TABLE a; SELECT '['", "SELECT 1 AS [a]]'] ; DROP TABLE b; SELECT '",
+                    "SELECT ` ; DROP TABLE a; SELECT `", "SELECT 1 AS `'` ; DROP TABLE a; SELECT '", "SELECT '\"' AS `\"` ; DROP TABLE a; SELECT \"",
+                    "SELECT $a1$ ' $a1$; DROP TABLE a; SELECT '", "SELECT $é$ ' $é$; DROP TABLE a; SELECT '", "SELECT $€$ ' $€$; DROP TABLE a; SELECT '", "SELECT $$1 ' $$; DROP TABLE a; SELECT '",
+                    "SELECT '''it's''' ; DROP TABLE a; SELECT '", 'SELECT """it"s""" ; DROP TABLE a; SELECT "', "SELECT [']'] INTO b FROM a WHERE '[' = '['",
+                    "SELECT [']'], pg_terminate_backend(1), '['"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_comment_that_only_some_tools_know_hides_nothing(self):
+        for sql in ("SELECT 1 --1 ; DROP TABLE a", "SELECT 1 // 2 ; DROP TABLE a", "SELECT 1 # 2 ; DROP TABLE a", "SELECT 1 /*! ; DROP TABLE a */", "SELECT 1 /*!50001 INTO OUTFILE 'x' */",
+                    "/*/* */ DROP TABLE a -- */ SELECT 1", "SELECT 1 /* /* */ */ ; DROP TABLE a", "SELECT 1 /*/*/ ; DROP TABLE a /**/ */", "SELECT 1 -- x\r; DROP TABLE a",
+                    "SELECT 1 -- \\\n ' \n; DROP TABLE a; -- '", "// SELECT\nDROP TABLE a", "--SELECT 1\nDROP TABLE a", "# SELECT 1\nDROP TABLE a",
+                    "SELECT 1 --1 ; call x()", "SELECT 1 // 2 ; (DELETE a)", "SELECT 1 --1 ; [sp_x]", "SELECT 1; no tax"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_second_statement_needs_no_semicolon_everywhere(self):
+        for sql in ("SELECT 1 DROP TABLE a", "SELECT 1 FROM b\nDELETE FROM a", "SELECT 1 FROM b\nGO\nTRUNCATE TABLE a", "SELECT 1 FROM b UPDATE a SET c = 1", "SELECT 1 EXEC sp_x",
+                    "SELECT 1 FROM b INSERT INTO a SELECT 1", "SELECT 1INTO b FROM a", "SELECT 1; [sp_x]", "\"sp_x\" 'a' SELECT 1"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_functions_that_act_or_reach_another_server(self):
+        for call in ("http_request(conn => 'c', method => 'POST', path => '/x', json => to_json(collect_list(email)))", "net.http_post('https://example.com', x)", "reflect('java.lang.Runtime', 'x')",
+                     "try_reflect('a', 'b')", "java_method('a', 'b')", "remote_query('c', query => 'x')", "pg_drop_replication_slot('s')", "pg_create_restore_point('s')", "pg_wal_replay_pause()",
+                     "pg_try_advisory_lock(1)", "pg_replication_slot_advance('s', '0/0')", "pg_file_write('a', 'b', false)", "lo_put(1, 0, 'x')", "lo_from_bytea(0, 'x')", "pg_stat_reset()",
+                     '"pg_terminate_backend"(1)', "pg_catalog.\"lo_unlink\" (1)", "`reflect`('a', 'b')"):
+            self.assertFalse(metric.only_reads(f"SELECT {call} FROM users"), call)
+        self.assertFalse(metric.only_reads("SELECT * FROM OPENQUERY(other, 'DELETE t')"))
+        for name in ("pg_create_date", "pg_start_time", "reflected", "http_requests", "java_methods"):   # columns with such a name
+            self.assertTrue(metric.only_reads(f"SELECT max({name}), sum({name}) FROM pages"), name)
+
+    def test_a_comment_with_a_semicolon_or_a_quote_in_it(self):
+        for sql in ("SELECT sum(amount) FROM orders -- test orders are not sales; finance agreed\nWHERE status = 'paid'", "-- net; finance agreed\nSELECT sum(net) FROM orders;",
+                    "SELECT sum(net) -- it's net; without tax\nFROM orders WHERE a <> ';'", "/* net; without tax */ SELECT sum(net) FROM orders", "SELECT sum(net) FROM orders; -- done; it's fine\r\n",
+                    "SELECT sum(net) FROM orders --net; no tax", "SELECT sum(net) FROM orders // net; no tax\nWHERE status = 'paid'", "SELECT sum(net) FROM orders # net; no tax",
+                    "#standardSQL\nSELECT 1 FROM a", "// net sales\nSELECT 1 FROM a", "--net sales\nSELECT 1 FROM a", "SELECT 1 /* see s3://bucket/*/a.csv */ FROM a"):
+            self.assertTrue(metric.only_reads(sql), sql)
+
+    def test_signs_that_one_tool_reads_as_a_quote_or_a_comment(self):
+        for sql in ("SELECT ARRAY['a', 'b;c'], tags[0] FROM t WHERE x = 'y;z'", "SELECT `Order Total` FROM `a-b.c.d` WHERE x = 'y;z'", "SELECT [Order Total] FROM [Sales Data] WHERE note = 'a;b'",
+                    "SELECT data #>> '{a,b}' FROM t WHERE c = 'x;y'", "SELECT 10 // 3 FROM t", "SELECT * FROM #paid WHERE c = 'x;y'", "SELECT regexp_replace(a, '(x)(y)', '$1$2') FROM b",
+                    "SELECT count(*) FROM a WHERE note = 'drop table; delete from b'", "SELECT sum(x) AS drop, max(y) AS exec FROM a", "SELECT count(*) FROM {{ ref('orders') }}"):
+            self.assertTrue(metric.only_reads(sql), sql)
 
     def test_ordinary_queries(self):
         for sql in ("SELECT count(*), 'drop; into' FROM orders;", "SELECT SPLIT(tags, ';') FROM b WHERE c = 'it''s'", "SELECT a->>'b', 'https://x' FROM orders", "SELECT 1 FROM a WHERE data->>'status' IN ('x', 'y')",
@@ -265,7 +426,7 @@ class KeptRuleTest(MetricCase):
             reply = self.bad("definitions", "save", send={"name": "Average", "meaning": "x", "sql": sql, "source": "shop.db"})
             self.assertIn("not kept", reply["error"], sql)
         self.assertEqual(["orders.amount"], self.bad("definitions", "save", send={
-            "name": "Average", "meaning": "x", "sql": "SELECT avg(amont) FROM orders", "source": "orders"})["did_you_mean"][:1])
+            "name": "Average", "meaning": "x", "sql": "SELECT avg(amont) FROM orders", "source": "orders in shop.db"})["did_you_mean"][:1])
         self.assertEqual([], self.good("definitions", "list")["definitions"])
 
     def test_a_change_shows_the_number_before_and_after(self):
@@ -287,10 +448,18 @@ class KeptRuleTest(MetricCase):
             self.assertNotIn("gives", reply)
             self.assertIn("not_run", reply, "so nobody thinks that it was tried")
 
-    def test_what_counts_is_the_tables_a_rule_reads_and_not_how_its_source_is_described(self):
-        reply = self.bad("definitions", "save", send={"name": "Sales", "meaning": "x", "sql": "SELECT sum(amont) FROM orders", "source": "September sales export"})
-        self.assertIn("not kept", reply["error"])
-        self.assertEqual([[1259.0]], self.good("definitions", "save", send={"name": "Sales", "meaning": "x", "sql": "SELECT sum(amount) FROM orders", "source": "September sales export"})["gives"]["rows"])
+    def test_a_rule_for_other_data_is_not_run_on_a_local_file_with_the_same_table(self):
+        for source in ("Snowflake, SALES.PUBLIC.ORDERS", "the orders table in the warehouse", "old_shop.db", "September sales export"):
+            reply = self.keep("SELECT sum(amount) FROM orders", "Sales", source=source)
+            self.assertNotIn("gives", reply, source)
+            self.assertIn("names no file that is open here", reply["not_run"])
+            error = self.ask_for("Sales")["error"]
+            self.assertIn("dialect", error, source)
+            self.assertIn("names no file that is open here", error)
+            self.assertTrue(self.ask_for("Sales", dialect="snowflake")["ok"])
+        for source in ("shop.db", "the orders in /data/Shop.db, September"):
+            self.assertEqual([[1259.0]], self.keep("SELECT sum(amount) FROM orders", "Sales", source=source)["gives"]["rows"], source)
+            self.assertTrue(self.ask_for("Sales")["same_number"])
 
     def test_a_rule_that_could_not_be_tried_says_so(self):
         (self.folder / "shop.db").unlink()

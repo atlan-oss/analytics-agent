@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from itertools import product
 
 SPEC = "1.0-draft.4"
 QUOTED = r"""'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]"""
@@ -26,13 +27,31 @@ OPERATORS = {"AND", "OR", "NOT", "IS", "LIKE", "ILIKE", "IN", "BETWEEN", "DISTIN
 # Power BI's zero date, 30 December 1899, stands for an empty one and names no period.
 MONTH, DAY = "(?:0[1-9]|1[0-2])", "(?:0[1-9]|[12]\\d|3[01])"
 DATES = [re.compile(form, re.I) for form in (
-    rf"'(?!1899-12-30)((?:19|20)\d\d-{MONTH}(?:-{DAY})?)(?!\d)[^']*'", rf"'((?:19|20)\d\d{MONTH}{DAY})'",
+    rf"['\"](?!1899-12-30)((?:19|20)\d\d-{MONTH}(?:-{DAY})?)(?!\d)[^'\"]*['\"]", rf"['\"]((?:19|20)\d\d{MONTH}{DAY})['\"]",
     r"\bdate(?:_from_parts|fromparts)?\s*\(\s*((?:19|20)\d\d\s*,\s*\d+\s*,\s*\d+)\s*\)",
-    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*'%Y'\s*,[^()]*\))\s*[<>=!]+\s*'?((?:19|20)\d\d)\b")]
+    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*['\"]%Y['\"]\s*,[^()]*\)|(?<!per_)year\b[\"`\]]?)"
+    r"\s*(?:[<>=!]+|(?:not\s+)?(?:in\s*\(|between\b))\s*['\"]?((?:19|20)\d\d)\b")]
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Functions that do something, or reach another server, although they stand in a SELECT.
 ACTS = re.compile(r"\bsystem\$|\bpg_(?:terminate|cancel|reload|rotate|switch|promote|advisory|read|write|ls|stat_file|sleep|logical|notify)\w*|\bdblink\w*"
-                  r"|\b(?:setval|nextval|set_config|lo_(?:import|export|unlink|create)|external_query|query_to_xml|xp_\w+|openrowset|opendatasource)\s*\(", re.I)
+                  r"|\b(?:setval|nextval|set_config|lo_\w+|lowrite|external_query|query_to_xml|xp_\w+|openrowset|opendatasource|openquery|remote_query"
+                  r"|http_(?:request|get|head|post|put|patch|delete)|(?:try_)?reflect|java_method"
+                  r"|pg_(?:drop|create|export|import|backup|start|stop|wal|try|replication|copy|sync|file|log|stat_reset|restore|clear|set)\w*)\s*\(", re.I)
+# Ways to write from within a SELECT or behind it: SQL Server wants no ";" between two statements, and 1INTO is two words to some tools.
+WRITES = re.compile(r"(?:\b|(?<=\d))(?:into\b|delete\s+from\b|update\s+[\w.$]+\s+set\b|exec(?:ute)?\s+(?:\w+\s*\.|[sx]p_|\()"
+                    r"|(?:drop|alter|create|truncate)\s+(?:table|view|index|proc\w*|function|trigger|schema|database|user|login|role|sequence|type)\b)"
+                    r"|[()]\s*(?:insert|update|delete|merge)\s+\w|->>\s*(?:select|with|insert|update|delete|merge|create|drop|alter|call|show)\b", re.I)
+# A second statement. Other words are a remark: "net; no tax", where one tool knows that comment and another doesn't.
+ANOTHER = re.compile(r";\s*(?:[^\s\w]|[\d_]|(?:abort|add|alter|analyze|attach|backup|begin|bulk|cache|call|change|checkpoint|clone|cluster|comment|commit|copy"
+                     r"|create|dbcc|deallocate|declare|delete|deny|detach|disable|discard|do|drop|enable|exec|execute|explain|export|flush|force|get|grant"
+                     r"|handler|if|import|insert|install|kill|listen|load|lock|merge|msck|notify|optimize|pragma|prepare|purge|put|reassign|reconfigure"
+                     r"|refresh|reindex|remove|rename|repair|replace|reset|restart|restore|revoke|rollback|select|set|shutdown|signal|start|stop|sync"
+                     r"|truncate|undrop|uninstall|unload|unset|update|upsert|use|vacuum|while|with|xa)\b)", re.I)
+# Quotes and comments that every tool reads in the same way, and then what only some know: BigQuery's three quotes, names in backticks or brackets,
+# and other comments. One that never ends goes to the end. MySQL wants a space after --, and runs what stands in /*! ... */.
+EVERYWHERE = r"""'(?:[^']|'')*(?:'|\Z)|"(?:[^"]|"")*(?:"|\Z)|--(?!\S)[^\n]*|/\*"""
+SOMEWHERE = (("'''", r"'''.*?(?:'''|\Z)"), ('"""', r'""".*?(?:"""|\Z)'), ("`", r"`[^`]*(?:`|\Z)"),
+             (r"\[", r"\[[^\]]*(?:\]|\Z)", r"\[(?:[^\]]|\]\])*(?:\]|\Z)"), ("#", r"#[^\n]*"), ("//", r"//[^\n]*"), (r"--\S", r"--[^\n]*"))
 WHY_PLAIN = ("A metric is one number from one plain SELECT ... FROM ... WHERE, and this rule {}. Write a version that gives exactly the same "
              "result, with any steps as a subquery inside FROM, and send it as sql. The kept rule stays as it is.")
 
@@ -157,6 +176,8 @@ def main_table(tables):
         table, alias = inside[1] if inside else "query", named[1] if named else None
     else:
         found = TABLE.match(tables)
+        if not found:
+            raise NotAMetric(WHY_PLAIN.format("names its table in a way that a metric can't hold"))
         table, alias = found[1], found[2]
     if not alias or alias.upper() in NOT_A_NAME:
         alias = re.findall(NAME, table)[-1]
@@ -164,16 +185,19 @@ def main_table(tables):
 
 
 def date_column(text, tables):
-    """orders.order_ts as o.order_ts, when the rule calls orders o."""
-    found = re.match(r"[\w.\"`]+", text or "")
-    if not found or "." not in found[0]:
-        return found[0] if found else None
-    table, column = found[0].rsplit(".", 1)
-    if bare(table) == main_table(tables)[1]:
-        return found[0]
-    last = re.escape(bare(table.rsplit(".", 1)[-1]))
-    named = re.search(rf"(?<![\w]){last}[\"`]?\s+(?:AS\s+)?(\w+)", tables, re.I)
-    return f"{named[1]}.{column}" if named and named[1].upper() not in NOT_A_NAME else found[0]
+    """The rule's date column as these tables have it: orders.order_ts is o.order_ts when they call orders o, and p.order_ts when p is a subquery."""
+    found = re.match(rf"\s*({NAME}(?:\s*\.\s*{NAME})*)", text or "")
+    if not found:
+        return None
+    *table, column = re.findall(NAME, found[1])
+    alias = main_table(tables)[1]
+    if not table or bare(table[-1]) == alias:
+        return found[1]
+    outside_brackets = " ".join(token[0] for token in tokens(tables))
+    named = re.search(rf"(?<!\w){re.escape(bare(table[-1]))}(?!\w)[\"`\]]?(?:\s+(?:AS\s+)?({NAME}))?", outside_brackets, re.I)
+    if named and named[1] and named[1].upper() not in NOT_A_NAME:
+        return f"{named[1]}.{column}"
+    return f"{alias}.{column}" if tables.startswith("(") and not named else found[1]
 
 
 def kind_of_number(formula):
@@ -181,7 +205,7 @@ def kind_of_number(formula):
     if "/" in whole:
         return "ratio"
     call = re.match(r"(count|sum|min|max)\s*\(\s*(distinct\b)?", formula, re.I)
-    if not call or len(whole) != 3:   # the name and its two brackets, and nothing after them
+    if not call or len(whole) != 3 or call[2] and call[1].lower() != "count":   # the name and its two brackets, and nothing after them
         return "custom"
     return "count_distinct" if call[2] else call[1].lower()
 
@@ -199,22 +223,43 @@ def fixed_dates(sql):
     return sorted({found[1] for form in DATES for found in form.finditer(sql)})
 
 
+def outside(sql, start, nested):
+    """The text without its comments, and with _ for each quote. `start` finds where they begin. In some tools a comment can hold another one."""
+    code, at = [], 0
+    for found in iter(lambda: start.search(sql, at), None):
+        code += sql[at:found.start()], " _ " if found[0][0] in "'\"`[" else " "
+        at, depth = found.end(), int(found[0] == "/*")
+        while depth:
+            mark = re.compile(r"/\*|\*/" if nested else r"\*/").search(sql, at)
+            at, depth = (mark.end(), depth + (1 if mark[0] == "/*" else -1)) if mark else (len(sql), 0)
+    return "".join(code) + sql[at:]
+
+
+def readings(sql):
+    """What stands outside quotes and comments, once for each way in which a tool can read them."""
+    for chosen in product(*([None, *forms] for mark, *forms in SOMEWHERE if re.search(mark, sql))):
+        start = re.compile("|".join([*filter(None, chosen), EVERYWHERE]), re.S)
+        for nested in (False, True) if "/*" in sql else (False,):
+            yield outside(sql, start, nested).strip().rstrip("; \t\r\n")
+
+
 def only_reads(sql):
-    """Whether this is one SELECT that only reads. It can come from someone else, and every tool reads quotes in its own way, so anything that
-    could end a text for one tool and not for another is refused."""
-    code = re.sub(QUOTED + r"|--[^\n]*|/\*.*?(?:\*/|\Z)", " ", sql, flags=re.S)
-    if re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"\\['\"`]|\$[A-Za-z_]*\$", sql) or "\\" in code:
+    """Whether this is one SELECT that only reads. It can come from someone else, and every tool reads quotes and comments in its own way, so no tool may
+    find more in it. What the text alone can't tell is refused: a quote after a backslash, and the $$ or $name$ of PostgreSQL and Snowflake."""
+    if re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"\\['\"`\r\n]|\$(?:(?!\d)(?:\w|[^\x00-\x7f])+)?\$|/\*M?!|\r(?!\n)", sql):
         return False
-    if ";" in sql.rstrip("; \n\t") and re.search(r"(?:#|//|--)[^\n]*['\"`;]|/\*|'''|\"\"\"", sql):
-        return False
-    code = re.sub(r"//[^\n]*", " ", code).strip().rstrip("; \n")
-    return bool(re.match(r"[(\s]*(?:select|with)\b", code, re.I)) and ";" not in code and not ACTS.search(code) and not re.search(
-        r"\binto\b|[()]\s*(?:insert|update|delete|merge)\s+\w|->>\s*(?:select|with|insert|update|delete|merge|create|drop|alter|call|show)\b", code, re.I)
+    codes = set(readings(sql))
+    begins = {(re.match(r"[(\s]*(\w*)", code)[1].lower(), ";" in code) for code in codes}
+    named = " ".join(name + "(" for name in re.findall(r"""["`\[]([\w$]+)["`\]]\s*\(""", sql))   # "a function"(1)
+    # Where a tool finds no word at the start, it doesn't know the comment that comes first, and runs nothing.
+    return bool(begins & {("select", False), ("with", False)}) and {word for word, _ in begins} <= {"select", "with", ""} and not any(
+        "\\" in code or ANOTHER.search(code) or WRITES.search(code) or ACTS.search(code) for code in (*codes, named))
 
 
 def check_shareable(rule, metadata, allowed):
     """A rule may hold things in a project that don't belong in a team's workspace."""
-    dates = [date for date in fixed_dates(f"{rule['sql']}\n{metadata['definition']['examples'][0]['sql']}") if date not in allowed]
+    made = metadata["definition"]
+    dates = [date for date in fixed_dates("\n".join([rule["sql"], made["formula"], made["source"]["sql"], *made["mandatory_filters"]])) if date not in allowed]
     if dates:
         raise NotAMetric(f"The rule holds a fixed date, {', '.join(dates)}. A team's metric has no window of its own: everyone adds theirs. Keep the "
                          "rule without it, with definitions save --replace, and try again. Only when the date is part of the rule itself, such as "
@@ -243,7 +288,7 @@ def build(rule, parts, asked, file=None, maker="analytics-agent"):
         **({"dimensions": [{"name": called, "kind": "categorical", "datatype": "string", **({"sql": column} if isinstance(column, str) else column)}
                            for called, column in asked["dimensions"].items()]} if asked.get("dimensions") else {}),
         "mandatory_filters": parts["filters"], "exclusions": rules.get("exclusions", []),
-        "examples": [{"source": maker, "question": asked.get("question") or f"What is our {rule['name']}?", "sql": rule["sql"]}],
+        "examples": [{"source": maker, "question": f"What is our {rule['name']}?", "sql": rule["sql"]}],
         "provenance": {"source": rule.get("came_from", "the person"), "proposed_by": maker}}
     metadata = {"name": name, "display_name": rule["name"], "workspace_id": asked["workspace_id"], "source_id": f"{maker}/{name}",
             "description": meaning + (("" if meaning.endswith((".", "!", "?")) else ".") + f" Calculated on {file}." if file else ""),

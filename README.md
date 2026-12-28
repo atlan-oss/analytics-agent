@@ -29,8 +29,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 2. **Checks the number.** It compares it with your team's own query, looks for double counting and unfinished periods, and
    points out what would make a file's total wrong.
 3. **Answers the same way every time:** the number, the rule behind it, and what it is based on.
-4. **Keeps the rule** once you confirm it, in your project. If you want, it also saves it to Atlan Trident, so your whole team
-   gets the same number.
+4. **Keeps the rule** once you confirm it, in your project. If you want, it also saves it to Atlan Trident, where your whole team
+   can find it.
 
 ## What it works with
 
@@ -47,7 +47,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 | **Past queries** | The ones your team already runs, if you say yes and your role can read them |
 | **Atlan Trident** | Your team's released metrics, if you are signed in to it and say yes |
 
-It only reads your data. If you say yes, it saves a rule you confirmed to Atlan Trident, so that your whole team uses it. Atlan also makes
+It only reads your data. If you say yes, it saves a rule you confirmed to Atlan Trident, so that your team can use the same one. For a
+rule about a file, your team can look up how the number is calculated, and needs the same file to get it. Atlan also makes
 Trident, and it needs its own account. If you aren't signed in to it, the plugin mentions it once for each project. Everything else works without it.
 
 ## Install
@@ -118,8 +119,8 @@ project, in `.atlan-analytics/`, where a team can commit them. Where your tool w
 last as long as the conversation, unless you connected a folder.
 
 **To share with your team**, say yes when it offers, or ask: "save this rule to Atlan Trident", "share this answer with my team",
-"save all my rules". It asks you to sign in the first time, and which workspace to use. You need an Atlan Trident account for this,
-and for nothing else here.
+"save all my rules". The first time, it helps you connect and sign in. It asks which workspace to use. In one project
+folder, it offers this at most once in 30 days. Only what goes through Atlan Trident needs an account there.
 
 ## What it runs, reads, changes and sends
 
@@ -129,7 +130,7 @@ and for nothing else here.
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
 | Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule or an answer, it saves that to the Atlan Trident workspace you choose |
 | Connects | To Atlan Trident, at `api.atlan.com`, once you sign in. Before that, Claude may only check that address when it starts, and its terminal can say once that a server needs authentication. You can ignore it |
-| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
+| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". They never hold your questions, data or answers. To Atlan Trident, only what you choose to look up, share or ask through it. [PRIVACY.md](PRIVACY.md) lists every field, what goes to Trident, and how to turn the events off |
 
 It only sends SELECT statements. Your connector may be able to do more, so use a read-only role if you want that enforced.
 
@@ -154,7 +155,7 @@ that folder.
 | It answers without the card | It may not have used the plugin. Ask again by name: "use Analytics Agent" |
 | The number looks wrong | Say what is wrong with the rule. It recalculates and can keep the corrected rule |
 | It can't read past queries | Your role may not have access. It carries on from the tables and says so |
-| `atlan-trident` needs sign-in | Only sharing a rule or using your team's metrics needs it. Leave it, or type `/mcp` in Claude Code to sign in |
+| `atlan-trident` needs sign-in | Only what goes through Atlan Trident needs it, such as sharing a rule or using your team's metrics. Leave it, or type `/mcp` in Claude Code to sign in |
 | It can't find your warehouse or database | Add its connector to your AI tool, or sign in to its command line tool, then ask again |
 | It can't open a spreadsheet | An older Excel file (`.xls`), a Numbers file or one with a password can't be read. Save a copy as `.xlsx`, without the password |
 | "python3 not found" | Install Python 3.9 or later to open files and see the card. Other questions work without it, in text |

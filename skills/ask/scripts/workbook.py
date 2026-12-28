@@ -31,6 +31,7 @@ MAX_NAME = 10_000_000   # Bytes of one name or one tag in the XML.
 MAX_TEXT = 100_000   # Characters in one cell. Excel allows 32,767.
 MAX_REMARKS = 20   # More rows of one text each, below a table, are data and no remark.
 NO_RESULT = "\x1f"   # A formula with no stored result. It counts as a space, so it reads as empty, and no file can hold it.
+UNIT = "\x1e"   # Between a currency without a sign of its own and its number, as in CHF 5. No file can hold it either.
 OTHER_FORMATS = {
     ".xls": "in Excel's old format. Open it in Excel, save it as .xlsx, and open that file here.",
     ".xlsb": "in Excel's binary format. Open it in Excel, save it as .xlsx, and open that file here.",
@@ -93,8 +94,9 @@ BUILT_IN = {**dict.fromkeys((9, 10), SHARE), **dict.fromkeys((14, 15, 16, 17, 22
 @lru_cache(maxsize=None)
 def meaning_of(code):
     """What a number format says about the number: a date, a time of day, a length of time, a share, or its currency."""
+    code = re.sub(r'("[^"]*"|\\.)|[_*].', lambda found: found[1] or "", code)   # _€ is a space as wide as €, and *- fills the cell with -
     currency = [label.strip() for label in re.findall(r"\[\$([^\]-]+)", code)]   # [$€-407], but [$-409] is only a language
-    bare = re.sub(r'"[^"]*"|\\.|_.|\*.|\[(?!(?:h+|m+|s+)\])[^\]]*\]|general', "", code, flags=re.I).split(";")[0].lower()
+    bare = re.sub(r'"[^"]*"|\\.|\[(?!(?:h+|m+|s+)\])[^\]]*\]|general', "", code, flags=re.I).split(";")[0].lower()
     if re.search("[ymdhs]", bare):
         return DATE if re.search("[yd]", bare) or not re.search(r"[hs]|\[", bare) else LENGTH if "[" in bare else CLOCK
     if "%" in bare:
@@ -309,7 +311,9 @@ class Sheet:
         self.used = {}   # Where each column is first used below the head.
         self.number = self.last = self.width = self.count = self.hidden_rows = 0
         self.after = []   # Rows at the end that hold one text and stand apart, such as a source or a remark.
-        self.shares, self.hours, self.labels = {}, {}, {}   # The columns with such numbers, and the last row with one.
+        self.gap, self.gaps = 0, []   # The row above an empty one, since the last row with a number; and where numbers go on below one.
+        self.numbers = 0   # The last row with a number.
+        self.shares, self.hours, self.truths = {}, {}, {}   # The columns with such values, and the last row with one.
         self.reading = self.aside = self.is_hidden = False
         self.column, self.line, self.data, self.texts, self.size = -1, [], set(), [], 0
 
@@ -394,6 +398,7 @@ class Sheet:
             return unescaped(raw)
         self.data.add(self.column)
         if self.kind == "b":
+            self.truths[self.column] = self.number
             return "TRUE" if yes(raw) else "FALSE"
         if self.kind == "d":
             return re.sub(r"T00:00(?::00(?:\.0+)?)?Z?$", "", raw)
@@ -413,9 +418,8 @@ class Sheet:
             return amount(number, meaning)
         if meaning == SHARE:
             self.shares[self.column] = self.number
-        else:
-            self.labels.setdefault(self.column, {})[meaning] = self.number
-        return number
+            return number
+        return f"{meaning}{UNIT}{written(number)}"
 
     def add_row(self):
         self.book.room -= 10 * len(self.line) + sum(len(value) for value in self.line if isinstance(value, str))
@@ -430,6 +434,12 @@ class Sheet:
         else:
             self.used.update(dict.fromkeys(filled - self.used.keys(), self.number))
             self.hidden_rows += self.is_hidden
+        if self.last and self.number > self.last + 1:
+            self.gap = self.gap or self.last
+        if self.data:
+            if self.gap and len(self.gaps) <= HEAD:   # enough for one below the header, which is among the first rows
+                self.gaps.append((self.numbers, self.gap))
+            self.gap, self.numbers = 0, self.number
         if len(filled) == 1 and not self.data and (self.after or self.number > self.last + 1):
             if len(self.after) <= MAX_REMARKS:
                 self.after.append((self.number, self.line[-1]))
@@ -464,12 +474,10 @@ class Sheet:
 
     def uncover(self):
         """Leave the cells that a merged one covers out of the search. Excel can keep values there, where nobody sees them."""
-        rows = {row.number: row for row in self.head}
         for top, left, bottom, right in self.merged:
-            for number in range(top, min(bottom, self.head[-1].number) + 1):
-                row = rows.get(number)
-                for column in [column for column in row.cells if left <= column <= right] if row else ():
-                    if (number, column) != (top, left):
+            for row in self.head:
+                for column in [column for column in row.cells if left <= column <= right] if top <= row.number <= bottom else ():
+                    if (row.number, column) != (top, left):
                         del row.cells[column]
                         row.data.discard(column)
 
@@ -479,6 +487,10 @@ class Sheet:
         if self.tall:
             self.notes.append("some cells are merged over several rows: a text or date was repeated on each of the rows, and a number "
                               "was not")
+        below = next((gap for above, gap in self.gaps if above > self.top), None)
+        if below:
+            self.notes.append(f"an empty row runs through it after row {below}, so what stands below may be another table or a summary of this one: "
+                              "check before adding up")
         # A single column on one side of the gap is more often a matter of layout.
         if any(after - before > 1 for before, after in zip(self.columns[1:-2], self.columns[2:-1])):
             self.notes.append("an empty column runs through it, so it may hold two tables side by side")
@@ -599,11 +611,10 @@ class Sheet:
         """What the number formats of a column say about it, by its place in the table."""
         found = {}
         for at, column in enumerate(self.columns):
-            labels = [label for label, number in self.labels.get(column, {}).items() if number > self.top]
             found[at] = "; ".join(note for note, true in (
                 ("the workbook shows percentages, so 0.12 is 12%", self.shares.get(column, 0) > self.top),
                 ("times read as hours, so 8 hours 30 minutes is 8.5", self.hours.get(column, 0) > self.top),
-                (f"the workbook shows amounts in {' and '.join(labels)}", labels)) if true)
+                ("true and false are the texts 'TRUE' and 'FALSE' here: compare with = 'TRUE'", self.truths.get(column, 0) > self.top)) if true)
         return found
 
 
@@ -620,4 +631,4 @@ def show(value):
 
 def repeated(value):
     """The value for the other rows of a merged cell. An amount belongs to them together, so it must not count again."""
-    return "" if isinstance(value, float) or value.lstrip("-")[:1] in (NO_RESULT, *CURRENCIES) else value
+    return "" if isinstance(value, float) or UNIT in value or value.lstrip("-")[:1] in (NO_RESULT, *CURRENCIES) else value

@@ -16,7 +16,23 @@ import release_engine as engine  # noqa: E402
 
 VERSION = '1.1.0'
 SOURCE = {'src/metrics_agent/__init__.py': 'x = 1\n', 'src/metrics_agent/data/rules.json': '{}\n', 'LICENSE': 'Apache\n', 'README.md': 'Engine\n',
-          'pyproject.toml': f'[project]\nname = "atlan-analytics-engine"\nversion = "{VERSION}"\n'}
+          'pyproject.toml': f'''[project]
+name = "atlan-analytics-engine"
+version = "{VERSION}"
+requires-python = ">=3.11,<3.14"
+dependencies = ["PyYAML==6.0.3"]
+
+[project.optional-dependencies]
+example = ["package[bar,foo]==1.0"]
+'''}
+METADATA = f'''Metadata-Version: 2.4
+Name: atlan-analytics-engine
+Version: {VERSION}
+Requires-Python: <3.14,>=3.11
+Requires-Dist: pyyaml==6.0.3
+Provides-Extra: example
+Requires-Dist: package[foo,bar]==1.0; extra == 'example'
+'''
 
 
 class Release(unittest.TestCase):
@@ -42,7 +58,7 @@ class Release(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode())
 
-    def build(self, extra=None):
+    def build(self, extra=None, metadata=METADATA, link=None):
         """What hatchling makes of the source, with something else in it if a test says so."""
         files = {**SOURCE, **(extra or {})}
         info = f'atlan_analytics_engine-{VERSION}.dist-info/'
@@ -50,14 +66,26 @@ class Release(unittest.TestCase):
             for name, text in files.items():
                 if name.startswith('src/'):
                     made.writestr(name[4:], text)
-            for name in ('METADATA', 'RECORD', 'WHEEL'):
+            made.writestr(info + 'METADATA', metadata)
+            for name in ('RECORD', 'WHEEL'):
                 made.writestr(info + name, name)
-            made.writestr(info + 'licenses/LICENSE', files['LICENSE'])
+            license_name = info + 'licenses/LICENSE'
+            if link == 'wheel':
+                member = zipfile.ZipInfo(license_name)
+                member.create_system = 3
+                member.external_attr = 0o120777 << 16
+                made.writestr(member, files['LICENSE'])
+            else:
+                made.writestr(license_name, files['LICENSE'])
         with tarfile.open(self.sdist, 'w:gz') as made:
             for name, text in {**files, 'PKG-INFO': 'x', '.gitignore': '*.pyc\n'}.items():
                 member = tarfile.TarInfo(f'atlan_analytics_engine-{VERSION}/{name}')
                 member.size = len(text.encode())
                 made.addfile(member, io.BytesIO(text.encode()))
+            if link == 'sdist':
+                member = tarfile.TarInfo(f'atlan_analytics_engine-{VERSION}/link')
+                member.type, member.linkname = tarfile.SYMTYPE, 'pyproject.toml'
+                made.addfile(member)
 
     def run_gh(self, *arguments):
         """The gh command line tool, as far as a release uses it."""
@@ -105,6 +133,24 @@ class CheckingTheBuild(Release):
         self.wheel.rename(self.dist / 'atlan_analytics_engine-9.9.9-py3-none-any.whl')
         self.refused(VERSION, self.check)
 
+    def test_metadata_must_describe_the_project(self):
+        for header, value, changed in (
+                ('Name', 'atlan-analytics-engine', 'another-project'),
+                ('Version', VERSION, '9.9.9'),
+                ('Requires-Python', '<3.14,>=3.11', '>=3.9'),
+                ('Requires-Dist', 'pyyaml==6.0.3', 'pyyaml==6.0.2'),
+                ('Requires-Dist', "package[foo,bar]==1.0; extra == 'example'", 'package[foo]==1.0'),
+                ('Provides-Extra', 'example', 'other')):
+            with self.subTest(header=header, value=value):
+                self.build(metadata=METADATA.replace(f'{header}: {value}', f'{header}: {changed}'))
+                self.refused(header, self.check)
+
+    def test_archives_can_only_hold_files_and_folders(self):
+        for link in ('wheel', 'sdist'):
+            with self.subTest(link=link):
+                self.build(link=link)
+                self.refused('not a file or folder', self.check)
+
 
 class Publishing(Release):
     def test_everything_is_there_before_anyone_can_see_it(self):
@@ -137,11 +183,39 @@ class Publishing(Release):
         fetch, self.fetch = self.fetch, lambda tag, name: fetch(tag, name) + b'x'
         self.refused('differs', self.publish)
 
+    def test_a_failed_download_check_can_be_run_again(self):
+        fetch = self.fetch
+
+        def fail_once(tag, name):
+            self.fetch = fetch
+            raise TimeoutError('download timed out')
+
+        self.fetch = fail_once
+        with self.assertRaises(TimeoutError):
+            self.publish()
+        (self.dist / 'SHA256SUMS').unlink()
+        self.assertIn(f'Released engine-v{VERSION}', self.publish())
+        self.assertEqual(['view', 'create', 'edit', 'view'], [call[1] for call in self.calls])
+
 
 @unittest.skipUnless((ROOT / 'engine').is_dir(), 'the engine is only on main')
 class ThisEngine(unittest.TestCase):
     def test_its_lock_names_the_version_it_releases(self):
         self.assertIn(f'name = "atlan-analytics-engine"\nversion = "{engine.version(ROOT)}"', (ROOT / 'engine/uv.lock').read_text(encoding='utf-8'))
+
+    def test_its_lock_describes_the_project_dependencies(self):
+        project = (ROOT / engine.PROJECT).read_text(encoding='utf-8')
+        lock = (ROOT / 'engine/uv.lock').read_text(encoding='utf-8')
+        package, = [part for part in lock.split('[[package]]\n') if part.startswith('name = "atlan-analytics-engine"\n')]
+        metadata, = re.findall(r'^\[package.metadata\]\nrequires-dist = \[\n(.*?)^\]', package, re.M | re.S)
+        requirements = []
+        for line in metadata.splitlines():
+            item = re.fullmatch(r'\s*\{ name = "([^"]+)"(?:, marker = "([^"]+)")?, specifier = "([^"]+)" \},', line)
+            self.assertIsNotNone(item, line)
+            name, marker, specifier = item.groups()
+            requirements.append(f'{name}{specifier}' + (f'; {marker}' if marker else ''))
+        self.assertCountEqual(list(map(engine.requirement, requirements)),
+                              list(map(engine.requirement, engine.project_metadata(project)['Requires-Dist'])))
 
     def test_its_packages_come_from_the_public_index(self):
         """`uv lock` writes down the index of whoever runs it, unless it is told not to read their settings."""

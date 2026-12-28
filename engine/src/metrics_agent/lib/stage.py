@@ -66,12 +66,15 @@ class Ctx:
     """What a stage body is handed."""
 
     def __init__(self, run: pathlib.Path, pol: _policy.Policy, entry: manifest.Entry,
-                 args: argparse.Namespace, span=None, stage_name: str = "") -> None:
+                 args: argparse.Namespace, span=None, stage_name: str = "",
+                 observer=None, messages=None) -> None:
         self.run = run
         self.policy = pol
         self.entry = entry
         self.args = args
         self._span = span
+        self._observer = observer if observer is not None else _observe.get()
+        self._messages = messages
         self._said: list[str] = []
         self.entry_stage = stage_name
 
@@ -91,7 +94,7 @@ class Ctx:
         # what makes the trace complete by construction rather than by diligence. An observer
         # sends what it sees somewhere else, so it never sees a user name: a history
         # artifact's name lists reach it as counts (lib/pii).
-        _observe.get().artifact(name, path, _pii.without_user_names(data),
+        self._observer.artifact(name, path, _pii.without_user_names(data),
                                 stage_name=self.entry_stage)
         return path
 
@@ -143,20 +146,18 @@ class Ctx:
     def say(self, msg: str) -> None:
         """Stdout is part of the contract: every stage that degrades says so out loud.
 
-        It goes to the trace as well. What a stage says out loud is usually the one sentence
-        explaining a number that surprises someone later — "115 refused as label
-        pass-throughs", "the corpus dropped 40% as automation" — and an operator reading
-        Atlan Trident months afterwards does not have the terminal it was printed to.
+        These messages also go to the trace, so an operator can see why a stage dropped
+        records without needing the original terminal output.
         """
         # A message can quote what a driver was given (a DSN, a URL with a password in it);
         # no credential value in the environment is ever printed or traced (guardrail 19).
         msg = _redact.text(msg)
-        print(msg, file=sys.stderr)
+        print(msg, file=self._messages if self._messages is not None else sys.stderr)
         self._said.append(msg)
-        _observe.get().update(self._span, said=self._said)
+        self._observer.update(self._span, said=self._said)
         # Also kept per stage, so the session turn can quote it: the span holds it for a
         # trace reader, the turn holds it for the Sessions panel.
-        _observe.get().remember_said(self.entry_stage, self._said)
+        self._observer.remember_said(self.entry_stage, self._said)
 
     def gate(self, kind: str, question: str, answer, *, options=None,
              decided_by: str = "", **extra) -> None:
@@ -168,7 +169,7 @@ class Ctx:
         """
         _run_record.record_handoff(self.run, kind, question, answer, self.entry_stage,
                                    decided_by, extra)
-        _observe.get().gate(kind, question, answer, stage_name=self.entry_stage,
+        self._observer.gate(kind, question, answer, stage_name=self.entry_stage,
                             options=options, decided_by=decided_by, **extra)
 
     def decide(self, kind: str, subject: str, verdict: str, *, because: str = "",
@@ -179,13 +180,14 @@ class Ctx:
         what threshold. This is where that goes, and it is the difference between a layer
         somebody can audit and a layer they have to take on trust.
         """
-        _observe.get().decision(kind, subject, verdict, because=because,
+        self._observer.decision(kind, subject, verdict, because=because,
                                 policy_key=policy_key, policy_value=policy_value,
                                 evidence=evidence, stage=self.entry_stage, **extra)
 
 
 @contextmanager
-def run_stage(stage_name: str, script: str, args: argparse.Namespace) -> Iterator[Ctx]:
+def run_stage(stage_name: str, script: str, args: argparse.Namespace, *,
+              observer=None, messages=None) -> Iterator[Ctx]:
     stage_name = getattr(args, "stage_label", None) or stage_name
     run = pathlib.Path(args.run).expanduser().resolve()
     pol = _policy.load(getattr(args, "policy", None))
@@ -209,10 +211,11 @@ def run_stage(stage_name: str, script: str, args: argparse.Namespace) -> Iterato
     with manifest.record(run, run_id, stage_name, script, pol) as entry:
         try:
             _note_untraced_decision(run, run_id, stage_name, prior)
-            obs = _observe.get(ri)
+            obs = observer if observer is not None else _observe.get(ri)
             obs.start_run(run, run_id, ri, pol)
             with obs.stage_span(stage_name, script, entry, run_id) as _sp:
-                ctx = Ctx(run, pol, entry, args, span=_sp, stage_name=stage_name)
+                ctx = Ctx(run, pol, entry, args, span=_sp, stage_name=stage_name,
+                          observer=obs, messages=messages)
                 # WHAT THIS STAGE WAS ASKED TO DO. Recorded before the body runs, so a stage
                 # that refuses still leaves the instruction it refused.
                 obs.human_args(args, stage_name)

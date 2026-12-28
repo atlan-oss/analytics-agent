@@ -441,7 +441,7 @@ class _Redirect(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         self.server.answer = dict(urllib.parse.parse_qsl(url.query))  # type: ignore[attr-defined]
-        # The person is looking here, not at the chat: say what happens next and where (live run, 2026-11-23).
+        # Show what happens next where the person is signing in.
         body = (b"<!doctype html><title>Signed in</title><p>You're signed in to Power BI. Go back to your "
                 b"chat: reading your report takes a few minutes. You can close this tab.</p>")
         self.send_response(200)

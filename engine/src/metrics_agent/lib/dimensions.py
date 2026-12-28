@@ -431,8 +431,7 @@ def _alias_free(expr: str, dialect: str) -> str:
     statement routinely uses several: an outer query says `Q.ASSIGNED_AGENT` while its own
     inner subquery says `Q2.ASSIGNED_AGENT`, and `entity_rename` rebinds a third spelling
     (`m.`) onto the entity side. Indexing only the literal spellings made D4's
-    reference-integrity gate refuse a GROUP BY over a dimension that WAS declared — measured
-    on this estate, 17 metrics blocked on 4 statements, none of them missing a dimension.
+    reference-integrity gate refuse a GROUP BY over a dimension that was declared.
 
     This is the same normal form `faithfulness.normalise` applies to predicates, and for the
     same reason: identity belongs to the column, not to the letter in front of it. Both D4's

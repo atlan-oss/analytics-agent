@@ -10,12 +10,10 @@ sorted((fn, expr)) + sorted(group_by) + the normalised, parameterized predicate 
   near match   -> VARIANTS, kept separate and cross-linked, never merged
   no match     -> each admitted alone
 
-THE PRIORITY RULE IS MEASURED, NOT A PREFERENCE. On a merge the BI definition governs the
+On a merge the BI definition governs the
 DECISIONS — population, filters, grain — and the history candidate contributes ADOPTION
-evidence plus its own statement as an observed variant. Adding a partial-but-wide second
-source to a layer regressed two strong domains (82%->73%, 57%->43%) by displacing objects in
-domains it did not cover, so a merge happens ONLY on an exact key and neither lane is allowed
-to leak past it.
+evidence plus its own statement as an observed variant. Merging only on an exact key keeps a
+source with partial coverage from displacing objects in domains it does not cover.
 
 WHY VARIANTS ARE NEVER MERGED: polarity opposites (churned vs retained) and period variants
 (MTD vs rolling 12) share a formula but are different questions. Merging them is how a layer

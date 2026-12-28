@@ -134,7 +134,6 @@ def test_a_physical_table_compiles_exactly_as_before(rules):
 
 
 def test_a_multi_line_measure_body_is_read(tmp_path: pathlib.Path):
-    """13 of 53 measures on the MCP model came through with an empty formula."""
     model = tmp_path / "definition" / "tables"
     model.mkdir(parents=True)
     (tmp_path / "definition" / "model.tmdl").write_text("model Model\n", encoding="utf-8")
@@ -168,8 +167,7 @@ def test_a_quoted_mixed_case_alias_is_emitted_quoted(rules):
 
 def test_a_renamed_column_resolves_by_the_query_output_name(rules):
     """A2 reverses a Power Query rename, so a unit can name the query's own output column
-    (`user_type`) rather than the model caption (`User Type`). Both resolve to the same column;
-    refusing the output name dropped 22 of 53 statements on a live model."""
+    (`user_type`) or the model caption (`User Type`). Both resolve to the same column."""
     by_caption = B.compile_unit(_unit(group_by=["User Type"],
                                       measures=[_m("Requests Total", MEASURES["requests total"])]),
                                 rules, "snowflake", measures=MEASURES)

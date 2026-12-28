@@ -124,8 +124,8 @@ class Repo(unittest.TestCase):
     def prepare(self, **how):
         return release.prepare(self.root, self.github, **how)
 
-    def publish(self):
-        return release.publish(self.root, self.github)
+    def publish(self, **how):
+        return release.publish(self.root, self.github, **how)
 
     def merge(self):
         """Merge the release pull request."""
@@ -209,6 +209,25 @@ class CheckingAPullRequest(Repo):
         self.git('tag', 'engine-v1.1.0')
         self.write('engine/tests/test_core.py', 'x')
         self.assertIn('nothing to release', self.check(base=before))
+
+    def test_changes_to_an_unreleased_engine_also_need_a_higher_version(self):
+        self.publish()
+        self.write(release.engine.PROJECT, '[project]\nversion = "1.9.0"\n')
+        before = self.commit()
+        self.write('engine/src/metrics_agent/core.py', 'x')
+        self.refused('Raise the version in engine/pyproject.toml', base=before)
+        self.write(release.engine.PROJECT, '[project]\nversion = "1.8.0"\n')
+        self.refused('Raise the version in engine/pyproject.toml', base=before)
+        self.write(release.engine.PROJECT, '[project]\nversion = "1.10.0"\n')
+        self.assertIn('publishes engine 1.10.0', self.check(base=before))
+
+    def test_changes_to_the_unreleased_project_file_need_a_higher_version(self):
+        self.publish()
+        project = '[project]\nversion = "1.1.0"\n'
+        self.write(release.engine.PROJECT, project)
+        before = self.commit()
+        self.write(release.engine.PROJECT, project + 'description = "changed"\n')
+        self.refused('Raise the version in engine/pyproject.toml', base=before)
 
     def test_a_malformed_note_is_refused(self):
         for text in ('- No level.\n', 'release: huge\n\n- Text.\n', 'release: patch\n\n'):
@@ -323,13 +342,16 @@ class PublishingIt(Repo):
         made = self.github.releases['analytics-agent--v1.0.0']
         self.assertEqual((made['target_commitish'], made['body']), (self.git('rev-parse', REMOTE + 'stable'), '- First version.'))
 
-    def test_the_engine_reaches_nobody_with_the_plugin(self):
-        """Each plugin downloads the engine from its own release, so an install never carries its source."""
-        self.write('engine/src/metrics_agent/core.py', 'x')
-        self.write('engineering.md', 'x')
-        self.commit()
+    def test_people_get_the_plugin_and_not_what_is_for_working_on_it(self):
+        """Each plugin downloads the engine from its own release. Tests, tools and workflows only add to what a directory has to scan."""
+        ours = {'engine/src/metrics_agent/core.py', 'tests/test_ask.py', 'tools/check.py', 'changelog.d/README.md', 'Makefile', '.github/workflows/ci.yml'}
+        theirs = {'engineering.md', 'toolbox/x.md', '.github/plugin/marketplace.json', 'skills/ask/tests/x.md', 'skills/ask/scripts/tools/x.py'}
+        for name in ours | theirs:
+            self.write(name, 'x')
+        commit = self.commit()
+        self.github.ci_failed.add(self.first)
         self.publish()
-        self.assertEqual({'engine/src/metrics_agent/core.py'}, set(self.git('diff', '--name-only', REMOTE + 'stable', 'HEAD').splitlines()))
+        self.assertEqual(ours, set(self.git('diff', '--name-only', REMOTE + 'stable', commit).splitlines()))
 
     def test_stable_grows_from_what_was_released_before(self):
         """So that a tool that follows it can update, and a release says which commit of main it is."""
@@ -370,13 +392,12 @@ class PublishingIt(Repo):
             self.publish()
         self.assertEqual(self.github.releases, {})
 
-    def test_merged_as_several_commits_it_releases_the_last_one(self):
-        """A rebase merge puts every commit on main, and CI runs only on the last."""
-        self.write('README.md', 'the second commit of the same pull request')
-        last = self.commit()
+    def test_it_releases_the_next_passing_commit_if_the_release_commit_failed(self):
+        self.write('README.md', 'the next commit with passing tests')
+        passed = self.commit()
         self.github.ci_failed.add(self.first)
         self.assertIn('Released 1.0.0', self.publish())
-        self.assertTrue(self.same_files(REMOTE + 'stable', last))
+        self.assertTrue(self.same_files(REMOTE + 'stable', passed))
 
     def test_a_note_merged_beside_a_release_does_not_hold_it_up(self):
         self.publish()
@@ -417,21 +438,38 @@ class WhatIsDue(Repo):
 
     def test_it_waits_for_the_tests_on_main(self):
         self.github.ci_running[self.first] = 3
+        self.write('README.md', 'a later passing merge')
+        self.commit()
         self.assertEqual({'plugin': self.first}, self.due())
         self.assertEqual(3, len(self.waited))
 
     def test_when_they_fail_it_says_what_to_do(self):
         self.github.ci_failed.add(self.first)
-        with self.assertRaisesRegex(release.Refused, 'Re-run'):
+        with self.assertRaisesRegex(release.Refused, 'Re-run them.*before anything else, without a note.*re-run this job'):
             self.due()
 
     def test_a_fix_without_a_note_goes_out_as_that_version(self):
         self.github.ci_failed.add(self.first)
         self.write('skills/ask/SKILL.md', 'fixed')
         fixed = self.commit()
+        self.write('README.md', 'a later passing merge')
+        self.commit()
         self.assertEqual({'plugin': fixed}, self.due())
-        self.publish()
+        self.github.ci_failed.remove(self.first)
+        self.publish(commit=fixed)
         self.assertTrue(self.same_files(REMOTE + 'stable', fixed))
+
+    def test_the_release_commit_wins_over_a_later_passing_merge(self):
+        self.write('README.md', 'a later passing merge')
+        self.commit()
+        self.assertEqual({'plugin': self.first}, self.due())
+
+    def test_publish_uses_the_commit_from_due_if_main_has_moved_to_another_version(self):
+        commit = self.due()['plugin']
+        self.version('1.0.1')
+        self.commit()
+        self.assertIn('Released 1.0.0', self.publish(commit=commit))
+        self.assertTrue(self.same_files(REMOTE + 'stable', commit))
 
     def test_it_does_not_wait_for_ever(self):
         self.github.ci_running[self.first] = 10_000
@@ -448,8 +486,8 @@ class WhatIsDue(Repo):
 
     def test_both_can_be_due(self):
         self.engine('1.1.0')
-        both = self.commit()
-        self.assertEqual({'plugin': both, 'engine': both}, self.due())
+        raised = self.commit()
+        self.assertEqual({'plugin': self.first, 'engine': raised}, self.due())
 
 
 class MajorVersions(Repo):
@@ -496,6 +534,16 @@ class ThisRepository(unittest.TestCase):
 
     def test_publishing_starts_only_when_a_version_number_can_have_changed(self):
         self.assertEqual(f'  push:\n    branches: [main]\n    paths: [{release.MANIFEST}, {release.engine.PROJECT}]', self.starts_on('publish'))
+
+    def test_the_workflow_publishes_the_plugin_commit_that_is_due(self):
+        publish = self.workflow('publish').split('\n  publish:\n')[1].split('\n\n')[0]
+        self.assertIn('release.py publish "$SHA"', publish)
+        self.assertIn('SHA: ${{ needs.due.outputs.plugin }}', publish)
+
+    def test_the_workflow_checks_the_downloaded_engine_before_publishing(self):
+        publish = self.workflow('publish').split('\n  publish-engine:\n')[1]
+        self.assertIn('ref: ${{ needs.due.outputs.engine }}', publish)
+        self.assertRegex(publish, r'(?s)actions/download-artifact@.*release_engine\.py check dist\n.*release_engine\.py publish dist')
 
     def test_the_button_prepares_and_never_publishes(self):
         self.assertTrue(self.starts_on('prepare-release').startswith('  workflow_dispatch:'))

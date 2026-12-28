@@ -3,9 +3,8 @@
 """When statement prose is written, and what the metric gates read instead.
 
 By default the metric gates read the SQL itself, with facts computed from it, and the prose is
-written beside them and applied at the end (option C, 2026-11-23): the first metric comes
-minutes sooner, and a blind review rated the metrics the same as with prose first. Two operator
-switches restore the earlier order:
+written beside them and applied at the end. This lets the metric gates start as soon as
+the SQL is ready. Two operator switches restore the earlier order:
 
   METRICS_AGENT_DESCRIBE_AT=start  M2 runs before X1, and the metric gates read its prose.
   METRICS_AGENT_BI_DRAFT=model     C3 pauses for authored dashboard questions instead of

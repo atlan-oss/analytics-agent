@@ -29,8 +29,7 @@ honest answer. It means the BI file cannot supply warehouse table names; those c
 bounded table set or the query log, never from inferring them here.
 
 TWO TMSL SHAPES THAT BREAK A NAIVE READER, both handled:
-  * `expression` is a STRING **or a list of strings** (129 of 186 measures in the model this
-    was first written against are lists). A list is newline-joined, never `str()`-ed.
+  * `expression` can be a string or a list of strings. Join a list with newlines.
   * `isActive` is OMITTED when true and present only when false, so it defaults to True.
     Reading `r.get("isActive")` as falsy marks every active relationship inactive.
 """

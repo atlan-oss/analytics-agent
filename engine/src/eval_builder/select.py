@@ -254,8 +254,7 @@ def _tables(tree: exp.Expression) -> list[str]:
 
     sqlglot reports a CTE reference as an exp.Table, so `WITH dedup AS (...)
     SELECT * FROM dedup` yields a "table" called dedup. Left uncorrected that
-    pollutes the subject-area grouping (a live run produced domains named `d`,
-    `s`, `lines` and `dedup`), sends the schema lookup after names that do not
+    pollutes the subject-area grouping, sends the schema lookup after names that do not
     exist, and makes the leak check compare questions against CTE aliases.
     """
     cte_names = {
@@ -761,11 +760,8 @@ def diversify(candidates: list[Candidate], limit: int,
               max_share: float = 0.35) -> list[Candidate]:
     """Spread the set across subject areas instead of taking the top N.
 
-    Straight top-N collapses onto whoever writes the most sophisticated SQL. On
-    a live run the twelve best-ranked queries produced nine eval questions that
-    were all about support-ticket quality — one analyst's dashboard, not the
-    data estate. A set like that measures an agent's grasp of one domain and
-    says nothing about the rest.
+    The highest-ranked queries can all come from one person's dashboard. Such a set
+    measures performance on one domain and misses the rest.
 
     Candidates stay rank-ordered within a domain; the cap only limits how much
     of the final set any one domain may occupy.

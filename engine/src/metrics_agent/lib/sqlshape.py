@@ -2,10 +2,8 @@
 # Copyright 2026 Atlan Pte. Ltd.
 """Deterministic SQL analysis: parse, canonicalise, featurize, classify, project.
 
-Every function here is pure and reproducible — no LLM anywhere. That is a measured choice:
-sqlglot parses essentially all real warehouse query text, the classification is rule-based,
-and putting a model in front of a hundred-thousand-shape corpus makes it both expensive and
-irreproducible.
+SQLGlot parses the query text, and rules classify it. The analysis is reproducible without
+making a model call for each query shape.
 
 PROVENANCE. The shape/featurize design is copied (not imported) from an earlier benchmark
 tool's query-history pipeline — its canonicalise, featurize, filter, enrich and dedup steps
@@ -16,7 +14,7 @@ path constants that made the original unimportable.
 
 RULE 11, load-bearing: comments are stripped with the PARSER, never a regex, and SQL is never
 single-line-flattened. A prior corpus pass flattened statements while leaving inline `--`
-comments, commenting out the rest of every affected statement: 223 of 296 witness failures.
+comments, commenting out the rest of affected statements.
 """
 from __future__ import annotations
 
@@ -158,8 +156,7 @@ def _operand_of(pred: exp.Expression, col: exp.Column) -> tuple[Any, str]:
     THE OPERAND USED TO BE DROPPED WHENEVER IT WAS NOT A LITERAL. Only `exp.Literal` was
     read, so `close_date_as_of >= r.close_quarter_start` recorded `value: None` and the
     metric card published `close_date_as_of >= NULL` — a restriction no reader can act on
-    and no engine can run. Measured on this estate: 8,664 of 25,065 filters, 34.6%, carried
-    no value at all.
+    and no engine can run.
 
     So take the side the column is not on, and say what it is. A literal keeps its raw value
     exactly as before, so nothing that already worked changes; a column or expression is kept
@@ -551,9 +548,8 @@ def extract_feat(tree: exp.Expression, identity_patterns: list[re.Pattern[str]])
     # A CTE reference parses as exp.Table whose name is the CTE ALIAS, so `_qualified` yields
     # `__users`, not the table `__users` reads. That name matches no real table anywhere, so a
     # consumer building a reachability graph from these endpoints gets edges between phantom
-    # nodes: measured on this estate, 684 recorded edges connected nothing and 38% of
-    # multi-table metric candidates came out unjoinable, which made D2's rule 3 unsatisfiable
-    # for them by construction. Resolve the alias to the base tables it reads — transitively,
+    # nodes. D2 can then mistake a joinable candidate for one it cannot join. Resolve the alias
+    # to the base tables it reads, transitively,
     # because a CTE may select from another CTE — and emit one entry per real table pair. That
     # is what this field has always claimed to hold.
     cte_base: dict[str, list[str]] = {}
@@ -591,13 +587,8 @@ def extract_feat(tree: exp.Expression, identity_patterns: list[re.Pattern[str]])
     def _scope_of(clause: exp.Expression) -> list[str]:
         """The REAL tables the select owning this clause restricts.
 
-        A PREDICATE RESTRICTS THE SELECT IT SITS IN, NOT THE STATEMENT. Filters were
-        harvested from every WHERE in the statement and attributed flat to the metric's one
-        `entity`, and 79% of these statements have more than one. So a card for a metric over
-        STG_CRM_ACCOUNTS published "All rows of STG_CRM_ACCOUNTS, restricted by
-        contacts_reached > 0, campaign = 'Spring Launch 2026'" — columns that table does not
-        have, taken from two other CTEs over two other tables. Measured here: 381 of 787
-        cards, 48%, described rows their own entity never had.
+        A predicate restricts the SELECT it sits in. Attributing every WHERE in a statement
+        to the metric's `entity` can describe filters on columns that table does not have.
 
         Only the select's OWN sources count (its FROM and its JOINs); a nested subquery has
         its own scope and its predicates carry their own. CTE names resolve to the base tables
@@ -622,12 +613,8 @@ def extract_feat(tree: exp.Expression, identity_patterns: list[re.Pattern[str]])
             out.extend(_resolve(r))
         return sorted(dict.fromkeys(t for t in out if t))
 
-    # A RESTRICTION IS NOT ALWAYS A COMPARISON. Only `exp.Binary` was read, so
-    # `CONTAINS(LOWER(TAGS_C), LOWER('AI Ready'))` — the single predicate that defines an
-    # AI-Ready account on this estate — was dropped entirely and the card published the
-    # unrelated predicates from other CTEs in its place. 45% of these statements restrict
-    # through a function. The call is recorded verbatim as its own SQL, because that is the
-    # only faithful rendering of a predicate with no operand to name.
+    # Functions such as `CONTAINS` can define the population. The call is recorded verbatim
+    # because the predicate has no comparison operand to name.
     _PRED_FUNCS = PREDICATE_FUNCTIONS
 
     filters: list[dict[str, Any]] = []
@@ -725,8 +712,7 @@ def extract_feat(tree: exp.Expression, identity_patterns: list[re.Pattern[str]])
                     # `stage ilike '1 - %'`, so D1 saw one column carrying four different
                     # values, applied its "same question asked of different segments" rule,
                     # and published the whole set as a tunable parameter instead of part of
-                    # the definition. The metric that resulted defined open pipeline with no
-                    # stage exclusions at all and answered three benchmark questions ~19% over.
+                    # the definition, dropping exclusions and overstating the result.
                     "negated": _under_not(pred, clause),
                 })
 
@@ -739,9 +725,8 @@ def extract_feat(tree: exp.Expression, identity_patterns: list[re.Pattern[str]])
     g = tree.find(exp.Group)
     if g is not None:
         # A POSITIONAL GROUP BY NAMES A COLUMN, NOT A NUMBER. `GROUP BY 1, 2` refers to the
-        # first and second projections, and recording the ordinal published a metric grained
-        # "one row per 1 x 2" and declared dimensions literally called `1` and `2` — measured
-        # on this estate, 37 objects carried a dimension named `1`. The ordinal is resolved
+        # first and second projections, and recording the ordinal declares dimensions
+        # literally called `1` and `2`. The ordinal is resolved
         # against the projections of the SELECT the GROUP BY belongs to, which is the same
         # list the engine resolves it against.
         for e in resolve_group_expressions(g):
@@ -1012,7 +997,7 @@ def projected_names(tree: exp.Expression) -> set[str]:
     exactly right. This matters now that a canonical statement is derived from its parent and
     keeps the parent's CTEs.
 
-    Three sources, all of them seen on this estate:
+    Three sources:
       * every EXPLICIT alias, in every SELECT — including each branch of a set operator. A CTE
         whose body is a `UNION ALL` has a Union, not a Select, at its root, so looking only at
         the root skips the whole thing and every name it defines. The OUTER select counts too:
@@ -1129,8 +1114,7 @@ def columns_to_ground(tree: exp.Expression) -> set[str]:
     for scope in scopes:
         # `selected_sources`, NOT `sources`: the latter carries every CTE that is lexically
         # visible, so a CTE body reading one table reports several sources, `all_base` is
-        # false, and every unqualified read in it escapes grounding. Measured on this corpus
-        # that is most of them — the gate would have looked strict and checked almost nothing.
+        # false, and every unqualified read in it escapes grounding.
         sources = {h: src for h, (_, src) in (scope.selected_sources or {}).items()}
         base = {h.lower() for h, src in sources.items() if isinstance(src, exp.Table)}
         # An unqualified name is only attributable when there is nothing else it could have
@@ -1154,9 +1138,9 @@ def columns_to_ground(tree: exp.Expression) -> set[str]:
 def is_answer_key_shape(tree: exp.Expression) -> bool:
     """True for a statement that answers ONE PRE-REGISTERED ITEM rather than a question.
 
-    The shape, seen 43 times in this estate's query log:
+    Example:
 
-        SELECT 'qbr-04' AS id, (WITH ... SELECT COUNT(*) ... )::VARCHAR AS value
+        SELECT 'example-item' AS id, (WITH ... SELECT COUNT(*) ... )::VARCHAR AS value
 
     An outer SELECT WITH NO FROM whose projection is a constant label beside a scalar
     subquery. That is an evaluation fixture: the label names the item, the subquery computes
@@ -1277,15 +1261,8 @@ def alias_map(tree: exp.Expression) -> dict[str, str]:
         out[(t.alias or t.name).lower()] = q
         out[t.name.lower()] = q
 
-    # A QUALIFIER MAY NAME A CTE, AND A CTE IS NOT A TABLE. These statements build a CTE per
-    # subject and aggregate over it — `SUM(CASE WHEN clc.S1_STATUS = 'Booked' ...)` where
-    # `clc` is `latest_clc`, which reads FCT_ONBOARDING_ACTIVITY. Without the CTE here,
-    # `source_table_of` resolves nothing, falls through to `sorted(fallback)[0]` and files the
-    # measure under the ALPHABETICALLY FIRST table the query touches — the very failure its
-    # docstring says it fixed, still live for the CTE half. Measured: 8 of the 9 measures
-    # mined from the eight statements reading that tracker were filed under DIM_ACCOUNTS, so
-    # the tracker published one generic `COUNT(DISTINCT account_id)` and nothing a question
-    # about booked or completed S1s could ever retrieve.
+    # A qualifier can name a CTE. Without resolving it, `source_table_of` falls back to the
+    # alphabetically first table the query touches and can file the measure under the wrong table.
     #
     # A CTE resolves to the base table it reads, transitively, and only when that is
     # UNAMBIGUOUS: a CTE joining three tables names no single source, and guessing one is how
@@ -1368,8 +1345,7 @@ def source_table_of(expr_sql: str, amap: dict[str, str], dialect: str,
         return sorted(fallback)[0] if fallback else "unknown"
     # The alias map resolves a CTE alias to the CTE's NAME, which is not a table: `ap` ->
     # `attendee_persona`. Returned as the source, D3 builds `FROM attendee_persona m` and the
-    # statement cannot compile — measured here, 117 of 1169 candidates and the single largest
-    # cause of uncompilable metrics. So the answer must be one of the tables this object
+    # statement cannot compile. The answer must be one of the tables this object
     # actually reads; anything else is a name that exists only inside the parent statement.
     known = {str(t).lower(): t for t in (fallback or [])}
     seen: list[str] = []

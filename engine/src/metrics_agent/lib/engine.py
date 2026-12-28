@@ -130,9 +130,8 @@ class Engine:
         self.connect()
         # A TERMINATED STATEMENT CANNOT BE WRAPPED. `SELECT * FROM ( ... ; ) AS t` is a
         # syntax error, and a warehouse that allows multiple statements refuses the call as
-        # "multiple SQL statements in a single API call". Query logs are full of terminated
-        # statements — 113 of this estate's verified queries end in one — so without this the
-        # failure looks like a defect in the analyst's SQL rather than in our wrapper.
+        # "multiple SQL statements in a single API call". Strip the terminator so a valid
+        # statement from the query log still runs inside the wrapper.
         wrapped = f"SELECT * FROM (\n{sql.rstrip().rstrip(';').rstrip()}\n) AS _vqa_witness LIMIT {int(limit)}"
         cur = self._conn.cursor() if hasattr(self._conn, "cursor") else self._conn
         self._execute(cur, wrapped)
@@ -183,10 +182,8 @@ class Engine:
     def columns_of_many(self, tables: list[str]) -> dict[str, list[str]]:
         """Column lists for MANY tables, one round trip per database instead of per table.
 
-        `columns_of` asks `information_schema` once per table. That is fine for a handful and
-        quadratic-feeling for a real estate: this run's gates needed 215 tables and spent tens
-        of minutes sleeping on 215 serial round trips, each returning a few rows. The catalogue
-        is one table — ask it once per database with an `IN` list and group the answer.
+        `columns_of` asks `information_schema` once per table. The gates can need many tables,
+        so ask the catalogue once per database with an `IN` list and group the answer.
 
         Returns only what the warehouse actually answered. A table missing from the result is
         ABSENT EVIDENCE, exactly as a failed single read is, and the caller must keep treating

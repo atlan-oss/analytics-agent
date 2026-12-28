@@ -95,7 +95,7 @@ class SQLiteEstateTest(unittest.TestCase):
 
     def test_the_runner_reads_a_table_named_in_the_engines_three_parts(self):
         # The engine names a SQLite table DB.SCHEMA.TABLE with the file as both (`shop.shop.orders`), and the definition
-        # helpers write cards from those names: SQLite refused every such statement (37 of 39 cards in one live run).
+        # helpers write cards from those names, so the runner must translate them for SQLite.
         from metrics_agent.plugs import local_files
         with local_files.LocalFiles({'database': str(self.db)}, dialect='sqlite').sql_runner() as run:
             self.assertEqual(run.fetch('SELECT SUM(o.sold) FROM SHOP.SHOP.ORDERS o', 10)[1], [(10,)])

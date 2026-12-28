@@ -288,11 +288,8 @@ def body(ctx: stage.Ctx) -> None:
     _dump(ctx, "c3_authored.json", "c3_authored.schema.json",
           {"contract_version": "1.0", "question_source": source, "authored": sidecar})
     ctx.entry.outputs.append(str(ctx.run / "c3_authored.json"))
-    # SAY THE FALLBACK COUNT. The flag promises it, and without it a run that was 86%
-    # structural reports `question_source: model` on the manifest and reads as fully authored
-    # — which is exactly how a layer of machine-generated questions ("What is accounts,
-    # min_score by 1, 2?") passed for a layer of business ones. A structural question is a
-    # weaker object; the ledger has to show how many there are.
+    # Without the fallback count, `question_source: model` can make a run look fully
+    # authored even when it includes structural questions.
     n_fallback = sum(1 for v in sidecar.values() if v["question_source"] == "structural-draft")
     ctx.count(candidates=len(out), question_source=source,
               authored_by_model=len(out) - n_fallback, structural_fallback=n_fallback)

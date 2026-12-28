@@ -30,8 +30,7 @@ Two different things are reconciled here and they are not the same problem:
 DESCRIPTION IS NOT OPTIONAL, AND THIS IS WHERE THAT IS ENFORCED. The overlay used to be
 applied `if the file happens to exist`, so a pipeline that simply never ran `m2_describe`
 produced a complete-looking layer in which every object carried the estate's own alias and no
-question at all. Nothing failed; the layer was just mute, and a mute layer is unsearchable —
-a measured 14-point drop on the benchmark, from a stage nobody noticed had been skipped.
+question at all. The layer passed without giving search the words people use to find it.
 
 So a merge now REFUSES an undescribed layer. Two flags, and neither is a default:
 
@@ -267,9 +266,7 @@ def body(ctx: stage.Ctx) -> None:
     ctx.entry.verdict = "blocked"
     raise SystemExit(
         f"m1: {len(mute)} of {len(merged)} statement(s) have no authored question.\n"
-        f"  A layer whose objects carry only the estate's own alias is unsearchable — the "
-        f"reason this\n  check exists is a run that skipped `m2_describe` and lost 14 points "
-        f"on the benchmark\n  without anything failing.\n\n"
+        f"  Without authored questions, a search can miss objects whose aliases use different words.\n\n"
         f"  Either:\n"
         f"    * run `metrics-agent stage m2_describe --run {ctx.run} --emit-prompt`, "
         f"answer the\n      bundle with the `describe-verified-sql` skill, ingest it with "

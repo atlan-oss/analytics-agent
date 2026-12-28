@@ -13,9 +13,8 @@ question. TWO THINGS DELIBERATELY CHANGED, and both are rule-driven rather than 
 
   * **The statement is NOT flattened.** The origin writes `re.sub(r"\\s+", " ", sql)`, which is
     where this corpus lost its newlines. On a one-line statement an inline `--` comment runs to
-    end of input and comments out the rest of the query: 153 of 505 downstream cards would not
-    parse and 223 of 296 witness failures came from it, and the origin then needed a side file
-    of recovered SQL to undo its own damage. Rule 17 forbids it outright. The flattened form is
+    end of input and comments out the rest of the query. Rule 17 forbids flattening stored
+    SQL. The flattened form is
     still computed — the dedup and family keys are defined on it, so selection is unchanged —
     but what is STORED and later parsed is the statement as the analyst wrote it.
 
@@ -85,11 +84,9 @@ def tables_in(tree, by_schema_table: dict, by_table: dict, *,
     statement invented, and counting it as a table attributes the query to a relation the
     warehouse has never heard of.
 
-    A NAME IS NOT AN IDENTITY. `BENCH_ACME_PROD.MARTS.FCT_X` (a benchmark
-    harness's copy) and `ACME_DEV.MARTS.FCT_X` share schema and table with the prod
-    object and are different relations. Matching on (schema, table) alone pooled their
-    queries with prod — measured on a real tenant, the most frequent "estate" literal was a
-    benchmark fixture. So the database is checked whenever it is known: from the reference
+    A production object and a copy in another database can share the same schema and table
+    names. Matching on (schema, table) alone pools their queries and can count benchmark
+    fixtures as production usage. The database is checked whenever it is known: from the reference
     itself (`DB.SCHEMA.T`), else from the statement's session context when the source records
     one (`default_db` / `default_schema`, which a lakehouse pull carries). A reference whose
     database is known and differs from the bounded object's is not that object.
@@ -255,8 +252,7 @@ def admit(sql, n_users, n_exec, *, bare, by_schema_table, by_table, dialect,
     if sqlshape.has_dml(sql, dialect):
         return None, "not_a_read"
     # A COUNT OF ANOTHER QUERY'S ROWS is a size check: did the query return anything, did a
-    # change alter its row count. It measures nothing, and walk 4 found 44 of one share's 131
-    # past queries were such wrappers, 35 of them always 1 (2026-11-23).
+    # change alter its row count. It does not answer the underlying business question.
     if _row_count_wrapper(tree):
         return None, "row_count_wrapper"
     tabs = tables_in(tree, by_schema_table, by_table, default_db=default_db,

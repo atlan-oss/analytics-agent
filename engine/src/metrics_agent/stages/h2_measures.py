@@ -2,16 +2,12 @@
 # Copyright 2026 Atlan Pte. Ltd.
 """H2 — derive the estate's MEASURES from the canonical shapes. Deterministic; no author.
 
-THIS STAGE EXISTS BECAUSE AN AUTHORED LAYER IS NOT REPRODUCIBLE. The origin asked a model to
-read each query and emit whatever certified objects it saw. Two authors reading the same 23
-statements produced 41 cards and 11 — not because either misread them, but because "is this
-one metric or three?" is a judgement, and a judgement re-made on every run is a layer that
-changes size every time it is rebuilt.
+Authors can disagree on how many measures a query contains. If each run makes that choice
+again, the layer can change even when the queries stay the same.
 
 So the agent decides HOW MANY cards there are and what each one computes; the author decides
-only what to CALL them and what they mean. A measure is one formula over one entity — the same
-identity lane D already groups on, which is what took that layer from 787 near-duplicate cards
-to 455. On those same 23 statements it yields 8 measures, and it yields 8 every time.
+only what to CALL them and what they mean. A measure is one formula over one entity, the
+same identity lane D groups on.
 
 The formula and the entity are read off the statement with the parser, never from prose, so
 this stage cannot drift: same corpus in, same measures out, whoever is at the keyboard.

@@ -705,7 +705,7 @@ def _unchecked(run: pathlib.Path) -> str:
         return ""
     if not warning:
         return ""
-    # Said once per run: repeated at every pause it buried each gate's own feedback (walk 4, 2026-11-23).
+    # Say this once per run so it does not bury each gate's feedback.
     said = run / ".sql_check_warned"
     if said.exists():
         return ""

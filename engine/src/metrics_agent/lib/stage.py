@@ -143,10 +143,8 @@ class Ctx:
     def say(self, msg: str) -> None:
         """Stdout is part of the contract: every stage that degrades says so out loud.
 
-        It goes to the trace as well. What a stage says out loud is usually the one sentence
-        explaining a number that surprises someone later — "115 refused as label
-        pass-throughs", "the corpus dropped 40% as automation" — and an operator reading
-        Atlan Trident months afterwards does not have the terminal it was printed to.
+        These messages also go to the trace, so an operator can see why a stage dropped
+        records without needing the original terminal output.
         """
         # A message can quote what a driver was given (a DSN, a URL with a password in it);
         # no credential value in the environment is ever printed or traced (guardrail 19).

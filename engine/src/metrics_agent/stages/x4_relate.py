@@ -12,10 +12,8 @@ the layer gives them no way to know.
 
 WHY THIS IS A JUDGMENT AND NOT A QUERY. The shape is easy to spot and the MEANING is not. Two
 metrics sharing a formula might be a derivation, a coincidence, or two different questions —
-`COUNT(*)` over one table is all three somewhere in a real estate. And a derivation that is
-exact matters differently from one that is nearly exact: on this estate `CSM AI-Signal ARR`
-calls itself "a subset of the CSM's total book" and is not one, because the base applies
-`CUSTOMER_STATUS_C = 'Active'` and the subset does not. A rule cannot tell those apart; it can
+`COUNT(*)` over one table can be any of the three. A proposed subset can include rows the
+base excludes, such as inactive accounts. A rule cannot settle the meaning. It can
 only put the candidates in front of somebody who reads SQL.
 
 So this stage computes the CANDIDATES deterministically — same query body, same expression,
@@ -109,9 +107,8 @@ def _body_of(card: dict) -> str:
     """What this card measures OVER: its source, and the restrictions that define it.
 
     THE STRONGEST SIGNAL THERE IS. Two cards with the same body whose measures differ are
-    the same query read two ways, which on this estate is what a ratio and its two halves
-    look like: `Account Credit Utilisation`, `Account Credits Burned` and `Account Credits
-    Allocated` share one source and differ only in the formula.
+    the same query read two ways. A ratio, its numerator and its denominator can share one
+    source and differ only in the formula.
 
     It used to be cut out of the old `sql` with a string search for " FROM ". Both halves
     are declared fields now — `source.sql` IS the FROM clause and `formula` IS the measure
@@ -189,8 +186,8 @@ def _candidates(card: dict, others: list[dict]) -> list[dict]:
                 and _entity(o) == _entity(card):
             why.append("same expression over the same table — one may restrict the other")
         # A SUPPORTING REASON, NEVER A NOMINATING ONE. Two metrics lifted from one query share
-        # its statements by construction — on this estate that alone offered 726 pairs, and a
-        # sibling is not a derivation. It is worth SAYING once a candidate is already here for
+        # its statements by construction. Many unrelated measures can share a statement.
+        # It is worth saying once a candidate is already here for
         # a structural reason, because it tells the reader the two were written together.
         # A GRAIN TWIN: same table, same aggregate, a different thing counted.
         f_mine, col_mine = _counted(mine_measure)
@@ -305,8 +302,8 @@ def _emit(ctx: stage.Ctx) -> None:
 
 
 # What each edge says on its face, when the author wrote nothing better. Trident renders
-# `label` per edge and it was left null on 29 of this estate's 37, so a reader saw a bare line
-# between two names and had to open both metrics to learn what joined them.
+# `label` per edge. A missing label leaves a bare line and makes a reader open both metrics
+# to learn what joined them.
 _SAYS = {
     ("derivation", "numerator"): "numerator of this ratio",
     ("derivation", "denominator"): "denominator of this ratio",
@@ -320,11 +317,8 @@ _SAYS = {
 def _label(relation: str, role: str | None, exact: bool, authored) -> str | None:
     """The edge's own sentence, and a WARNING on it when the two do not nest.
 
-    `exact` is the most decision-relevant fact on the graph — it answers "can I divide these?"
-    — and it lived only in `attributes`, of which Trident says plainly that nothing reads
-    it structurally. Four of this estate's 37 edges are inexact, which is exactly why those
-    four should not look like the other 33. `CSM AI-Signal ARR` over `CSM Total ARR` can exceed
-    100%, and a reader deserves to see that on the line rather than after computing it.
+    `exact` tells a reader whether the relation holds. Trident does not render that detail
+    from `attributes`. Put it on the edge so a reader can see when the ratio may be invalid.
 
     An authored label always wins: the author saw the two queries.
     """

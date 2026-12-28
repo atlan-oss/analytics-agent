@@ -150,13 +150,8 @@ def _find_model(root: pathlib.Path) -> list[pathlib.Path]:
 def _parse_m(expr: str, params: dict[str, str] | None = None) -> dict[str, Any]:
     """The warehouse target and the native SQL out of a partition expression.
 
-    THE RESOLUTION IS `readers/mquery`, SHARED WITH EVERY OTHER POWER BI READER. What used to be
-    here were four inline regexes that knew only the `[Name=..., Kind=...]` navigation form.
-    Measured on the reference extract, they named the object on 32 of 1,644 M-backed tables
-    where the shared miner names 963 — because the dominant form in the wild is
-    `Value.NativeQuery`, and on that form the old code returned early with `object: None`.
-    A table with no object is a table `a2` cannot bound or map to a physical name, so those
-    1,600-odd tables were invisible to the rest of the pipeline.
+    `readers/mquery` handles both navigation and `Value.NativeQuery`. The object it resolves
+    lets `a2` bound the table and map it to its physical name.
 
     TWO THINGS ARE KEPT FROM THE BASE rather than taken from the earlier project, and both are
     deliberate:
@@ -390,8 +385,7 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
             if body is not None:
                 # A measure whose `=` ends the line carries its expression on the lines below
                 # (`VAR … RETURN …`), up to its first property or the next object. Reading only
-                # the `=` line left 13 of 53 measures on a real model with no formula at all,
-                # and every widget using them compiled to nothing.
+                # the `=` line leaves those measures without a formula to compile.
                 stripped = line.strip()
                 if not stripped or stripped == "```" or not (
                         _BODY_END.match(line) or MEASURE.match(line) or COLUMN.match(line)
@@ -2175,12 +2169,8 @@ def _page_links(node: Any, names: dict[str, str]) -> list[str]:
 def _parse_pbir_report(rdir: pathlib.Path, tables: list[dict]) -> list[dict]:
     """The PBIR on-disk format -> the SAME usage entries the legacy reader produces.
 
-    WHY THIS EXISTS. A crawler extract carries both report formats side by side, and the base
-    read only the legacy one. On a large test tenant extract that meant `usage: []` for
-    every report — 341 `visual.json` files on disk and not one of them opened. Because
-    `a2_question_units` iterates `usage`, empty usage means no question units, no compiled
-    SQL and no metrics from that model: a silent, total loss that reads as a fact about the
-    estate.
+    A crawler extract can carry both report formats. If the reader skips PBIR visuals,
+    `a2_question_units` has no usage to turn into question units, SQL or metrics.
 
     The layout: `definition/pages/pages.json` gives the page order,
     `definition/pages/<page>/page.json` the page's own name and filters, and
@@ -2450,9 +2440,8 @@ def _pbir_visual(vi: int, vj: pathlib.Path, doc: dict, pname: str, meta: dict,
     # measure to compile.
     if not (meas or cols or vmat):
         return []
-    # TITLE FALLBACK, and why it is not the visual type. On a code-generated
-    # report the author routinely hides the title (`title: [{show: false}]` —
-    # 239 of 341 visuals on the reference extract), so there is no authored text.
+    # Code-generated reports can hide the title (`title: [{show: false}]`),
+    # leaving no authored text.
     # Falling back to `visualType` put the string "barChart" in the field a person
     # reads, and C3 receives that as the widget's name. A MEASURE NAME is real text
     # someone recognises; the visual type is already its own field and does not need
@@ -2471,10 +2460,8 @@ def _pbir_visual(vi: int, vj: pathlib.Path, doc: dict, pname: str, meta: dict,
         "measures": sorted(set(meas)),
         "columns": _column_pairs(fields, cols)[0],
         "column_tables": _column_pairs(fields, cols)[1],
-        # `doc`, NOT `vis`: filterConfig is a SIBLING of "visual" at the document
-        # root. Measured on the reference extract — 341 visual.json files, 14 with a
-        # root-level filterConfig, ZERO with one under "visual". Reading the wrong
-        # node dropped every visual-level filter silently, which is the worst class
+        # `filterConfig` is a sibling of `visual` at the document root. Reading the wrong
+        # node drops visual-level filters silently, which is the worst class
         # of defect here: A3 then compiles the widget over a wider population, the
         # witness passes, faithfulness has nothing to contradict, and the published
         # metric describes a population the widget never showed.

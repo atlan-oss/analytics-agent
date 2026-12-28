@@ -5,10 +5,8 @@
 The contract (Atlan Trident's metric validation): `spec_version` `1.0-draft.4`,
 controlled vocabularies on `aggregation.type`, `reaggregation`, `null_handling` and
 `output.datatype`, exactly one of `source.table`/`source.sql`, unique names within `dimensions`
-and `joins`, and every `dimensions[].required_join` naming a declared join. The layer this
-replaces broke two of those on a majority of its cards — 313 of 514 declared `output.datatype:
-custom`, which is an AGGREGATION value and not an output one, and 24 declared `avg` or `median`,
-which the aggregation vocabulary does not contain either.
+and `joins`, and every `dimensions[].required_join` naming a declared join. `custom` is
+valid for aggregation only. `avg` and `median` are outside the aggregation vocabulary.
 
 Everything here is derived from the statement or from a fixed table. The one field a model
 writes is the artifact-level `description`, because it is the searchable text and the
@@ -59,9 +57,7 @@ _DATE_TYPE = ("date", "timestamp", "datetime")
 def aggregation_type(fn: str, formula: str) -> str:
     """The declared aggregation, mapped onto the contract's vocabulary.
 
-    `avg` and `median` are legitimate SQL and are not in the list; publishing them anyway is
-    what put 24 cards outside the contract. They are `custom`, which is the value the
-    contract provides for exactly this.
+    Use `custom` for `avg` and `median` because the contract has no dedicated value for them.
     """
     f = str(fn or "").strip().lower()
     if f in _AGG_FROM_FN:
@@ -78,8 +74,7 @@ def reaggregation(agg_type: str) -> str:
 def output_datatype(formula: str, fn: str, datatype_of: Any = None) -> str:
     """What the metric RETURNS, in the contract's vocabulary.
 
-    `custom` is not one of the six the contract accepts for an output — it is an aggregation
-    value, and 313 of 514 cards used it here. The shape of the expression answers this
+    The contract accepts `custom` for aggregation only. The shape of the expression answers this
     deterministically in almost every case: a count is an integer, a ratio is a decimal, a
     boolean aggregate is a boolean, `MAX` of a date column is a date, and anything else takes
     the wrapped column's warehouse datatype. `decimal` is the fallback because a measure is
@@ -140,11 +135,8 @@ def zero_denominator(agg_type: str, formula: str) -> Any:
 
 
 # A metric named `close_date` or `pages` identifies nothing. The alias is what ONE query
-# called its output column, and once families are keyed on the measure rather than the alias
-# — which is the regrouping that collapsed 859 candidates to 332 measures — the surviving
-# modal alias is frequently the shortest, least distinctive of the set. 194 of 449 cards came
-# out named by a bare column alias, among them `pages`, `synced_at`, `triggers_4` and
-# `close_date`.
+# called its output column. When families are grouped by measure, the most common alias
+# can be a bare column name that does not describe the measure.
 #
 # That is not only unreadable, it is the retrieval defect: Trident's FTS document weights
 # `name` highest (A), and a name carrying no business vocabulary cannot be matched by a

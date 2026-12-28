@@ -44,8 +44,8 @@ def bind_parameters(sql: str, parameters: list[dict[str, Any]]) -> tuple[str, di
     # `s` rewrites `:subject_pattern` into `'%wave%'ubject_pattern`, and the statement stops
     # parsing — so the verdict then reports `parse_failed` about SQL the author never wrote.
     # Require a placeholder to end at a non-identifier character, and bind the longest names
-    # first so no parameter can eat another's prefix. Seen once on this estate, and once is
-    # enough: the failure looks exactly like a broken canonical statement.
+    # first so no parameter can eat another's prefix. The failure looks like a broken
+    # canonical statement.
     seen: set[str] = set()
     for p in sorted(parameters or [], key=lambda x: -len(str(x.get("name") or ""))):
         name = str(p.get("name") or "")
@@ -343,8 +343,7 @@ def label_for(verdict: dict[str, Any] | None, flagged: bool) -> str:
                    the label. The vocabulary is frozen at three values, so the label cannot
                    carry that distinction and does not pretend to.
     parse_only   — parsed only. Either no warehouse was reachable (`skipped_no_substrate`) or
-                   none was asked for. Syntax, and nothing else: on a real estate 38% of
-                   statements that parsed then failed to compile.
+                   none was asked for. A statement that parses can still fail to compile.
     needs_review — a gate flagged it, the witness returned `empty`, or the statement did not
                    compile. NOT a rejection: a history statement comes verbatim from the query
                    log and ran on the estate, so a failure here is usually this run's substrate

@@ -167,9 +167,7 @@ def body(ctx: stage.Ctx) -> None:
 
     # NAMES MUST BE UNIQUE PER (workspace, kind) — the gateway refuses a duplicate outright
     # (`artifacts_name_idx`). The slug is built from the QUESTION and truncated, so two
-    # genuinely different queries whose questions open with the same phrase collide: measured
-    # here, 5 collisions across 680 records, including a pair whose questions differ only
-    # after the truncation point.
+    # genuinely different queries collide if their questions differ only after truncation.
     #
     # Disambiguated with the shape key the vq_id already carries, which is unique by
     # construction and stable across runs — so the name stays deterministic and a re-run

@@ -115,8 +115,7 @@ def _unflatten(sql: str, source: dict) -> tuple[str, bool]:
     A CORPUS THAT LOST ITS NEWLINES IS NOT A COSMETIC PROBLEM. An inline `--` comment runs to
     end of line, so on a statement flattened to ONE line it comments out everything after it.
     The statement still looks like SQL and still fails to parse, and the loss then reads as a
-    property of the estate's queries rather than of the pipeline — measured in the origin, 153
-    of 505 cards and 223 of 296 witness failures. It cannot be repaired by guessing where the
+    property of the estate's queries rather than of the pipeline. It cannot be repaired by guessing where the
     comment ended, so it is repaired from the source text or not at all.
     """
     original = source.get(_normalised(sql))
@@ -306,10 +305,9 @@ def body(ctx: stage.Ctx) -> None:
     if unattributed_rule == "when-source-has-none" and not any_user:
         room = max(0, target - len(kept))
         # STRICTEST SCOPE, because there is no adoption to justify breadth: every relation
-        # the statement reads must be a bounded one. Measured without it, a BI-scoped pull of
-        # CRM opportunity and task history admitted 286 shapes and minted 276 history-only
-        # cards, including a scalar subquery over an unrelated support table that named a
-        # customer's account id. A row from an older corpus with no count is not admitted.
+        # the statement reads must be a bounded one. Otherwise a scalar subquery can admit
+        # an unrelated table and carry a customer's account ID. A row from an older corpus
+        # with no count is not admitted.
         unattributed = [s for s in shapes if not int(s.get("users") or 0)
                         and s.get("n_tables_read") is not None
                         and int(s["n_tables_read"]) <= len(s.get("tables") or [])][:room]

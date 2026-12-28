@@ -142,9 +142,8 @@ def _search(body: dict) -> dict:
         },
         method="POST",
     )
-    # A proxy in the path cuts some responses short (IncompleteRead, measured
-    # at about 1 call in 6 through a sandbox proxy); a retry gets the whole
-    # body. An HTTP status is the tenant's answer and is not retried.
+    # A proxy can cut a response short. Retrying an incomplete read can recover the body.
+    # An HTTP status is the tenant's answer and is not retried.
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:

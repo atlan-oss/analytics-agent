@@ -60,8 +60,8 @@ history_shapes:
     # A SOURCE WITH NO ADOPTION SIGNAL. A pre-aggregated pull carries the
     # statements but no execution count and no user, so every row reads users=0, exec=0. The
     # rule above rightly refuses a shape nobody can be shown to have run — but on such a
-    # source zero means UNKNOWN, not "nobody", and refusing admits nothing at all (measured:
-    # 0 of 56 canonical shapes on a live model). `when-source-has-none` admits those shapes
+    # source zero means UNKNOWN, so refusing every zero would discard all shapes.
+    # `when-source-has-none` admits those shapes
     # into whatever budget remains, ONLY when no row in the whole corpus carries a count, in
     # corpus order (never scored), each labelled `adoption: unattributed`, and ONLY when every
     # relation the statement reads is a bounded one — no adoption signal means no licence for
@@ -182,9 +182,8 @@ metrics:
     max_description_chars: 1000
   # D2b / D3 — which statement SPEAKS for a measure when several compute it.
   # The lane is the FIRST key and the rank is LEXICOGRAPHIC: a lower lane never overtakes a
-  # higher one however popular. A weighted score has a crossover point, and it lands exactly
-  # where the rule matters most — the estate where one analyst query has 50,000 executions and
-  # the BI measure sits on one dashboard. `merged` is a BI statement the query log also carries
+  # higher one however popular. A weighted score could let a popular analyst query outrank
+  # a governed BI measure. `merged` is a BI statement the query log also carries
   # verbatim; `bi` was declared by a modeller; `history` is an analyst's ad-hoc statement.
   # The VALUES live here (rule 5). The ORDER does not: code asserts bi > history and
   # merged >= bi at load, so this file cannot overturn that ordering by edit.
@@ -215,11 +214,9 @@ compiler:
 # Do the WORDS match the SQL? The witness proves the statement runs; nothing else looks at the
 # prose, and the prose is what a person reads before trusting the number.
 # ---------------------------------------------------------------- approved variant folds
-# Two tellings of one recipe, where the fuller one adds a restriction this estate treats as
-# part of the concept. The thinner telling is NOT published: a consumer handed an
-# under-filtered statement reproduces it faithfully and is wrong, and telling it that a
-# fuller sibling exists did not change that — measured on the 107, the note was live and
-# visible on the shortlist and all three answers came back unchanged.
+# Two tellings of one recipe, where the fuller one adds a restriction the metric needs.
+# Publishing the thinner statement lets a consumer reproduce an under-filtered result,
+# even when the shortlist mentions the fuller sibling.
 #
 # DETECTION PROPOSES, THIS LIST DISPOSES. `r1_envelopes.collapse_variants` finds candidates
 # structurally, but whether an omission makes a statement a thinner telling or a different
@@ -280,7 +277,7 @@ fetch:
   # for, polling included.
   max_operation_wait_seconds: 900
   # The longest single wait a server's Retry-After is honoured for. A server asking for more
-  # fails the call by name instead of holding the run (seen live: one fetch slept 18 minutes).
+  # fails the call by name instead of holding the run.
   max_retry_after_seconds: 120
   # The longest a person's browser sign-in (authorization code with PKCE) is waited for
   # before the fetch is refused by name.
@@ -289,8 +286,7 @@ fetch:
 # ---------------------------------------------------------------- witness
 witness:
   # How a statement is checked is run.yml's (the SQL-check plug's `witness_mode`, default
-  # explain: compiling is the norm. `parse` certifies syntax and nothing else: on this estate
-  # 38% of canonical metric statements parsed and then failed to compile).
+  # explain). `parse` checks syntax. A statement that parses can still fail to compile.
   limit_rows: 50
   sample_rows: 2
   # A repair budget for A3. After it is spent the unit is quarantined and reported, never

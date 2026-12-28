@@ -370,8 +370,8 @@ def _mcp_servers(timeout: int = 45) -> list[tuple[str, bool]]:
 
     `claude mcp list` runs as a separate process and reads the user's global
     configuration, so it knows nothing about a session started with
-    `--mcp-config`/`--strict-mcp-config`. Measured in a sandbox declaring
-    exactly two servers: it reported 80, and missed both of the two.
+    `--mcp-config`/`--strict-mcp-config`. It can report servers absent from
+    the session and miss servers the session declares.
 
     That error runs in the dangerous direction — the doctor would report a
     Snowflake MCP as available and send the agent to a tool the session cannot

@@ -115,8 +115,8 @@ def _native_colmap(columns: dict) -> dict[str, str]:
 
     A2 names a column by its warehouse name once a Power Query rename is reversed (`tool_type`
     for the caption `Tool Type`). For a native-query table that name is the query's output
-    column, so it must resolve as surely as the caption does; matching captions alone refused
-    22 of 53 statements on a live model. Where the two spellings collide, the caption wins."""
+    column, so it must resolve as surely as the caption does. Where the two spellings
+    collide, the caption wins."""
     colmap = {k.lower(): v for k, v in columns.items()}
     for v in columns.values():
         colmap.setdefault(str(v).lower(), v)
@@ -727,9 +727,8 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
     # -- a NATIVE-QUERY table is the query's RESULT SET, not the physical table in its FROM.
     # Its columns are the query's own output (often derived: `period`, `weeks`, a CASE tier),
     # and several logical tables can read the same physical object through different
-    # queries. Compiling against the physical table produced `invalid identifier` on 8 of 9
-    # witnessed statements on a live model, and refused most of the rest as "not on" the
-    # table. So the statement reads the query itself, as a derived table, and every column is
+    # queries. Compiling against the physical table can reference columns it does not have.
+    # The statement reads the query itself as a derived table, and every column is
     # the query's output column rather than the model caption.
     native = unit.get("native_source") or None
     # The language a calculated field this unit names as a column, a filter or its sort is

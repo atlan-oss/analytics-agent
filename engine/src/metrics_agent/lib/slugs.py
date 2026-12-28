@@ -88,8 +88,7 @@ def artifact_name(*parts: str, max_len: int = MAX_NAME) -> str:
 
     `kebab` IS CALLED WITH THIS BUDGET, NOT ITS OWN DEFAULT. It caps each part at 80
     characters unless told otherwise, so this function advertised 512 and delivered 80 per
-    part — and `MAX_NAME` never bound anything. Measured on a real layer: 4,100 of 5,197
-    record names (79%) were cut mid-word, losing 195,478 characters in total.
+    part. That cut record names mid-word even when the full name was within `MAX_NAME`.
 
     That text is not cosmetic. `name` is Trident's HIGHEST-weighted search field, so
     every question's tail — where the qualifying words usually live — was demoted out of it.

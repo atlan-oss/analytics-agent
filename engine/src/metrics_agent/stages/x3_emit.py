@@ -737,12 +737,9 @@ def _ingest(ctx: stage.Ctx) -> None:
                          if isinstance(d, dict) for w in str(d.get("name") or "").split()}
             nm_words = [w for w in re.findall(r"[A-Za-z][\w-]*", nm)]
             lead = nm_words[0].lower() if nm_words else ""
-            # `by X` AND `per X` ARE NOT THE SAME CLAIM, and refusing both on the keyword
-            # refuses correct metrics. Measured on this estate: `Open Opportunities by Stage`
-            # names a cut — Stage is one of its own declared dimensions. `Account Assets
-            # Updated by Automation` does not: Automation is not a dimension of that card, it
-            # is WHAT IS COUNTED. And `Contacts Worked per Account` is a ratio whose
-            # denominator is accounts; `per Account` is its unit, not a grouping.
+            # In `Orders by Status`, Status names a declared dimension. In `Orders Created
+            # by Automation`, Automation describes the orders counted. In `Orders per
+            # Account`, Account names the denominator of a ratio.
             #
             # So the test is whether the qualifier names one of THIS card's dimensions, and
             # `per` on a ratio is left alone.
@@ -787,11 +784,8 @@ def _ingest(ctx: stage.Ctx) -> None:
                 # AND MOST LEADING WORDS ARE NEITHER — they name the entity the measure is
                 # ABOUT. `Account Credits Burned` is credits burned by an account; `Agent
                 # Escalation Rate` is the rate at which an agent escalates. The entity is
-                # also a perfectly good dimension, so the test fires — and on this estate it
-                # fired on 62 of 125 cards, which is not a handful of bad names, it is the
-                # estate's dominant naming convention. Refusing it would force `Credits
-                # Burned` and `Escalation Rate`, names that say less and collide with each
-                # other across domains.
+                # also a perfectly good dimension. Removing the entity can make the name
+                # less informative and cause collisions across domains.
                 #
                 # The failure this rule exists for — a name that carries its own cut — is
                 # caught above by `by`/`per`, which is explicit and checkable. What is left
@@ -1397,21 +1391,16 @@ def _project(a: dict, m: dict, stmts: dict, evidence: dict, scope: str,
     which queries back it. `name_basis`, `canonical_lane`, `canonical_basis` and the merge's
     own account of itself answered none of those — they were the pipeline narrating its own
     process onto the artifact, and on a layer where every name is authored they said the same
-    sentence 125 times. `derived_from` is traceability and stays; the diary does not.
+    sentence on every card. `derived_from` keeps the traceability.
     """
     vq_ids = list(dict.fromkeys(s.get("vq_id") for s in (m.get("sources") or [])
                                 if s.get("vq_id") in stmts))
     # IDENTITY IS THE MEASURE, NOT ITS NAME. This used to be `digest(name, table)`, so
     # renaming a metric minted a SECOND artifact and left the first archived — and an
-    # archived name stays reserved, so the old name could never be used again. It happened
-    # once to this estate: every metric was renamed, 125 artifacts forked into two
-    # generations, and the next push collided with 61 names nothing could see.
+    # archived name stays reserved, so the old name could never be used again.
     #
-    # ALL FOUR PARTS ARE NEEDED, and each was learned by leaving it out. `entity + formula`
-    # alone gave 86 identities for 125 metrics: the eight catalogue coverage measures are
-    # one MAX over one table and differ only in which JSON_KEY they count. Adding the
-    # mandatory filters took it to 118; the rest differ only in their FROM clause — one
-    # reads the stage history at S2 and another at S4.
+    # `entity + formula` can collide when two metrics differ only in mandatory filters.
+    # The statement also distinguishes metrics that read different populations in FROM.
     measure_id = slugs._digest(
         a["source"].get("entity") or "",
         " ".join(str(a["source"].get("sql") or "").split()),

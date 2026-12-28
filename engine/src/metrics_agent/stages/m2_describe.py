@@ -97,9 +97,8 @@ def _outer_select(sql: str, dialect: str) -> dict:
     THE OUTERMOST SELECT IS THE ROOT, NOT THE LAST ONE. An earlier version took the last
     top-level select that had no CTE ancestor, which is wrong twice over: a derived table in
     FROM is not a CTE, so the walk descended into it and reported the subquery's columns as
-    the answer. Measured: a statement whose outer select is `account, convos, stage,
-    last_title` reported `CRM_ID, CALL_TITLE, rn` — the inner window helper, complete
-    with its `rn`. The root is the only select nothing else encloses.
+    the answer, including any helper columns from window functions. The root is the only
+    select nothing else encloses.
     """
     try:
         tree = S.parse(sql, dialect)
@@ -366,13 +365,13 @@ def _ingest(ctx: stage.Ctx) -> None:
 
     # A NAME COLLISION IS NOT COSMETIC, AND IT IS CAUGHT HERE RATHER THAN SURVIVED DOWNSTREAM.
     # Trident requires `name` unique per (workspace, kind), so the envelope disambiguates
-    # a repeat by appending part of the vq_id — publishing `Account Name Value Check-90a1a485`
-    # into WEIGHT A, the highest-ranked field there is. That is the machine artefact this whole
+    # a repeat by appending part of the vq_id to the highest-ranked search field.
+    # That is the machine artefact this whole
     # stage exists to remove, reintroduced at the last moment. Two statements that genuinely
     # differ deserve names that differ; usually the table or the subject tells them apart.
     # COMPARED AS THE DESTINATION KEYS THEM. A saved query is named by the kebab of its name, so
-    # "Average AI Readiness Score" and "Average AI-Readiness Score" are one name there: caught
-    # here, where the author can rename, not at export (a walkthrough, 2026-11-23).
+    # "Average Order Value" and "Average Order-Value" are one name there. Catch the collision
+    # here so the author can rename the query before export.
     from metrics_agent.lib import slugs as _slugs  # noqa: PLC0415
     by_name: dict[str, list[str]] = {}
     for _vq, _row in described.items():

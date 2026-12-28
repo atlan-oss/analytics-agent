@@ -51,7 +51,7 @@ def test_a_native_query_unit_takes_its_own_querys_rename():
     """Two logical tables read one physical table through different native queries, and
     their renames disagree. The unit's own query decides, never the shared physical name:
     keyed by it, one table's map overwrote the other and `Unique Users` became a column that
-    exists only inside the other query, refusing 2 of 53 statements on a live model."""
+    exists only inside the other query."""
     from metrics_agent.stages.a2_question_units import _unit_source_columns
     native = {"logical": "account_intelligence", "sql": "SELECT ...",
               "columns": {"Unique Users": "total_unique_users", "Account": "account_name"}}

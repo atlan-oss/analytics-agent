@@ -159,20 +159,15 @@ def body(ctx: stage.Ctx) -> None:
     # THE LAYER IS DETERMINISTIC AND DOES NOT WAIT FOR PROSE. H2's measures already carry
     # everything a verified query needs to exist: the statement, its tables, its adoption and
     # the estate's own word for what it computes. Description used to be a PRECONDITION, which
-    # made a 429-measure layer unavailable until 429 paragraphs had been written — so the
-    # deterministic work sat behind the slowest possible gate.
+    # made the layer unavailable until every description had been written.
     #
     # Now the prose is an OVERLAY. Every measure becomes a verified query here; where a
     # description exists it is merged, and where it does not the object says so on
     # `name_provisional` rather than inventing a sentence to fill the field.
     # ONE VERIFIED QUERY PER ANALYST QUERY, which is what a verified query IS.
     #
-    # This read H2's MEASURES and emitted one object each. A statement computing eight
-    # measures therefore appeared eight times, and a statement computing none did not appear
-    # at all: 429 objects carrying 95 distinct statements, against the origin's 472 carrying 377.
-    # 355 of the 450 selected shapes — real analyst queries, already admitted and parsed —
-    # were simply absent from the layer. Measures are what lane D derives FROM these; they
-    # are not what this layer is made of.
+    # Emitting one object per measure duplicates queries with several measures and omits
+    # queries without measures. Lane D derives measures from the queries.
     doc = ctx.read(IN, "query_shapes.schema.json")
     # The measures stay, as an index: a shape carries the measures it computes, so a consumer
     # can see what a query measures without re-parsing it.
@@ -441,10 +436,8 @@ def _emit(ctx, cards, clone_map, dialect, mode, eng, meter, limit, sample, id_ca
                         if x][:8],
             # The decision the card encodes, and what it excludes, are the two things a
             # consumer most needs and cannot recover from the SQL alone.
-            # A CARD'S EXCLUSIONS ARE PROSE AS OFTEN AS THEY ARE A LIST. 328 of 446 cards
-            # write them as one semicolon-delimited sentence, and `list()` over a string
-            # yields its CHARACTERS — so the gotchas of those objects read "I", "S", "_",
-            # "D". Split a string on its delimiter; take a list as it stands.
+            # Exclusions can be a list or a semicolon-delimited string. Converting a string
+            # with `list()` would turn each character into a separate exclusion.
             "gotchas": [x for x in ([card.get("decision")] + _as_notes(card.get("exclusions")))
                         if x][:8],
             "variants": [],

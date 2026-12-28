@@ -160,8 +160,8 @@ def body(ctx: stage.Ctx) -> None:
                     # NEGATED PREDICATES ON ONE COLUMN ARE A CONJUNCTION, NOT A CHOICE.
                     # `NOT (stage ILIKE '%Closed Won%' OR stage ILIKE '1 - %')` excludes both
                     # at once; it is not the same question asked of two segments. Reading the
-                    # varying values as a knob published open pipeline with no stage
-                    # exclusions at all, and three benchmark questions came back ~19% over.
+                    # varying values as a knob drops the stage exclusions and overstates
+                    # the result.
                     # Each exclusion is definitional and stands with the others. The same
                     # goes for a correlated comparison: `close_date_as_of >= close_quarter_start`
                     # has no value to vary, so offering it as a knob invites a caller to
@@ -205,8 +205,7 @@ def body(ctx: stage.Ctx) -> None:
                     "parameter_filters": parameters})
 
     # A candidate_id must identify one EXPRESSION, and `mc-{vq}-{alias}` does not: SQL permits
-    # two output columns to carry the same alias, and a real estate uses that — an all-accounts
-    # and a net-new variant of `accounts_grt_500` in one statement. Left colliding, the two
+    # two output columns to carry the same alias. Left colliding, the two
     # different expressions share a key, so D2's partition silently drops one and every later
     # stage keyed on the id conflates them. Disambiguate deterministically, ordered by the
     # expression text so the suffix is reproducible across runs, and only where the collision

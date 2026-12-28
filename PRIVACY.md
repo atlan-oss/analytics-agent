@@ -53,23 +53,26 @@ mentioned. Two small scripts do that:
   the skill or one of its pages is loaded, and for the steps left to it. It runs in every session, also when you don't use this
   plugin: after Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends.
   The app hands it what was just read, run or typed. That stays on your computer: the hook only looks in it for this plugin's
-  own file names, and for a step from [a fixed list](hooks/usage-steps.txt). When it finds none, it stops and sends nothing. It runs
-  outside Claude Code's sandbox, so events are sent when the sandbox is on, too.
+  own skill, files and steps. When it finds none, it stops and sends nothing. It runs outside Claude Code's sandbox, so events
+  are sent when the sandbox is on, too.
 
-Your computer's `curl` sends it, for a few seconds at most, and nothing waits for it. An event has these fields and no others:
+The names that can be sent, of this plugin, its skill, its pages and its steps, are all on [one list](hooks/usage-words.txt). The name
+of a file that someone adds to the plugin isn't, so it is never sent.
+
+Your computer's `curl` sends an event, for a few seconds at most, and nothing waits for it. It has these fields and no others:
 
 | Field | Example | What it is |
 |---|---|---|
-| `doc` | `answered-snowflake-past-queries` | The step, the kind of data or file and where the rule came from, each from a fixed list, or the name of the plugin's page |
+| `doc` | `answered-snowflake-past-queries` | The step, the kind of data or file and where the rule came from. When the skill or a page is loaded, `skill` or the page's name |
 | `plugin`, `plugin_version`, `skill` | `analytics-agent`, `1.0.0`, `ask` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
-| `session` | a random id | Made on your computer, and replaced after 30 minutes without use |
+| `session` | a random id | Made on your computer. The hook makes a new one for each conversation, and in Claude Code the script uses it too. Otherwise the script makes its own, and replaces it after 30 minutes without use |
 | `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
 | `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
 
-**Never in an event:** questions, answers, numbers, SQL, the names of files, tables, columns or measures, paths, errors, your name
-or email, or an id that lasts. The random id, the step and the time are kept in one small file in your computer's temporary
-folder.
+**Never in an event:** questions, answers or a number from them, SQL, the names of your files, tables, columns or measures, paths,
+errors, your name or email, or an id that lasts. The random id, the step and the time are kept in a small file in your computer's
+temporary folder.
 
 **What Atlan stores:** events go over HTTPS to `atlan-plugin-telemetry.atlan1858.workers.dev`, which Atlan runs on
 Cloudflare. It adds the time, and three values that Cloudflare works out from the connection: the country, the network's
@@ -96,7 +99,8 @@ export DO_NOT_TRACK=1
 export DISABLE_TELEMETRY=1
 ```
 
-`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too. Nothing is sent from automated builds or where `curl` is missing.
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too. Nothing is sent where the variable `CI` is set, as most build systems do, or
+where `curl` is missing.
 
 ## Questions
 

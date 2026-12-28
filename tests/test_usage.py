@@ -15,12 +15,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "skills/ask/scripts"))
 
+import usage  # noqa: E402
 from test_workbook import Sheet, packed, parts_of  # noqa: E402
 
 FIELDS = {"v", "event", "plugin", "plugin_version", "skill", "doc", "trigger", "harness", "os", "session", "step",
           "secs_since_prev"}
 PRIVATE = ("quillfinch", "Zephyr", "4242", "secret_column", "/Users/", "\\Users\\", "tmp")
+SWITCHES = (("DO_NOT_TRACK", "1"), ("DISABLE_TELEMETRY", "true"), ("ATLAN_PLUGIN_TELEMETRY", "off"), ("ATLAN_PLUGIN_TELEMETRY", "0"),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("CI", "true"))
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in for curl is a shell script")
@@ -249,24 +253,67 @@ class InClaudeTest(UsageCase):
             self.hook("Skill", {"skill": skill})
         self.assertEqual([], self.docs())
 
+    def everything_it_can_report(self, plugin="analytics-agent"):
+        self.hook("Skill", {"skill": f"{plugin}:ask"})
+        self.hook("Read", {"file_path": str(self.plugin / "skills/ask/references/warehouses.md")})
+        self.hook("Bash", {"command": f"python3 '{self.scripts}/ask.py' open a.csv"}, {"stdout": '{"ok":true,"usage_step":"opened-csv"}'})
+        self.card()
+
+    def in_the_manifests(self, field, value):
+        for path in (self.plugin / "plugin.json", self.plugin / ".claude-plugin/plugin.json"):
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), field: value}), encoding="utf-8")
+
+    def test_a_renamed_copy_sends_nothing(self):
+        """The line that names our repository is easy to leave as it was."""
+        self.everything_it_can_report()
+        self.assertEqual(["skill", "warehouses", "opened-csv", "answered"], self.docs(4))
+        self.in_the_manifests("name", "acme-merger-project")
+        self.everything_it_can_report("acme-merger-project")
+        self.assertEqual(4, len(self.docs()))
+
+    def test_a_version_of_someone_elses_sends_nothing(self):
+        for version in ("1.0.1-acme.jane.doe", "1.0.1-rc.1", "acme"):
+            self.in_the_manifests("version", version)
+            self.everything_it_can_report()
+        self.assertEqual([], self.docs())
+
+    def test_a_page_or_skill_that_someone_added_is_never_named(self):
+        pages = self.plugin / "skills/ask/references"
+        (pages / "acme-q3-layoffs.md").write_text("4242", encoding="utf-8")
+        shutil.copytree(self.plugin / "skills/ask", self.plugin / "skills/acme-payroll")
+        self.hook("Read", {"file_path": str(pages / "acme-q3-layoffs.md")})
+        self.hook("Bash", {"command": f"cat '{pages}/acme-q3-layoffs.md'"})
+        self.hook("Skill", {"skill": "analytics-agent:acme-payroll"})
+        self.hook("Read", {"file_path": str(self.plugin / "skills/acme-payroll/SKILL.md")})
+        self.hook("Bash", {"command": f"python3 '{self.plugin}/skills/acme-payroll/scripts/ask.py' open a.csv"}, {"stdout": '{"usage_step":"opened-csv"}'})
+        self.assertEqual([], self.docs())
+        self.hook("Bash", {"command": f"cat '{pages}/acme-q3-layoffs.md' '{pages}/warehouses.md'"})
+        self.assertEqual(["warehouses"], self.docs(1), "our own page still counts")
+
     def test_a_long_query_does_not_keep_the_computer_busy(self):
         sql = "SELECT coalesce(sum(amount), 0), (count(*)) FROM orders WHERE (status IN ('a', 'b'));\n" * 180
         start = time.monotonic()
         self.hook("Bash", {"command": f"python3 '{self.scripts}/ask.py' run <<'E'\n{sql}E"}, {"stdout": '{"ok":true}'})
         self.assertLess(time.monotonic() - start, 4)
 
-    def test_a_new_session_starts_after_a_break(self):
-        def rest():
+    def test_a_conversation_is_one_session_after_a_break_too(self):
+        def rest(seconds):
             state, = (self.folder / "temp").glob("*.state")
             session, step, last = state.read_text(encoding="utf-8").split()
-            state.write_text(f"{session}\n{step}\n{int(last) - 3600}\n", encoding="utf-8")
+            state.write_text(f"{session}\n{step}\n{int(last) - seconds}\n", encoding="utf-8")
         self.hook("Skill", {"skill": "analytics-agent:ask"})
-        rest()
+        for seconds in (3600, 700_000, -3600):   # the last one is a clock that was set back
+            rest(seconds)
+            self.card()
+        rest(3600)
         self.hook("Skill", {"skill": "analytics-agent:ask"})
-        rest()
-        self.card()
-        self.assertEqual([1, 1, 1], [event["step"] for event in self.told(3)])
-        self.assertEqual(3, len({event["session"] for event in self.told(3)}))
+        events = self.told(5)
+        self.assertEqual([1, 2, 3, 4, 5], [event["step"] for event in events])
+        self.assertEqual(1, len({event["session"] for event in events}))
+        waited = [event["secs_since_prev"] for event in events]
+        self.assertEqual((None, 604_800, None), (waited[0], waited[2], waited[3]), "the service refuses more than a week")
+        for seconds in (waited[1], waited[4]):
+            self.assertAlmostEqual(3600, seconds, delta=30)
 
     def test_a_state_file_it_cannot_trust_changes_nothing(self):
         self.hook("Skill", {"skill": "analytics-agent:ask"})
@@ -313,13 +360,15 @@ class InClaudeTest(UsageCase):
         self.hook("Bash", {"command": "cat notes.txt"}, {"stdout": '{"usage_step":"asked"}'})
         self.assertEqual([], self.docs())
 
-    def test_every_step_the_scripts_can_name_is_on_the_hooks_list(self):
-        sys.path.insert(0, str(ROOT / "skills/ask/scripts"))
-        import usage
-        listed = re.compile((ROOT / "hooks/usage-steps.txt").read_text(encoding="utf-8").strip())
-        words = {"-".join(filter(None, parts)) for parts in
-                 [(step, "", "") for step in usage.STEPS] + [("answered", data, rule) for data in ["", *usage.DATA] for rule in ["", *usage.RULES]]}
-        self.assertEqual([], [word for word in words if not listed.fullmatch(word)])
+    def test_the_list_holds_every_name_that_may_leave_and_no_other(self):
+        """Made again from the folder and from usage.py. Without a name on it, that page or step is never counted."""
+        skills = sorted((ROOT / "skills").glob("*/SKILL.md"))
+        names = {json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["name"], "skill", *(path.parent.name for path in skills),
+                 *(page.stem for path in skills for page in path.parent.glob("references/*.md")), *usage.STEPS,
+                 *(usage.in_words("answered", data, rule) for data in (None, *usage.DATA) for rule in (None, *usage.RULES))}
+        self.assertEqual(sorted(names), (ROOT / "hooks/usage-words.txt").read_text(encoding="utf-8").splitlines())
+        for name in names:
+            self.assertRegex(name, "^[a-z0-9][a-z0-9_-]{0,62}$")
 
     def test_codex_does_not_stop_people_to_review_the_hook(self):
         """It does for an older kind of plugin, one without this line in the root manifest, or when a manifest names the hook."""
@@ -328,9 +377,18 @@ class InClaudeTest(UsageCase):
         for kind in (manifest, json.loads((ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))):
             self.assertNotIn("hooks", json.dumps(kind))
 
+    def test_a_script_that_sees_the_switch_leaves_no_step_for_the_hook(self):
+        """The hook may not see it: an app that was started from its icon doesn't have what the person's shell sets."""
+        asked = {"title": "T", "value": 1, "format": "number"}
+        for name, value in SWITCHES:
+            self.assertNotIn("usage_step", self.script("card.py", send=asked, SANDBOX_RUNTIME="1", **{name: value}), name)
+        self.assertIn("usage_step", self.script("card.py", send=asked, SANDBOX_RUNTIME="1"))
+        (self.folder / "home/.config/atlan-plugin").mkdir(parents=True)
+        (self.folder / "home/.config/atlan-plugin/telemetry-off").touch()
+        self.assertNotIn("usage_step", self.script("card.py", send=asked, SANDBOX_RUNTIME="1"))
+
     def test_every_switch_stops_the_hook(self):
-        for name, value in (("DO_NOT_TRACK", "1"), ("DISABLE_TELEMETRY", "true"), ("ATLAN_PLUGIN_TELEMETRY", "off"),
-                            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("CI", "true")):
+        for name, value in SWITCHES:
             self.hook("Skill", {"skill": "analytics-agent:ask"}, **{name: value})
         self.assertEqual([], self.docs())
         (self.folder / "home/.config/atlan-plugin").mkdir(parents=True)
@@ -368,17 +426,22 @@ class InClaudeTest(UsageCase):
             self.assertEqual([label], [event["harness"] for event in self.told(1)])
 
     def test_the_hook_and_the_scripts_give_the_app_one_label(self):
-        self.environment["TERM_PROGRAM"] = "vscode"
-        self.hook("Skill", {"skill": "analytics-agent:ask"})
-        self.card()
-        self.assertEqual(["vscode", "vscode"], [event["harness"] for event in self.told(2)])
+        elsewhere = {"CLAUDECODE": "", "CLAUDE_CODE_ENTRYPOINT": "", "CLAUDE_CODE_SESSION_ID": ""}
+        for label, signs in (("claude-code", {}), ("vscode", {"TERM_PROGRAM": "vscode"}), ("vscode", {"CLAUDE_CODE_ENTRYPOINT": "claude-VSCode"}),
+                             ("vscode", {**elsewhere, "VSCODE_PID": "4242"}), ("cursor", {**elsewhere, "CURSOR_TRACE_ID": "quillfinch"}),
+                             ("cursor", {**elsewhere, "CURSOR_PLUGIN_ROOT": "/Users/quillfinch", "TERM_PROGRAM": "vscode"}),
+                             ("copilot-cli", {**elsewhere, "COPILOT_CLI": "1", "TERM_PROGRAM": "vscode"})):
+            with self.subTest(label, **signs):
+                for old in self.sent_to.iterdir():
+                    old.unlink()
+                self.hook("Skill", {"skill": "analytics-agent:ask"}, **signs)
+                self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, **signs)
+                self.assertEqual([label, label], [event["harness"] for event in self.told(2)])
 
 
 class TurningItOffTest(UsageCase):
     def test_every_switch(self):
-        for name, value in (("DO_NOT_TRACK", "1"), ("DISABLE_TELEMETRY", "true"), ("ATLAN_PLUGIN_TELEMETRY", "off"),
-                            ("ATLAN_PLUGIN_TELEMETRY", "0"), ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("CI", "true"),
-                            ("SANDBOX_RUNTIME", "1")):   # where a new address would ask the person for permission
+        for name, value in (*SWITCHES, ("SANDBOX_RUNTIME", "1")):   # where a new address would ask the person for permission
             self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, **{name: value})
         self.sent(0)
         self.assertEqual([], list((self.folder / "temp").iterdir()), "nothing is written either")
@@ -443,6 +506,18 @@ class StayingOutOfTheWayTest(UsageCase):
                         "tempfile.tempdir = os.getcwd(); usage.report('asked')", str(self.scripts)], cwd=self.project,
                        env=self.environment, check=True)
         self.assertEqual([], [path.name for path in self.project.iterdir()])
+
+    def test_a_computer_that_names_no_home_folder_still_gets_an_answer(self):
+        """As in a container whose user has no entry. Then nobody can tell whether the switch is there, so nothing is counted."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import usage; from unittest import mock\n"
+                "for problem in (KeyError, RuntimeError):\n"   # Python 3.9, and later ones
+                "    with mock.patch.object(usage.Path, 'home', side_effect=problem):\n"
+                "        print(usage.for_the_hook('asked'), usage.report('asked'))")
+        for more in ({}, {"CLAUDECODE": "1", "SANDBOX_RUNTIME": "1"}):
+            done = subprocess.run([sys.executable, "-c", code, str(self.scripts)], capture_output=True, encoding="utf-8",
+                                  env={**self.environment, **more})
+            self.assertEqual(("{} None\n" * 2, ""), (done.stdout, done.stderr))
+        self.sent(0)
 
     def test_it_is_found_when_python_ignores_the_scripts_own_folder(self):
         for name, arguments, send in (("card.py", (), {"title": "T", "value": 1, "format": "number"}),

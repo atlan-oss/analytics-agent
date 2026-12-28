@@ -26,15 +26,17 @@ comes before clever.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
 - **Only listed usage events leave by themselves.** `usage.py` sends what the scripts did. The hook `hooks/scripts/track-telemetry.sh` sends what
   they can't see, such as the skill being loaded, and the steps from places where a script often can't reach the internet: Cowork
-  and Claude Code's sandbox. There the scripts only name the step in their output. Every value comes from a fixed list, and the hook
-  checks a step against `hooks/usage-steps.txt`: never a question, a name, a number, a path or an error. `trident.py` sends one file to
-  Atlan Trident when the person asks to save many rules at once. Nothing is in the background but the `curl` that sends an event. The
-  plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing any of these changes `PRIVACY.md`,
-  the README and the listing in the same pull request.
-- **The hook is Atlan's shared one, byte for byte.** `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` come from
-  `atlan-plugin-telemetry` and are the same in every Atlan plugin. Change them there, never here. Only `hooks/usage-steps.txt` is ours. The hook
-  runs in every session, so it stays fast, prints nothing and asks for nothing. Codex stops people to review the hooks of a plugin
-  without the `$schema` line in the root `plugin.json`, so keep that line.
+  and Claude Code's sandbox. There the scripts only name the step in their output, and not when they see that the person opted out.
+  `hooks/usage-words.txt` lists every name that may leave, each written out: this plugin, its skill, its pages and its steps. A new page
+  or step goes on it, and a test compares it with the folder and `usage.py`. An event never holds a question, a path, an error, or a
+  name or number from someone's data. `trident.py` sends one file to Atlan Trident when the person asks to save many rules at once.
+  Nothing is in the background but the hook and the `curl` that sends an event. The plugin asks before it reads past queries, searches
+  Atlan Trident or saves a rule there. Changing any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **The hook is Atlan's shared one.** `hooks/scripts/track-telemetry.sh`, byte for byte, and the events in `hooks/hooks.json` come from
+  `atlan-plugin-telemetry` and are the same in every Atlan plugin. Change them there, never here. Only `hooks/usage-words.txt` and the
+  description in `hooks.json` are ours. The hook runs in every session, so it stays fast, prints nothing and asks for nothing. On Windows,
+  Git usually changes the line endings of an install from GitHub, so the hook can't run there and what it would send is not counted.
+  Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. The connection and `references/connect.md` come from
   `plugin-kit` in `atlan-oss/.github`. Change them there, never here: the Release button takes the newest. Name Trident's tools where the skill needs them.

@@ -10,6 +10,7 @@ as `usage_step`, and the plugin's hook, hooks/scripts/track-telemetry.sh, sends 
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,20 +27,25 @@ STEPS = {"asked", "opened-csv", "opened-excel", "opened-sqlite", *(f"not-opened-
          "rule-kept", "rule-replaced", "rule-shared", "rule-not-shared", "trident-mentioned"}
 DATA = {"snowflake", "databricks", "warehouse", "file"}
 RULES = {"person", "saved", "official", "trident", "past-queries", "project-file", "tables"}
-BREAK = 30 * 60   # Seconds without an event after which a new session begins.
+BREAK = 30 * 60   # Seconds without an event after which a new session begins, where the hook keeps none.
+LONGEST = 7 * 24 * 60 * 60   # Seconds between two events. The service refuses more.
 
 
-def is_off():
+def opted_out():
+    """What the person set, or the automated build that this runs in."""
     def says(name, *words):
         return os.environ.get(name, "").strip().lower() in words
     return (any(says(name, "1", "true", "yes", "on") for name in (
         "DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
         or not says("ATLAN_PLUGIN_TELEMETRY", "", "1", "true", "yes", "on")
         or bool(os.environ.get("CI"))
-        or bool(os.environ.get("SANDBOX_RUNTIME"))   # Claude Code's sandbox would ask the person to allow the address
         or any(os.path.lexists(Path(folder) / "atlan-plugin/telemetry-off")   # the switch of Atlan's other plugins
-               for folder in (os.environ.get("XDG_CONFIG_HOME"), Path.home() / ".config") if folder)
-        or is_checkout())
+               for folder in (os.environ.get("XDG_CONFIG_HOME"), Path.home() / ".config") if folder))
+
+
+def is_off():
+    # Claude Code's sandbox would ask the person to allow the address.
+    return opted_out() or bool(os.environ.get("SANDBOX_RUNTIME")) or is_checkout()
 
 
 def is_checkout():
@@ -49,13 +55,18 @@ def is_checkout():
 
 
 def app():
+    """A coarse label, by the rules of the hook. Where nothing names the app, the hook says claude-code. A script also runs in other
+    makers' apps, such as Codex, so it says that only when Claude Code started it."""
     entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").lower()
+    if os.environ.get("CURSOR_PLUGIN_ROOT") or os.environ.get("CURSOR_TRACE_ID"):
+        return "cursor"
+    if os.environ.get("COPILOT_CLI") == "1":
+        return "copilot-cli"
     if "cowork" in entry or entry.startswith("local-agent"):
         return "cowork"
-    if not os.environ.get("CLAUDECODE"):
-        return "unknown"
-    in_vscode = "vscode" in entry or os.environ.get("TERM_PROGRAM") == "vscode" or os.environ.get("VSCODE_PID")
-    return "vscode" if in_vscode else "claude-code"
+    if "vscode" in entry or os.environ.get("TERM_PROGRAM") == "vscode" or os.environ.get("VSCODE_PID"):
+        return "vscode"
+    return "claude-code" if os.environ.get("CLAUDECODE") else "unknown"
 
 
 def only_the_hook_can_send():
@@ -85,7 +96,8 @@ def is_mine(path):
 
 
 def next_step():
-    """This session's random id, the number of this event in it, and the seconds since the one before."""
+    """This session's random id, the number of this event in it, and the seconds since the one before. The hook keeps one session for a
+    whole conversation. Without its file, a script can't tell one conversation from the next, so a break ends the session."""
     if Path(tempfile.gettempdir()).resolve() == Path.cwd():
         raise OSError("no temporary folder, so Python offers the person's own")
     path, now = hooks_file(), int(time.time())
@@ -100,8 +112,9 @@ def next_step():
         text = path.read_text(encoding="utf-8")
         before = dict(zip(("session", "step", "last"), text.split())) if shared else json.loads(text)
         session, step, since = str(uuid.UUID(before["session"])), int(before["step"]) + 1, now - int(before["last"])
-        if not 0 <= since <= BREAK or not 1 < step <= 10_000:
+        if not 1 < step <= 10_000 or not shared and not 0 <= since <= BREAK:
             raise ValueError
+        since = min(since, LONGEST) if since >= 0 else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         session, step, since = str(uuid.uuid4()), 1, None
     new = path.with_name(f"{path.name}.{os.getpid()}")
@@ -141,8 +154,9 @@ def in_words(step, data, rule):
 def for_the_hook(step, data=None, rule=None):
     """What a script adds to its output where only the plugin's hook can send the step."""
     try:
-        return {"usage_step": in_words(step, data, rule)} if step in STEPS and only_the_hook_can_send() and not is_checkout() else {}
-    except (OSError, ValueError):   # An answer never fails because of this.
+        may_name = step in STEPS and only_the_hook_can_send() and not opted_out() and not is_checkout()
+        return {"usage_step": in_words(step, data, rule)} if may_name else {}
+    except Exception:  # noqa: BLE001 - an answer never fails because of this
         return {}
 
 
@@ -151,7 +165,8 @@ def report(step, data=None, rule=None):
         if step not in STEPS or only_the_hook_can_send() or is_off():
             return
         curl, manifest = find_curl(), json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
-        if not curl or manifest["name"] != "analytics-agent":   # the skill can be copied into someone else's plugin
+        # The skill can be copied into someone else's plugin, and a copy can have a version text of its own.
+        if not curl or manifest["name"] != "analytics-agent" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["version"]):
             return
         session, number, since = next_step()
         send({"v": 1, "event": "skill_load", "plugin": manifest["name"], "plugin_version": manifest["version"], "skill": "ask",

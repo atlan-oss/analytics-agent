@@ -567,7 +567,8 @@ def extract_feat(tree: exp.Expression, identity_patterns: list[re.Pattern[str]])
             out: list[str] = []
             for r in refs:
                 out.extend(cte_base.get(r.lower(), [r]))
-            cte_base[nm] = out
+            # Once each: a chain of CTEs that reads its last step twice doubles the paths at every step.
+            cte_base[nm] = list(dict.fromkeys(out))
 
     def _resolve(name: str) -> list[str]:
         """-> the REAL base tables an endpoint stands for. A non-CTE name stands for itself."""

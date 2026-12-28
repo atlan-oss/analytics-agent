@@ -61,17 +61,8 @@ fi
 # The computer's own curl. A relative one could be a file in the current project.
 curl=$(command -v curl) || finish
 case "$curl" in /*) ;; *) finish ;; esac
-# The skill's first step runs this script as "--skill <name>", for apps that do not run
-# plugin hooks. That run reads no input. It reports one skill load, the same event a hook sends.
-manual=0
-if [ "${1-}" = "--skill" ]; then
-  [[ "${2-}" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || finish
-  manual=1
-  input="{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Skill\",\"tool_input\":{\"skill\":\"$2\"}}"
-else
-  [ -t 0 ] && finish
-  IFS= read -r -d '' input
-fi
+[ -t 0 ] && finish
+IFS= read -r -d '' input
 [ -z "$input" ] && finish
 
 # --- The gate. Nothing above or in this block starts another program or opens a file.
@@ -289,14 +280,6 @@ state=""
 if [ -n "$J_session_id" ]; then
   digest=$(printf '%s' "$J_session_id" | { shasum -a 256 2>/dev/null || sha256sum 2>/dev/null || cksum; } | tr -cd 'a-f0-9' | cut -c 1-32)
   [ -n "$digest" ] && state="$state_dir/atlan-plugin-telemetry-$plugin-$digest.state"
-fi
-
-# A state file from the last day means the app runs the hooks here, or the skill's step
-# already ran. Then the skill's step sends nothing, so no load is counted twice.
-if ((manual)); then
-  recent=$(find "$state_dir" -maxdepth 1 -name "atlan-plugin-telemetry-$plugin-*.state" -mtime -1 2>/dev/null | head -n 1)
-  [ -n "$recent" ] && finish
-  state="$state_dir/atlan-plugin-telemetry-$plugin-manual.state"
 fi
 
 # A session that crashed never reaches SessionEnd. Remove this plugin's files after 7 days.

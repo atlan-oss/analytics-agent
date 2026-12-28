@@ -65,7 +65,7 @@ class WhatIsSentTest(UsageCase):
         self.script("ask.py", "run", send={"sql": "SELECT secret_column FROM secret"})
         self.card(data="file", rule="tables")
         self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 4242"})
-        self.script("ask.py", "definitions", "shared", "metric_01secret", "Zephyr revenue")
+        self.script("ask.py", "definitions", "trident", "Zephyr revenue", "metric_01secret")
         events = self.sent(5)
         self.assertEqual(["asked", "opened-csv", "answered-file-tables", "rule-kept", "rule-shared"], [event["doc"] for event in events])
         self.assertEqual([1, 2, 3, 4, 5], [event["step"] for event in events])
@@ -78,6 +78,17 @@ class WhatIsSentTest(UsageCase):
             self.assertRegex(event["doc"], "^[a-z0-9][a-z0-9_-]{0,62}$")
             for word in PRIVATE:
                 self.assertNotIn(word, json.dumps(event))
+
+    def test_sharing_a_rule_is_counted_without_its_name_or_id(self):
+        self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 1",
+                                                           "source": "s"})
+        self.script("ask.py", "definitions", "trident", "Zephyr revenue", "metric_quillfinch")
+        self.script("ask.py", "definitions", "trident", "Zephyr revenue", "no")
+        self.script("ask.py", "definitions", "mention-trident")
+        self.script("ask.py", "definitions", "mention-trident")   # refused, so not counted
+        events = self.sent(4)
+        self.assertEqual(["rule-kept", "rule-shared", "rule-not-shared", "trident-mentioned"], [event["doc"] for event in events])
+        self.assertNotRegex(json.dumps(events), "quillfinch|Zephyr")
 
     def test_it_goes_to_one_address_and_nothing_about_the_person_does(self):
         self.card(data="snowflake", rule="past-queries")

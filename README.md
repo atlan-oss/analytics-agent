@@ -47,7 +47,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 | **Past queries** | The ones your team already runs, if you say yes and your role can read them |
 | **Atlan Trident** | Your team's released metrics, if you are signed in to it and say yes |
 
-It only reads your data.
+It only reads your data. If you say yes, it saves a rule you confirmed to Atlan Trident, so that your whole team uses it. Atlan also makes
+Trident, and it needs its own account. If you aren't signed in to it, the plugin mentions it once for each project. Everything else works without it.
 
 ## Install
 

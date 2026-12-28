@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV and Excel files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | metric NAME | shared METRIC_ID NAME | declined | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | metric NAME | trident NAME METRIC_ID | trident NAME no | declined | mention-trident | remove NAME
 
 Every command prints one JSON object. CSV files, and each sheet of an Excel file, are copied into
 .atlan-analytics/data.sqlite in the project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -1093,8 +1093,8 @@ def save_definition(project, items, replace):
            if field in given}
     new.update(name=" ".join(given["name"].split()), date=date.today().isoformat())
     old = [item for item in items if item["name"].casefold() == new["name"].casefold()]
-    if old and "trident" in old[0]:
-        new["trident"] = old[0]["trident"]   # the changed rule is still the same metric there
+    if old and old[0].get("trident", "no") != "no":
+        new["trident"] = old[0]["trident"]   # the changed rule is still the same metric there. After a no, it is a new question
     if old and not replace:
         raise AskError(f"{old[0]['name']} is already defined. To change it, save again with --replace.",
                        existing=old[0])
@@ -1181,6 +1181,24 @@ def make_metric(project, rule):
     return {"ok": True, "same_number": True, "gives": gives, "metadata": made}
 
 
+def mentioned_file(project):
+    return state_file(project, "trident-mentioned")
+
+
+def mention_trident(project):
+    """Note that the person was told about Atlan Trident, so that it happens once for each project."""
+    if mentioned_file(project).exists():
+        raise AskError("Atlan Trident was already mentioned in this project. Say nothing about it.")
+    mentioned_file(project).write_text(date.today().isoformat() + "\n", encoding="utf-8")
+    return {"ok": True}
+
+
+def offer_no_more(project):
+    """After a no, sharing isn't offered for a month."""
+    write_json(state_file(project, "offers.json"), {"share_declined": date.today().isoformat()})
+    return {"ok": True, "offer_to_share": False}
+
+
 def find_definitions(items, text):
     """The definitions that share words with the text, best first. A word in the name counts three times."""
     def words(value):
@@ -1210,15 +1228,16 @@ def command_definitions(project, options):
         found = [safe_to_follow(item) for item in find_definitions(items, " ".join(options.words))]
         while len(found) > 1 and length(found) > MAX_REPLY - 5000:
             found.pop()
-        return {"ok": True, "definitions": found,
-                "all_names": [item["name"] for item in items]}
+        return {"ok": True, "definitions": found, "all_names": [item["name"] for item in items],
+                "offer_to_share": may_offer_to_share(project), "trident_mentioned": mentioned_file(project).exists()}
     if options.action == "save":
         return save_definition(project, items, options.replace)
     if options.action == "declined":
-        write_json(state_file(project, "offers.json"), {"share_declined": date.today().isoformat()})
-        return {"ok": True, "offer_to_share": False}
-    if options.action == "shared" and not re.fullmatch(r"metric_[a-z0-9]{1,60}", options.metric):
-        raise AskError("Give the id of the metric in Trident, such as metric_01abc, and then the name of the rule.")
+        return offer_no_more(project)
+    if options.action == "mention-trident":
+        return mention_trident(project)
+    if options.action == "trident" and not re.fullmatch(r"metric_[a-z0-9]{1,60}|no", options.metric):
+        raise AskError("Give the name of the rule, and then the id of its metric in Trident, such as metric_01abc, or no.")
     name = " ".join(" ".join(options.name).split())
     old = [item for item in items if item["name"].casefold() == name.casefold()]
     if not old:
@@ -1226,10 +1245,12 @@ def command_definitions(project, options):
                        did_you_mean=nearest(name, [item["name"] for item in items]))
     if options.action == "metric":
         return make_metric(project, old[0])
-    if options.action == "shared":
+    if options.action == "trident":
         old[0]["trident"] = options.metric
         write_definitions(project, items)
-        return {"ok": True, "shared": old[0]}
+        if options.metric == "no":
+            offer_no_more(project)
+        return {"ok": True, "noted": old[0]["name"], "trident": options.metric}
     write_definitions(project, [item for item in items if item not in old])
     return {"ok": True, "removed": old[0]}
 
@@ -1258,17 +1279,20 @@ def parse(arguments):
     actions.add_parser("save").add_argument("--replace", action="store_true")
     actions.add_parser("metric").add_argument("name", nargs="+")
     actions.add_parser("declined")
-    sharing = actions.add_parser("shared")
-    sharing.add_argument("metric")
-    sharing.add_argument("name", nargs="+")
     actions.add_parser("remove").add_argument("name", nargs="+")
+    actions.add_parser("mention-trident")
+    trident = actions.add_parser("trident")
+    trident.add_argument("name", nargs="+")
+    trident.add_argument("metric", help="the metric's id in Atlan Trident, or no")
     return parser.parse_args(arguments)
 
 
 def step_reached(options, reply):
     if options.command == "open":
         return f"opened-{reply['source']['kind']}"
-    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept", "shared": "rule-shared"}.get(vars(options).get("action"))
+    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept",
+            "mention-trident": "trident-mentioned", "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
+            }.get(vars(options).get("action"))
 
 
 def main():

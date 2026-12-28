@@ -22,16 +22,21 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
   it starts, which sends nothing about you or your work. Until you sign in, nothing else happens.
   A search sends the name of what you want to measure, such as "on-time delivery rate", to your organization's Trident. When
   you choose to share a rule with your team, it sends that rule: its name, its meaning, its SQL and the names of the tables and
-  columns it uses. When you choose to share an answer, it sends that answer as you see it. It sends neither unless you ask.
+  columns it uses. Teammates who can open that workspace may see it right away. When you choose to share an answer, it sends that answer as you
+  see it. It sends neither unless you say yes.
   If you choose a warehouse that your company connected in Trident, your questions to it go through Trident. Trident keeps a record of each visit that others in your
   organization may see, with a general purpose such as "Share a metric with the team".
+- **The Atlan Trident link:** when you aren't signed in to Trident, it shows one line about it with a link, once for each project, the first time you
+  use a rule you kept. If you select the link, your browser goes through the address below, which Atlan runs, and on to
+  atlan.com/trident. Atlan stores the plugin's name, the link's position, whether it was a browser or a bot, the time, and the country, network number and
+  network owner, for 13 months, and not your IP address. The link holds nothing about you, your question or your rule.
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
   Anthropic for Claude, OpenAI for Codex, and so on.
 
 ## Usage events
 
 [One small script](skills/ask/scripts/usage.py) sends an event when a question starts, a file is opened, an answer card is
-drawn, or a rule is kept or shared. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
+drawn, or a rule is kept, saved to Atlan Trident or not saved there, or Trident is mentioned. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
 in the background, and nothing runs when you are not using the plugin. An event has these fields and no others:
 
 | Field | Example | What it is |

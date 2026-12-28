@@ -1003,6 +1003,34 @@ class DefinitionsTest(AskCase):
         self.assertEqual(self.ACTIVE["meaning"], reply["replaced"]["meaning"])
         self.assertEqual(["Changed"], [d["meaning"] for d in self.good("definitions", "list")["definitions"]])
 
+    def test_a_rule_remembers_the_answer_about_trident(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.good("definitions", "trident", "active  CUSTOMERS", "no")
+        self.assertEqual("no", self.good("definitions", "find", "active customers")["definitions"][0]["trident"])
+        self.good("definitions", "trident", "Active customers", "metric_01abc")
+        kept, = self.good("definitions", "list")["definitions"]
+        self.assertEqual(("metric_01abc", self.ACTIVE["sql"]), (kept["trident"], kept["sql"]))
+        self.assertIn("no definition", self.bad("definitions", "trident", "Refunds", "no")["error"])
+        self.assertIn("id", self.bad("definitions", "trident", "Active customers", "two words")["error"])
+        self.good("definitions", "trident", "Active customers", "no")
+        self.good("definitions", "save", "--replace", send=self.ACTIVE)   # after a no, a changed rule is a new question
+        self.assertNotIn("trident", self.good("definitions", "list")["definitions"][0])
+
+    def test_a_no_for_one_rule_is_quiet_about_the_others_for_a_month(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])
+        self.good("definitions", "trident", "Active customers", "no")
+        self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
+        self.assertIs(False, self.good("definitions", "save", send={**self.ACTIVE, "name": "Other"})["offer_to_share"])
+
+    def test_trident_is_mentioned_once_for_each_project(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertIs(False, self.good("definitions", "find", "active")["trident_mentioned"])
+        self.good("definitions", "mention-trident")
+        self.assertIs(True, self.good("definitions", "find", "active")["trident_mentioned"])
+        self.assertIn("already", self.bad("definitions", "mention-trident")["error"])
+        self.assertEqual(1, len(self.good("definitions", "list")["definitions"]))
+
     def test_find(self):
         self.good("definitions", "save", send=self.ACTIVE)
         self.good("definitions", "save", send={"name": "Refund rate", "meaning": "Share of orders refunded",
@@ -1022,7 +1050,7 @@ class DefinitionsTest(AskCase):
 
     def test_a_rule_remembers_the_metric_it_was_shared_as(self):
         self.good("definitions", "save", send=self.ACTIVE)
-        self.assertEqual("metric_01abc", self.good("definitions", "shared", "metric_01abc", "active", "customers")["shared"]["trident"])
+        self.assertEqual("Active customers", self.good("definitions", "trident", "active", "customers", "metric_01abc")["noted"])
         self.assertEqual("metric_01abc", self.good("definitions", "find", "active customers")["definitions"][0]["trident"])
         self.good("definitions", "save", "--replace", send=dict(self.ACTIVE, meaning="Changed"))
         kept, = self.good("definitions", "list")["definitions"]
@@ -1042,13 +1070,13 @@ class DefinitionsTest(AskCase):
 
     def test_a_shared_rule_that_changes_is_not_offered_as_new(self):
         self.good("definitions", "save", send=self.ACTIVE)
-        self.good("definitions", "shared", "metric_01abc", self.ACTIVE["name"])
+        self.good("definitions", "trident", self.ACTIVE["name"], "metric_01abc")
         self.assertFalse(self.good("definitions", "save", "--replace", send=self.ACTIVE)["offer_to_share"])
 
     def test_only_a_kept_rule_and_a_metric_can_be_marked_as_shared(self):
         self.good("definitions", "save", send=self.ACTIVE)
-        self.assertIn("metric", self.bad("definitions", "shared", "https://example.com", "Active customers")["error"])
-        self.assertEqual(["Active customers"], self.bad("definitions", "shared", "metric_01abc", "Active customer")["did_you_mean"])
+        self.assertIn("metric", self.bad("definitions", "trident", "Active customers", "https://example.com")["error"])
+        self.assertEqual(["Active customers"], self.bad("definitions", "trident", "Active customer", "metric_01abc")["did_you_mean"])
         self.assertIn("trident", self.bad("definitions", "save", "--replace", send=dict(self.ACTIVE, trident="metric_1"))["error"])
 
     def test_what_a_definition_may_hold(self):

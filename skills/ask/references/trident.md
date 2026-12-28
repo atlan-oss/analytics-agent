@@ -1,7 +1,7 @@
 # Atlan Trident: your team's shared metrics
 
 Trident keeps a team's metrics in one place, where people and AI tools look them up. The plugin brings a connection to it,
-`atlan-trident`. Use it only after a yes, and only for what is below.
+`atlan-trident`. Use it only after a yes, and only for what is below. A yes to searching is not a yes to saving.
 
 ## Contents
 
@@ -15,8 +15,9 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
 
-- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Run `ASK
-  definitions declined`, so that the next conversation doesn't offer it again.
+- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Without an account,
+  they can [request access](https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/no-account): print that address exactly.
+  Run `ASK definitions declined`, so that the next conversation doesn't offer it again.
 - **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
   `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
@@ -67,14 +68,19 @@ For one rule, which the person confirmed and which is saved in the project.
 4. **Save** with `registry__create_artifact`: the kind `metric`, `"full": true`, and `metadata` exactly as printed. Compare `formula`,
    `source.sql` and `mandatory_filters` in the reply with what you sent. A `conflict` means that the workspace already has a metric with
    this name: go back to step 2.
+   - **Refused with "You do not have permission to perform this action"**, even in their personal workspace: "Atlan refused the save, so nothing
+     was written, and your rule is still kept here. This usually means that the Metric app isn't installed in your Atlan organization, even when your plan
+     includes it. An admin there can install Metric from the Store in Atlan. Then I can save it." Don't say that an admin must give write
+     access, don't try again, and don't try another workspace to get around it. When Metric is installed, their role can't add metrics to that workspace: name it.
+   - **Refused for another reason:** say so in one line, with the reason Trident gave.
 5. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`. If it isn't the rule as it was before this
    change, someone else changed it too: show the difference, and ask which one counts. Then make the metric with `"version"` one higher
-   than its `definition.version`, and save it with `registry__append_artifact_version` in place of step 4, with that `artifact_id` and
-   its `etag` as `if_match`.
+   than its `definition.version` and the `dimensions`, `unit` and other names it has there: what you leave out is gone from the new version. Save it with
+   `registry__append_artifact_version` in place of step 4, with that `artifact_id` and its `etag` as `if_match`.
 6. **Can people use it yet?** Read it back with `registry__get_artifact` and `properties` `[]`. When `is_released` is `false`, that workspace releases
    by hand: "It's saved, but not released yet, so people's AI tools don't use it. Someone who looks after <workspace> can release it in
    Atlan."
-7. **Remember it.** Run `ASK definitions shared <the metric's id> <the rule's name>`, so a later change updates the same metric.
+7. **Remember it.** Run `ASK definitions trident "<the rule's name>" <the metric's id>`, so a later change updates the same metric.
 8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. No ids.
 
 To give it to another workspace later, share it again from step 1.
@@ -140,6 +146,6 @@ each as above, and ask where only once.
 7. Call `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`.
 8. Each item has its own result. Say how many were saved, and name each one that wasn't with its reason. Correct and send only those.
    If the reply was lost, go through steps 5 to 7 again with the same file: it makes no copies. For a kept rule, run
-   `ASK definitions shared` with its id. Then delete `upload.json`.
+   `ASK definitions trident` with its id. Then delete `upload.json`.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

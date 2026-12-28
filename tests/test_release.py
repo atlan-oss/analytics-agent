@@ -1,10 +1,12 @@
 """The release flow: notes decide the version, a pull request sets it on main, and merging that one releases it."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
@@ -165,6 +167,94 @@ class SharedFiles(Repo):
         self.commit()
         with self.assertRaisesRegex(release.Refused, 'SKILL.md'):
             release.check_pr('main', self.root, 'github-actions[bot]')
+
+
+class ReleaseWorkflow(unittest.TestCase):
+    """The shared files come from a script in another repository. It never runs where a token can write to this one."""
+
+    def setUp(self):
+        text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        found = re.split(r'^  (\w+):\n', text.split('\njobs:\n')[1], flags=re.M)
+        self.jobs = dict(zip(found[1::2], found[2::2]))
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for name in ('work', 'temp'):
+            (self.root / name).mkdir()
+        for name in release.SHARED:
+            self.write(f'work/{name}', 'as it is here')
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def run_step(self, job, name):
+        """Run one step's script as GitHub does. Returns what it wrote for the summary and for the next steps."""
+        script = re.search(rf'- name: {name}\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)', self.jobs[job])[1]
+        for file in ('summary', 'output'):
+            (self.root / file).write_text('')
+        done = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', textwrap.dedent(script)], cwd=self.root / 'work', capture_output=True,
+                              encoding='utf-8', env={**os.environ, 'RUNNER_TEMP': str(self.root / 'temp'), 'GITHUB_STEP_SUMMARY': str(self.root / 'summary'),
+                                                     'GITHUB_OUTPUT': str(self.root / 'output')})
+        self.assertEqual(0, done.returncode, done.stderr)
+        return (self.root / 'summary').read_text(), (self.root / 'output').read_text()
+
+    def files_in(self, folder):
+        return {name: (self.root / folder / name).read_text() for name in release.SHARED if (self.root / folder / name).exists()}
+
+    def test_the_other_repository_only_reaches_a_job_that_can_only_read(self):
+        self.assertEqual({'shared', 'prepare', 'publish'}, set(self.jobs))
+        self.assertIn('kit.py', self.jobs['shared'])
+        self.assertEqual(['contents: read'], re.findall(r'^      (\w[\w-]*: (?:read|write))$', self.jobs['shared'], re.M))
+        self.assertNotIn('token', self.jobs['shared'].lower())
+        for name in ('prepare', 'publish'):
+            self.assertNotRegex(self.jobs[name], r'kit\.py|repository: ', name)
+
+    def test_a_release_does_not_wait_for_it_to_work(self):
+        self.assertRegex(self.jobs['prepare'], r'needs: shared\n    if: \$\{\{ !cancelled\(\) && ')
+        self.assertRegex(self.jobs['shared'], r'\n    continue-on-error: true\n')
+
+    def test_actions_are_pinned(self):
+        for path in (ROOT / '.github/workflows').glob('*.yml'):
+            for used in re.findall(r'uses: (.*)', path.read_text(encoding='utf-8')):
+                self.assertRegex(used, r'^[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$')
+
+    @unittest.skipIf(os.name == 'nt', 'GitHub runs these on Linux')
+    def test_two_files_are_handed_over_or_none(self):
+        take = ('shared', 'Take the newest files that every Atlan plugin shares')
+        summary, output = self.run_step(*take)
+        self.assertIn('no plugin-kit', summary)
+        self.assertEqual(('', {}), (output, self.files_in('temp/files')))
+        kit = 'import pathlib, sys\nassert sys.argv[1:] == ["update", "."]\nfor name in {}: pathlib.Path(name).write_text("newest")\nprint("Two are newer")\nsys.exit({})\n'
+        self.write('work/shared/plugin-kit/kit.py', kit.format(release.SHARED[:1], 1))
+        summary, output = self.run_step(*take)
+        self.assertIn('Two are newer', summary)
+        self.assertIn('did not finish', summary)
+        self.assertEqual(('', {}), (output, self.files_in('temp/files')))
+        self.write('work/shared/plugin-kit/kit.py', kit.format(release.SHARED, 0))
+        self.write('work/tools/release.py', 'changed by the kit')
+        summary, output = self.run_step(*take)
+        self.assertEqual(('Two are newer\n', 'ready=yes\n'), (summary, output))
+        self.assertEqual(sorted(release.SHARED), sorted(str(path.relative_to(self.root / 'temp/files')) for path in (self.root / 'temp/files').rglob('*') if path.is_file()))
+        self.assertEqual({'newest'}, set(self.files_in('temp/files').values()))
+
+    @unittest.skipIf(os.name == 'nt', 'GitHub runs these on Linux')
+    def test_only_the_two_files_are_put_in_their_places(self):
+        put = ('prepare', 'Put the shared files in their places')
+        self.assertIn('goes on without', self.run_step(*put)[0])
+        for name in release.SHARED:
+            self.assertEqual({'as it is here'}, set(self.files_in('work').values()))
+            self.write(f'temp/shared/{name}', 'newest')
+            summary = self.run_step(*put)[0]
+        self.assertEqual(('', {'newest'}), (summary, set(self.files_in('work').values())))
+        self.write('temp/shared/tools/release.py', 'something else')
+        self.run_step(*put)
+        self.assertFalse((self.root / 'work/tools').exists())
+        self.write('secret', 'secret')
+        (self.root / 'temp/shared/.mcp.json').unlink()
+        (self.root / 'temp/shared/.mcp.json').symlink_to(self.root / 'secret')
+        self.assertIn('goes on without', self.run_step(*put)[0])
+        self.assertEqual({'newest'}, set(self.files_in('work').values()))
 
 
 class CheckingAPullRequest(Repo):

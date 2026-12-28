@@ -47,7 +47,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 | **Atlan Trident** | Your team's released metrics, if you have already connected it and say yes |
 
 It only reads your data. When you use a rule you kept before, it can also save that rule to Atlan Trident for your team, if
-you have already connected it and say yes.
+you have already connected it and say yes. If you haven't, it mentions Trident, which Atlan also makes and which needs its own
+account, once for each project. Everything else works without it.
 
 ## Install
 

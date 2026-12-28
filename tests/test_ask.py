@@ -1013,6 +1013,14 @@ class DefinitionsTest(AskCase):
         self.good("definitions", "save", "--replace", send=self.ACTIVE)   # a changed rule is a new question
         self.assertNotIn("trident", self.good("definitions", "list")["definitions"][0])
 
+    def test_trident_is_mentioned_once_for_each_project(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertIs(False, self.good("definitions", "find", "active")["trident_mentioned"])
+        self.good("definitions", "mention-trident")
+        self.assertIs(True, self.good("definitions", "find", "active")["trident_mentioned"])
+        self.assertIn("already", self.bad("definitions", "mention-trident")["error"])
+        self.assertEqual(1, len(self.good("definitions", "list")["definitions"]))
+
     def test_find(self):
         self.good("definitions", "save", send=self.ACTIVE)
         self.good("definitions", "save", send={"name": "Refund rate", "meaning": "Share of orders refunded",

@@ -18,6 +18,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -70,6 +72,14 @@ def sql(name, *dates):
     return {"ok": True, "queries": queries}
 
 
+def remove_unsent():
+    """An upload whose link has long run out, because the person said no or something else came first."""
+    for folder in Path(tempfile.gettempdir()).glob(START + "*"):
+        with suppress(OSError):   # another command can be done with it by now, or it is someone else's
+            if folder.is_dir() and not folder.is_symlink() and time.time() - folder.stat().st_mtime > 3600:
+                shutil.rmtree(folder)
+
+
 def prepare(name, workspace):
     items = read_items(name)
     for number, item in enumerate(items, 1):
@@ -83,6 +93,7 @@ def prepare(name, workspace):
     body, secret = json.dumps({"items": items}, ensure_ascii=False).encode("utf-8"), secrets.token_hex(32)
     if len(body) > MOST_BYTES:
         raise Refused("The file is over 8 MB. Split it.")
+    remove_unsent()
     folder = Path(tempfile.mkdtemp(prefix=START))   # only this person can open it
     (folder / "body.json").write_bytes(body)
     (folder / "secret").write_text(secret, encoding="ascii")
@@ -99,6 +110,7 @@ def send(upload, link):
         raise Refused("Give the token_upload_url exactly as Trident returned it.")
     curl = shutil.which("curl")
     if not curl:
+        shutil.rmtree(folder, ignore_errors=True)
         raise Refused("curl is missing. Save the items in the call itself instead, a few at a time.")
     # -q comes first, so that a personal curl setup cannot change the request.
     ran = subprocess.run(

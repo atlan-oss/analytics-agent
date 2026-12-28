@@ -1001,6 +1001,18 @@ class DefinitionsTest(AskCase):
         self.assertEqual(self.ACTIVE["meaning"], reply["replaced"]["meaning"])
         self.assertEqual(["Changed"], [d["meaning"] for d in self.good("definitions", "list")["definitions"]])
 
+    def test_a_rule_remembers_the_answer_about_trident(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.good("definitions", "trident", "active  CUSTOMERS", "no")
+        self.assertEqual("no", self.good("definitions", "find", "active customers")["definitions"][0]["trident"])
+        self.good("definitions", "trident", "Active customers", "metric_01abc")
+        kept, = self.good("definitions", "list")["definitions"]
+        self.assertEqual(("metric_01abc", self.ACTIVE["sql"]), (kept["trident"], kept["sql"]))
+        self.assertIn("no definition", self.bad("definitions", "trident", "Refunds", "no")["error"])
+        self.assertIn("id", self.bad("definitions", "trident", "Active customers", "two words")["error"])
+        self.good("definitions", "save", "--replace", send=self.ACTIVE)   # a changed rule is a new question
+        self.assertNotIn("trident", self.good("definitions", "list")["definitions"][0])
+
     def test_find(self):
         self.good("definitions", "save", send=self.ACTIVE)
         self.good("definitions", "save", send={"name": "Refund rate", "meaning": "Share of orders refunded",

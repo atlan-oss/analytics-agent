@@ -975,6 +975,20 @@ def save_definition(project, items, replace):
             **({"replaced": old[0]} if old else {})}
 
 
+def share_definition(project, items, name, metric):
+    """Note that a definition is also in Atlan Trident, or that the person said no, so that nobody is asked twice."""
+    name = " ".join(name.split())
+    old = [item for item in items if item["name"].casefold() == name.casefold()]
+    if not old:
+        raise AskError(f"There is no definition called {name}.",
+                       did_you_mean=nearest(name, [item["name"] for item in items]))
+    if not re.fullmatch(r"[\w-]{1,100}", metric):
+        raise AskError("Give the metric's id from Trident, or no.")
+    noted = {**old[0], "trident": metric}
+    write_definitions(project, [item for item in items if item not in old] + [noted])
+    return {"ok": True, "noted": noted["name"], "trident": metric}
+
+
 def find_definitions(items, text):
     """The definitions that share words with the text, best first. A word in the name counts three times."""
     def words(value):
@@ -1008,6 +1022,8 @@ def command_definitions(project, options):
                 "all_names": [item["name"] for item in items]}
     if options.action == "save":
         return save_definition(project, items, options.replace)
+    if options.action == "trident":
+        return share_definition(project, items, options.name, options.metric)
     name = " ".join(" ".join(options.name).split())
     old = [item for item in items if item["name"].casefold() == name.casefold()]
     if not old:
@@ -1040,13 +1056,18 @@ def parse(arguments):
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
     actions.add_parser("remove").add_argument("name", nargs="+")
+    trident = actions.add_parser("trident")
+    trident.add_argument("name")
+    trident.add_argument("metric", help="the metric's id in Atlan Trident, or no")
     return parser.parse_args(arguments)
 
 
 def step_reached(options, reply):
     if options.command == "open":
         return f"opened-{reply['source']['kind']}"
-    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept"}.get(vars(options).get("action"))
+    return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept",
+            "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
+            }.get(vars(options).get("action"))
 
 
 def main():

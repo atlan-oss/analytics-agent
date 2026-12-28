@@ -78,6 +78,15 @@ class WhatIsSentTest(UsageCase):
             for word in PRIVATE:
                 self.assertNotIn(word, json.dumps(event))
 
+    def test_sharing_a_rule_is_counted_without_its_name_or_id(self):
+        self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 1",
+                                                           "source": "s"})
+        self.script("ask.py", "definitions", "trident", "Zephyr revenue", "metric_quillfinch")
+        self.script("ask.py", "definitions", "trident", "Zephyr revenue", "no")
+        events = self.sent(3)
+        self.assertEqual(["rule-kept", "rule-shared", "rule-not-shared"], [event["doc"] for event in events])
+        self.assertNotRegex(json.dumps(events), "quillfinch|Zephyr")
+
     def test_it_goes_to_one_address_and_nothing_about_the_person_does(self):
         self.card(data="snowflake", rule="past-queries")
         self.assertEqual("answered-snowflake-past-queries", self.sent(1)[0]["doc"])

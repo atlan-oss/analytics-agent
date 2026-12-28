@@ -297,10 +297,11 @@ class LayoutTest(WorkbookCase):
             self.assertEqual((names, 2), (list(columns), table["rows"]))
             self.assertNotIn("empty row", str(table.get("notes")), rows)
 
-    def test_many_empty_rows_are_one_note(self):
-        table, _ = self.open_book([["n", "v"], *(row for n in range(300) for row in ([n, 1], None))])
-        self.assertEqual(1, sum("empty row" in note for note in table["notes"]))
-        self.assertIn("after row 2", str(table["notes"]))
+    def test_empty_rows_that_set_groups_apart_are_no_other_table(self):
+        weeks = [["n", "v"], *(row for n in range(300) for row in ([n, 1], None))]
+        self.assertNotIn("empty row", str(self.open_book(weeks)[0].get("notes")))
+        titled = [["n", "v"], [1, 1], None, [2, 1], None, ["By channel"], [3, 1]]
+        self.assertIn("after row 4", str(self.open_book(titled)[0]["notes"]))
         long = [["n", "v"], *([n, 1] for n in range(250)), None, *([n, 2] for n in range(5))]
         self.assertIn("after row 251", str(self.open_book(long)[0]["notes"]))
 
@@ -394,8 +395,8 @@ class CellTest(WorkbookCase):
     def test_true_and_false(self):
         column, values = self.column(True, False)
         self.assertEqual(["TRUE", "FALSE"], values)
-        self.assertIn("compare with = 'TRUE'", column["note"])
-        self.assertIn("= 'TRUE'", self.query("SELECT count(*) FROM book WHERE v = TRUE")["column_notes"]["book.v"])
+        self.assertNotIn("note", column)
+        self.assertIn("compare with = 'TRUE'", str(self.query("SELECT count(*) FROM book WHERE v = TRUE")["table_notes"]))
 
     def test_errors_are_empty_and_named(self):
         column, values = self.column(1, Xml('<c r="REF" t="e"><v>#N/A</v></c>'), formula("#DIV/0!", "e"), 3)

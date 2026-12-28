@@ -312,8 +312,10 @@ class Sheet:
         self.number = self.last = self.width = self.count = self.hidden_rows = 0
         self.after = []   # Rows at the end that hold one text and stand apart, such as a source or a remark.
         self.gap, self.gaps = 0, []   # The row above an empty one, since the last row with a number; and where numbers go on below one.
+        self.titled = False   # Whether one text stands alone right below that empty row.
         self.numbers = 0   # The last row with a number.
-        self.shares, self.hours, self.truths = {}, {}, {}   # The columns with such values, and the last row with one.
+        self.shares, self.hours = {}, {}   # The columns with such values, and the last row with one.
+        self.truths = 0   # The last row with a true or false.
         self.reading = self.aside = self.is_hidden = False
         self.column, self.line, self.data, self.texts, self.size = -1, [], set(), [], 0
 
@@ -398,7 +400,7 @@ class Sheet:
             return unescaped(raw)
         self.data.add(self.column)
         if self.kind == "b":
-            self.truths[self.column] = self.number
+            self.truths = self.number
             return "TRUE" if yes(raw) else "FALSE"
         if self.kind == "d":
             return re.sub(r"T00:00(?::00(?:\.0+)?)?Z?$", "", raw)
@@ -435,10 +437,10 @@ class Sheet:
             self.used.update(dict.fromkeys(filled - self.used.keys(), self.number))
             self.hidden_rows += self.is_hidden
         if self.last and self.number > self.last + 1:
-            self.gap = self.gap or self.last
+            self.gap, self.titled = self.gap or self.last, len(filled) == 1 and not self.data
         if self.data:
             if self.gap and len(self.gaps) <= HEAD:   # enough for one below the header, which is among the first rows
-                self.gaps.append((self.numbers, self.gap))
+                self.gaps.append((self.numbers, self.gap, self.titled))
             self.gap, self.numbers = 0, self.number
         if len(filled) == 1 and not self.data and (self.after or self.number > self.last + 1):
             if len(self.after) <= MAX_REMARKS:
@@ -487,10 +489,13 @@ class Sheet:
         if self.tall:
             self.notes.append("some cells are merged over several rows: a text or date was repeated on each of the rows, and a number "
                               "was not")
-        below = next((gap for above, gap in self.gaps if above > self.top), None)
+        gaps = [(gap, titled) for above, gap, titled in self.gaps if above > self.top]
+        below = next((gap for gap, titled in gaps if titled or len(gaps) == 1), None)   # several, without titles, only set groups of rows apart
         if below:
             self.notes.append(f"an empty row runs through it after row {below}, so what stands below may be another table or a summary of this one: "
                               "check before adding up")
+        if self.truths > self.top:
+            self.notes.append("true and false are the texts 'TRUE' and 'FALSE': compare with = 'TRUE'")
         # A single column on one side of the gap is more often a matter of layout.
         if any(after - before > 1 for before, after in zip(self.columns[1:-2], self.columns[2:-1])):
             self.notes.append("an empty column runs through it, so it may hold two tables side by side")
@@ -613,8 +618,7 @@ class Sheet:
         for at, column in enumerate(self.columns):
             found[at] = "; ".join(note for note, true in (
                 ("the workbook shows percentages, so 0.12 is 12%", self.shares.get(column, 0) > self.top),
-                ("times read as hours, so 8 hours 30 minutes is 8.5", self.hours.get(column, 0) > self.top),
-                ("true and false are the texts 'TRUE' and 'FALSE' here: compare with = 'TRUE'", self.truths.get(column, 0) > self.top)) if true)
+                ("times read as hours, so 8 hours 30 minutes is 8.5", self.hours.get(column, 0) > self.top)) if true)
         return found
 
 

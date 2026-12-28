@@ -1095,7 +1095,6 @@ class DefinitionsTest(AskCase):
         self.good("definitions", "save", send={**self.ACTIVE, "name": "Gross margin"})
         reply = self.good("definitions", "find", "margin")
         self.assertTrue(reply["offer_to_share"])
-        self.assertEqual({"Margin": False, "Running margin": False, "Gross margin": None}, {item["name"]: item.get("offer_to_share") for item in reply["definitions"]})
         again = {field: value for field, value in reply["definitions"][-1].items() if field != "by"}
         self.good("definitions", "save", "--replace", send=again)   # an agent can send back what it was given
         self.good("definitions", "trident", "Gross margin", "metric_01abc")

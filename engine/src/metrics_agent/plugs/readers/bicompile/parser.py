@@ -1150,6 +1150,8 @@ class _Parser(_Dates):
                     # binding carries: a three-part warehouse name missed every rename.
                     col = self.ctx.renames.get((_bare(phys), col.lower()), col)
                 if self._tableau and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", col):
+                    if self.ctx is not None and col.lower() in self.ctx.source_columns:
+                        return f"{on}.{_legal(col)}"
                     # Not a known calc and not an identifier a warehouse column can have:
                     # `t.Sales-MTD/YTD` would PARSE (as arithmetic) and answer nonsense.
                     raise CompileError(f"[{col}] is neither a source column nor a calc "

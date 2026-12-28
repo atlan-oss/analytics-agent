@@ -656,7 +656,8 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                  model_graph: list[dict] | None = None,
                  types: dict[tuple[str, str], str] | None = None,
                  row_formulas: set[str] | None = None, text_key: bool | str = False,
-                 renames: dict[tuple[str, str], str] | None = None) -> Result:
+                 renames: dict[tuple[str, str], str] | None = None,
+                 tableau=None) -> Result:
     """One question unit -> one statement, or a named reason why not.
 
     `table_sql` is each table the reader gave a statement of its own (`source_lineage.
@@ -715,6 +716,19 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
     if not tables:
         res.reason = "no warehouse table resolved for this unit"
         return res
+    if tableau and not unit.get("native_source"):
+        from .tableau_rows import compile_tableau_rows  # noqa: PLC0415
+
+        def leaf(sub, cols, graph):
+            translated = {m["name"].lower(): m["formula"] for m in sub["measures"] if m.get("formula")}
+            return _compile_unit(sub, rules, dialect, alias=alias, columns=cols,
+                                 measures={**(measures or {}), **translated},
+                                 table_of=table_of, types=types, renames=renames, model_graph=graph)
+
+        result = compile_tableau_rows(unit, rules, dialect, tableau, columns, measures or {},
+                                      model_graph if model_graph is not None else unit.get("join_graph") or [], leaf)
+        if result is not None:
+            return result
     # A2 orders warehouse_tables measure-home first, so [0] is the fact table the aggregates
     # actually read. Sorting alphabetically here would pick a dimension table and compute the
     # measure against the wrong grain.
@@ -1173,6 +1187,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
     ctx.disconnected_filters = unit.get("disconnected_filters") or []
     ctx.lods = lod_reg
     ctx.plan = plan if not native else None
+    ctx.source_columns = _columns_of(source, columns)
     ctx.unplaced = plan.unplaced
     ctx.top_n = unit.get("top_n")
     ctx.measure_filtered = any(str(f.get("stage") or "") == "measure" and f.get("measure")

@@ -328,6 +328,7 @@ class _UnitContext:
         self.filter_values: list[tuple[str, str | None, str, Any]] = []
         # The statement's own table as the warehouse names it.
         self.source_table = source
+        self.source_columns: set[str] = set()
         self.test_source_members = False
         self.native_role = ""
         self.isolated_native = {}

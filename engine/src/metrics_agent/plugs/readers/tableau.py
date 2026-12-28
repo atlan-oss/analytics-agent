@@ -1156,15 +1156,14 @@ def _logical_tables(ds: ET.Element) -> dict[str, Any] | None:
     """Tableau's RELATIONSHIPS model (2020.2+): a data source whose live relation is a
     `collection` of logical tables. Returns each table's leaf relation by its name, every
     column's table (`<metadata-record>` `parent-name`) and remote (warehouse) name, and the
-    column pairs its `<object-graph>` relates; None for any other data source."""
+    relationships its `<object-graph>` declares; None for any other data source."""
     conn = ds.find("connection")
     if conn is None or (conn.get("class") or "").lower() == "sqlproxy":
         return None             # a published data source's proxy: its file holds the model
     root = conn.find("relation")
     if root is None or (root.get("type") or "").lower() != "collection":
         return None
-    leaves = [r for r in root if r.tag == "relation"
-              and (r.get("type") or "").lower() in ("table", "text")]
+    leaves = root.findall("relation")
     if len(leaves) < 2:
         return None
     # A column's `parent-name` names its logical table by the object graph's object id
@@ -1175,7 +1174,7 @@ def _logical_tables(ds: ET.Element) -> dict[str, Any] | None:
         rel = obj.find("properties/relation")
         if obj.get("id") and rel is not None and rel.get("name"):
             object_of[obj.get("id")] = rel.get("name")
-    parent, remote = {}, {}
+    parent, remote, spelling = {}, {}, {}
     for rec in ds.iter("metadata-record"):
         if (rec.get("class") or "") != "column":
             continue
@@ -1184,16 +1183,34 @@ def _logical_tables(ds: ET.Element) -> dict[str, Any] | None:
             owner = (rec.findtext("parent-name") or "").strip().strip("[]")
             parent[local.lower()] = object_of.get(owner, owner)
             remote[local.lower()] = (rec.findtext("remote-name") or local).strip()
-    pairs = []
+            spelling[local.lower()] = local
+    edges = []
     for rel in ds.iter("relationship"):
         expr = rel.find("expression")
-        if expr is None or expr.get("op") != "=":
-            continue            # a range or another condition is not a column pair
-        sides = [e.get("op") for e in expr.findall("expression")]
-        if len(sides) == 2 and all(s and s.startswith("[") for s in sides):
-            pairs.append(tuple(s.strip("[]") for s in sides))
+        if expr is None:
+            continue
+        clauses = expr.findall("expression") if (expr.get("op") or "").upper() == "AND" else [expr]
+        pairs = []
+        equality = bool(clauses)
+        for clause in clauses:
+            terms = clause.findall("expression")
+            sides = [(e.get("op") or "").strip() for e in terms]
+            if len(sides) != 2 or any(not re.fullmatch(r"\[[^\[\]]+\]", s) for s in sides):
+                equality = False
+                continue
+            pairs.append(tuple(s[1:-1] for s in sides))
+            equality &= clause.get("op") == "=" and not any(len(e) for e in terms)
+        ends = []
+        for end in ("first-end-point", "second-end-point"):
+            point = rel.find(end)
+            oid = point.get("object-id", "") if point is not None else ""
+            ends.append(object_of.get(oid, oid))
+        if pairs:
+            ends = [parent.get(s.lower(), e) for s, e in zip(pairs[0], ends)]
+        if all(ends):
+            edges.append((ends, pairs, equality, expr.get("op")))
     return {"leaves": {(r.get("name") or "").strip(): r for r in leaves},
-            "parent": parent, "remote": remote, "pairs": pairs}
+            "parent": parent, "remote": remote, "spelling": spelling, "edges": edges}
 
 
 def _primary_relation(ds: ET.Element) -> ET.Element | None:
@@ -2974,7 +2991,16 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
             logical = _logical_tables(el)
             if logical:
                 break
-        if logical and not custom_sql:
+        physical_source = resolved[1][1] if resolved else ds
+        root_relation = physical_source.find("connection/relation")
+        root_kind = root_relation.get("type", "").lower() if root_relation is not None else ""
+        logical_kinds = {leaf.get("type", "").lower() for leaf in logical["leaves"].values()} if logical else set()
+        collapsed = ("physical joins" if root_kind == "join" or "join" in logical_kinds else
+                     "custom SQL" if "text" in logical_kinds else None)
+        if collapsed and not lineage.get("refusal"):
+            table["source_lineage"] = {**lineage, "refusal":
+                f"Tableau data source {caption!r} uses {collapsed} and the reader keeps only its first relation"}
+        if logical and not collapsed:
             home_of: dict[str, str] = {}
             split: dict[str, dict] = {}
             for leaf_name, leaf in logical["leaves"].items():
@@ -2986,19 +3012,27 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
                                                        else None))
                 home_of[leaf_name.lower()] = q
             primary = table["name"]
+            declared = {k.lower() for k in index}
+            for internal, spelling in logical["spelling"].items():
+                key = f"[{spelling}]"
+                if key.lower() not in declared:
+                    rec = {"name": internal, "source_column": internal, "is_calculated": False}
+                    index[key] = col_index[key] = rec
+                    cols.append(rec)
             kept = []
             for c in cols:
                 internal = (c.get("source_column") or "").lower()
                 owner = home_of.get(logical["parent"].get(internal, "").lower())
-                if c.get("source_column"):
-                    c["source_column"] = logical["remote"].get(internal, internal).lower()
-                if owner and owner != primary and not c.get("is_calculated"):
-                    split.setdefault(owner, []).append(c)
-                    field_home[(dsid, internal)] = owner
-                else:
+                if not internal:
                     kept.append(c)
-                    if owner:
-                        field_home[(dsid, internal)] = owner
+                elif owner:
+                    c["name"] = internal
+                    c["source_column"] = logical["remote"].get(internal, internal).lower()
+                    field_home[(dsid, internal)] = owner
+                    if owner == primary:
+                        kept.append(c)
+                    else:
+                        split.setdefault(owner, []).append(c)
             cols[:] = kept
             for owner, ocols in split.items():
                 extra = {"name": owner, "description": "", "is_hidden": False,
@@ -3010,9 +3044,8 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
                 index_of_table.setdefault(owner, {}).update(
                     {k: v for k, v in index.items()
                      if (v.get("source_column") or "") in {c.get("source_column") for c in ocols}})
-            for a, b in logical["pairs"]:
-                ta = home_of.get(logical["parent"].get(a.lower(), "").lower())
-                tb = home_of.get(logical["parent"].get(b.lower(), "").lower())
+            for ends, pairs, equality, condition in logical["edges"]:
+                ta, tb = (home_of.get(end.lower()) for end in ends)
                 if ta and tb and ta != tb:
                     # A relationship (the logical layer) is not a join: each table is
                     # aggregated at its own grain and the results are joined, keeping
@@ -3020,11 +3053,22 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
                     # cut the other's measures. `full` and `both` say so in the common
                     # fields; the multiplicity is not stated, so the other table is read as
                     # its distinct rows and never multiplies this one.
+                    keys = []
+                    for a, b in pairs:
+                        owners = [logical["parent"].get(c.lower()) for c in (a, b)]
+                        if owners == ends[::-1]:
+                            a, b = b, a
+                        elif owners != ends:
+                            equality = False
+                        keys.append({"from_column": logical["remote"].get(a.lower(), a),
+                                     "to_column": logical["remote"].get(b.lower(), b)})
                     relationships.append({
-                        "from_table": ta, "from_column": logical["remote"].get(a.lower(), a),
-                        "to_table": tb, "to_column": logical["remote"].get(b.lower(), b),
+                        "from_table": ta, "to_table": tb,
+                        **(keys[0] if keys else {"from_column": "(condition)", "to_column": "(condition)"}),
                         "cardinality": "unknown", "cross_filter": "both", "is_active": True,
-                        "kind": "relationship", "join_type": "full"})
+                        **({"columns": keys} if len(keys) > 1 and equality else {}),
+                        **({"kind": "relationship", "join_type": "full"} if equality else
+                           {"kind": "range", "condition": condition})})
         tables.append(table)
         table_by_ds[id(ds)] = table["name"]
         table_of_dsid.setdefault(dsid, table["name"])
@@ -3204,6 +3248,7 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
         shelf_dims: dict[str, list[str]] = {"rows": [], "cols": [], "marks": []}
         pending_tc: list[tuple[str, dict | None, str | None]] = []
         base_of: dict[str, str] = {}      # a dimension on the sheet -> the field it shows
+        dimension_home: dict[str, str | None] = {}
 
         def _member_of(ref: str, literal: str) -> str | None:
             # An addressed pill's dimension as the calc language writes it, for a member of
@@ -3299,11 +3344,13 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
                 label = _date_label(kind, value, disp)
                 date_cols.append((dsid, label, _date_formula(kind, value, disp)))
                 ws_cols.append(label)
+                dimension_home[label] = field_home.get((dsid or "", bare.lower()))
                 base_of[label] = bare
                 if where in shelf_dims:
                     shelf_dims[where].append(label)
             else:
                 ws_cols.append(disp)
+                dimension_home[disp] = field_home.get((dsid or "", bare.lower()))
                 base_of[disp] = bare
                 if where in shelf_dims:
                     shelf_dims[where].append(disp)
@@ -3445,6 +3492,8 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
             "title": title,
             "measures": sorted(set(ws_measures)),
             "columns": sorted(set(ws_cols)),
+            **({"column_tables": [dimension_home.get(c) for c in sorted(set(ws_cols))]}
+               if any(dimension_home.values()) else {}),
             "filters": _measure_filters(
                 _with_shared(_filters(ws, col_index, date_cols=date_cols,
                                       display=_display, params=param_now), ws, shared),
@@ -3483,11 +3532,12 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
             # A filter on a field of a blend's SECONDARY data source narrows the secondary's
             # rows only: it names that data source's table.
             fd = f.pop("_dsid", None)
-            if fd in secondaries:
-                home = (ds_fields.get(fd, {}).get(str(f.get("column") or "").lower())
-                        or (table_of_dsid.get(fd),))[0]
-                if home:
-                    f["table"] = home
+            col = str(f.get("column") or "").lower()
+            home = field_home.get((fd or "", col))
+            if not home and fd in secondaries:
+                home = (ds_fields.get(fd, {}).get(col) or (table_of_dsid.get(fd),))[0]
+            if home:
+                f["table"] = home
 
     # PULSE metric definitions, on the published datasources this input holds.
     for f in _pulse_files(path):
@@ -3564,7 +3614,7 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
     deduped = []
     for r in relationships:
         key = (r["from_table"], r["to_table"], r["kind"], r.get("from_column"),
-               r.get("to_column"))
+               r.get("to_column"), tuple(tuple(p.values()) for p in r.get("columns") or []))
         if key not in seen_rel:
             seen_rel.add(key)
             deduped.append(r)
@@ -4011,6 +4061,11 @@ class TableauReader(FormulaCompiler):
     def parse(self, path: pathlib.Path, **opts: Any) -> dict[str, Any]:
         # The run's dialect is what a custom-SQL statement is read in (the tables it reads).
         return parse(path, dialect=str(opts.get("dialect") or ""))
+
+    def prepare(self, facts: dict) -> dict:
+        from .bicompile.tableau_rows import tableau_rows  # noqa: PLC0415
+
+        return {**super().prepare(facts), "tableau": tableau_rows(facts)}
 
     @staticmethod
     def models(path: pathlib.Path) -> list[pathlib.Path]:

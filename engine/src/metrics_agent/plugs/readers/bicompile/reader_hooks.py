@@ -1963,7 +1963,8 @@ class FormulaCompiler:
                                str(t).lower() in (model.get("source_compared") or set())
                                for t in unit.get("warehouse_tables") or [])
                                else bool(model.get("text_key"))),
-                           renames=model.get("renames"), table_sql=model.get("statements"))
+                           renames=model.get("renames"), table_sql=model.get("statements"),
+                           tableau=model.get("tableau"))
         if res.coverage == REFUSED or not res.sql:
             return res
         # A partial result names its own gaps (`compile_unit`); they are kept as they are. The

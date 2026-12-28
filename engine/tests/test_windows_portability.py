@@ -1,11 +1,11 @@
-"""The scripts and the engine run natively on Windows, without WSL: what would break there is found in the source."""
+"""The engine runs natively on Windows, without WSL: what would break there is found in the source."""
 import ast
 from pathlib import Path
 import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SHIPPED = ('engine/*.py', 'skills/*.py')
+SHIPPED = ('src/*.py',)
 UNIX_ONLY = {'fcntl', 'pty', 'termios', 'tty', 'resource', 'pwd', 'grp'}
 UNIX_FLAGS = {'O_NOFOLLOW', 'O_NONBLOCK', 'O_DIRECTORY', 'O_NOCTTY'}
 
@@ -21,7 +21,7 @@ def platform_guarded(node, parents):
 
 
 def shipped(pattern):
-    return sorted(path for name in ('engine', 'skills') for path in (ROOT / name).rglob(pattern) if '__pycache__' not in path.parts)
+    return sorted(path for name in ('src',) for path in (ROOT / name).rglob(pattern) if '__pycache__' not in path.parts)
 
 
 class WindowsPortabilityTests(unittest.TestCase):
@@ -41,7 +41,7 @@ class WindowsPortabilityTests(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_tracked_text_io_names_its_encoding(self):
-        engine = 'engine'
+        engine = 'src'
         allowed = {
             (f'{engine}/metrics_agent/plugs/readers/pbit.py',
              'archive.open(info)'): 'ZipFile reads a binary member',

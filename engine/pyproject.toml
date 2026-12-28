@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "atlan-analytics-engine"
+version = "1.1.0"
+description = "What Atlan's analytics plugins share: reading dashboards, building metrics and checking numbers."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11,<3.14"
+authors = [{ name = "Atlan" }]
+# Exact versions, so that every plugin runs the engine with the packages it was tested with. A plugin's own lock adds their hashes.
+dependencies = [
+    "jsonschema==4.26.0",
+    "PyYAML==6.0.3",
+    # The engine relies on the optimizer and scope API of SQLGlot 30.20.
+    "sqlglot==30.20.0",
+]
+
+# What only some sources need. A plugin asks the person before it fetches one.
+[project.optional-dependencies]
+databricks = ["databricks-sdk==0.158.0", "databricks-sql-connector==4.7.0"]
+duckdb = ["duckdb==1.5.6"]
+pbix = ["pbixray==0.15.5"]
+postgres = ["psycopg==3.3.6"]
+powerbi = ["azure-identity==1.27.0"]
+snowflake = ["snowflake-connector-python==4.8.1"]
+
+[project.urls]
+Source = "https://github.com/atlan-oss/analytics-agent/tree/main/engine"
+
+# For the tests only: the database that runs the SQL they check, and what the connectors' shared tests are written in.
+[dependency-groups]
+dev = ["duckdb==1.5.6", "pytest==9.1.1"]
+
+[tool.hatch.build]
+exclude = ["__pycache__", "*.pyc", "*.pyo", "tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = [
+    "src/metrics_agent",
+    "src/metrics_agent_databricks",
+    "src/metrics_agent_postgres",
+    "src/metrics_agent_powerbi",
+    "src/metrics_agent_snowflake",
+    "src/metrics_agent_tableau",
+    "src/eval_builder",
+]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LICENSE", "pyproject.toml"]

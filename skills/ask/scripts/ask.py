@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV and Excel files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | metric NAME | trident NAME METRIC_ID | trident NAME no | declined | mention-trident | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | metric NAME | trident NAME METRIC_ID | trident NAME no | offered | mention-trident | remove NAME
 
 Every command prints one JSON object. CSV files, and each sheet of an Excel file, are copied into
 .atlan-analytics/data.sqlite in the project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -23,10 +23,16 @@ import tempfile
 import time
 import unicodedata
 from collections import Counter
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import date, timedelta
 from itertools import islice, zip_longest
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:   # Windows
+    import msvcrt
+    fcntl = None
 
 sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
@@ -47,6 +53,7 @@ MAX_VALUES = 20  # A column with at most this many different values lists them a
 DESCRIBE_SECONDS = 60
 RULE_SECONDS = 30
 MAX_COMPARED = 100_000  # Rows of a rule and of its metric. They are compared in full, or not at all.
+LOCK_SECONDS = 4
 LOAD_VERSION = 1  # Raise it when files must be loaded again to be read correctly.
 
 
@@ -84,21 +91,67 @@ def state_file(project, name):
     return unlinked(unlinked(project / STATE_FOLDER) / name)
 
 
+def make_state_folder(folder):
+    folder.mkdir(exist_ok=True)
+    ignore = unlinked(folder / ".gitignore")
+    if not ignore.exists():
+        ignore.write_text("*\n!definitions.json\n", encoding="utf-8")
+
+
+def patiently(step):
+    """Windows refuses to open or replace a file that another command is reading or replacing, which takes a moment."""
+    for _ in range(50 if os.name == "nt" else 0):
+        try:
+            return step()
+        except PermissionError:
+            time.sleep(0.02)
+    return step()
+
+
+def lock(stream):
+    """Whether this command has the lock now. Where a folder can't have one, as on some networks, nothing is waited for."""
+    try:
+        if fcntl:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+    except (BlockingIOError, PermissionError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
+@contextmanager
+def one_at_a_time(path):
+    """Let one command at a time do something. The system frees the lock of a command that ended, however it ended, and one that hangs is
+    not waited for long."""
+    make_state_folder(path.parent)
+    with path.open("a") as stream:
+        stop = time.monotonic() + LOCK_SECONDS
+        while not lock(stream) and time.monotonic() < stop:
+            time.sleep(0.02)
+        try:
+            yield
+        finally:
+            if not fcntl:   # closing the file frees it as well, but Windows doesn't say when
+                with suppress(OSError):
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 @contextmanager
 def replacing(path):
     """Give a new file to fill, then put it in the place of `path` in one step."""
-    path.parent.mkdir(exist_ok=True)
-    ignore = unlinked(path.with_name(".gitignore"))
-    if not ignore.exists():
-        ignore.write_text("*\n!definitions.json\n", encoding="utf-8")
+    make_state_folder(path.parent)
     for old in path.parent.glob("*.unfinished"):
-        if time.time() - old.stat().st_mtime > 3600:
-            old.unlink()
+        with suppress(FileNotFoundError):   # another command can be done with it by now
+            if time.time() - old.stat().st_mtime > 3600:
+                old.unlink()
     handle, name = tempfile.mkstemp(dir=path.parent, suffix=".unfinished")
     os.close(handle)
     try:
         yield Path(name)
-        os.replace(name, path)
+        patiently(lambda: os.replace(name, path))
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -968,7 +1021,7 @@ COMMON_WORDS = set("a an and are as at by did do does for from had has have how 
 
 def queries_in(item):
     """A rule's own SQL, and the SQL for a breakdown that a dashboard works out in another way."""
-    return [each for each in (item, *item.get("broken_down", [])) if "sql" in each]
+    return [each for each in (item, *item.get("broken_down", [])) if "sql" in each.keys()]
 
 
 def read_definitions(project):
@@ -976,7 +1029,7 @@ def read_definitions(project):
     if not path.exists():
         return []
     try:
-        items = json.loads(path.read_text(encoding="utf-8"))["definitions"]
+        items = json.loads(patiently(lambda: path.read_text(encoding="utf-8")))["definitions"]
         for item in items:
             item["name"].casefold()
             for query in queries_in(item):
@@ -1001,8 +1054,19 @@ def write_definitions(project, items):
         {**item, "sql": item["sql"].split("\n")} if "sql" in item else item for item in items]})
 
 
+@contextmanager
+def changing_definitions(project):
+    """The rules as they are now, while no other command changes them."""
+    with one_at_a_time(state_file(project, "definitions.lock")):
+        yield read_definitions(project)
+
+
+def with_name(items, name):
+    return [item for item in items if item["name"].casefold() == " ".join(name.split()).casefold()]
+
+
 def check_definition(given):
-    unknown = sorted(set(given) - set(DEFINITION_FIELDS) - {"rules", "date"})
+    unknown = sorted(set(given) - set(DEFINITION_FIELDS) - {"rules", "date", "offer_to_share"})
     if unknown:
         raise AskError(f"A definition cannot hold {', '.join(unknown)}.", fields=[*DEFINITION_FIELDS, "rules"])
     for field, longest in DEFINITION_FIELDS.items():
@@ -1024,12 +1088,18 @@ def check_definition(given):
 
 
 def may_offer_to_share(project):
-    """Whether to offer sharing a kept rule. After a no, not for a month."""
+    """Whether to offer sharing a kept rule. It is offered once a month, whatever the person said."""
     try:
-        said = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))["share_declined"]
-        return date.today() - date.fromisoformat(said) > timedelta(days=30)
-    except (OSError, ValueError, KeyError, TypeError):
+        noted = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))
+        day = noted.get("offered") or noted["share_declined"]   # what an earlier version wrote after a no
+        return date.today() - date.fromisoformat(day) > timedelta(days=30)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return True
+
+
+def can_be_shared(rule):
+    """Whether Trident could take this rule: one number, with its SQL, that isn't there yet and that nobody said no to."""
+    return "sql" in rule and not rule.get("by") and "trident" not in rule
 
 
 def run_rule(project, sql, most=MAX_ROWS):
@@ -1078,7 +1148,7 @@ def try_rule(project, rule):
         raise AskError(f"This rule doesn't run on the open data, so it is not kept. {error}", **error.details) from None
 
 
-def save_definition(project, items, replace):
+def new_definition(project):
     given = read_request('{"name": "Active customers", "meaning": "...", "sql": "SELECT ...", "came_from": "..."}')
     check_definition(given)
     if "source" not in given:
@@ -1088,27 +1158,53 @@ def save_definition(project, items, replace):
             raise AskError("Give the source: the data this definition applies to.") from None
     new = {field: given[field] for field in ("name", "meaning", "sql", "formula", "source", "rules", "came_from")
            if field in given}
-    new.update(name=" ".join(given["name"].split()), date=date.today().isoformat())
-    old = [item for item in items if item["name"].casefold() == new["name"].casefold()]
-    if old and old[0].get("trident", "no") != "no":
-        new["trident"] = old[0]["trident"]   # the changed rule is still the same metric there. After a no, it is a new question
+    return {**new, "name": " ".join(given["name"].split()), "date": date.today().isoformat()}
+
+
+def to_replace(items, name, replace):
+    """What a new rule takes the place of: nothing, or the rule with its name."""
+    old = with_name(items, name)
     if old and not replace:
         raise AskError(f"{old[0]['name']} is already defined. To change it, save again with --replace.",
                        existing=old[0])
+    return old
+
+
+def what_it_gave(project, old):
+    try:
+        return try_rule(project, old)[0] if "sql" in safe_to_follow(old) else None
+    except AskError:   # it had stopped working
+        return None
+
+
+def carry_over(old, new):
+    """Take along what only this script or a dashboard added to the rule. Returns what can't come along, in words."""
+    if old.get("trident", "no") != "no":
+        new["trident"] = old["trident"]   # the changed rule is still the same metric there. After a no, it is a new question
+    if old.get("sql", "").split() == new.get("sql", "").split():
+        new.update({field: value for field, value in safe_to_follow(old).items() if field in ("by", "broken_down")})
+    if {"by", "broken_down"} & old.keys() <= new.keys():
+        return []
+    names = dict.fromkeys(str(name) for each in (old, *old.get("broken_down", [])) if isinstance(each.get("by"), list) for name in each["by"])
+    return [f"The rule came with a breakdown by {', '.join(names) or 'something'}, made for its SQL as it was, so that was removed. Don't group the new SQL "
+            "by it: the breakdown has to be made again."]
+
+
+def save_definition(project, replace):
+    new = new_definition(project)
+    before = to_replace(read_definitions(project), new["name"], replace)
     gives, not_run = try_rule(project, new)
-    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run}
-    if old:
-        reply["replaced"] = old[0]
-        try:
-            reply["gave"] = gives and safe_to_follow(old[0]).get("sql") and try_rule(project, old[0])[0]
-        except AskError:   # the old rule had stopped working
-            pass
+    gave = what_it_gave(project, before[0]) if before and gives else None
     dates = metric.fixed_dates(new.get("sql", ""))
-    if dates:
-        reply["note"] = (f"The rule holds a fixed date, {', '.join(dates)}. Unless it is part of the rule itself, save it again without the "
-                         "question's own dates.")
-    write_definitions(project, [item for item in items if item not in old] + [new])
-    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": "trident" not in new and may_offer_to_share(project)}
+    notes = [f"The rule holds a fixed date, {', '.join(dates)}. Unless it is part of the rule itself, save it again without the "
+             "question's own dates."] if dates else []
+    with changing_definitions(project) as items:   # trying a rule takes a while, and other rules can have been kept since
+        old = to_replace(items, new["name"], replace)
+        notes += carry_over(old[0], new) if old else []
+        write_definitions(project, [item for item in items if item not in old] + [new])
+    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run,
+             "replaced": old and old[0], "gave": gave if old == before else None, "note": " ".join(notes)}
+    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": can_be_shared(new) and may_offer_to_share(project)}
 
 
 METRIC_REQUEST = {"workspace_id": str, "dialect": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
@@ -1226,9 +1322,9 @@ def mention_trident(project):
     return {"ok": True}
 
 
-def offer_no_more(project):
-    """After a no, sharing isn't offered for a month."""
-    write_json(state_file(project, "offers.json"), {"share_declined": date.today().isoformat()})
+def note_the_offer(project):
+    """Sharing was offered today, so it isn't again for a month."""
+    write_json(state_file(project, "offers.json"), {"offered": date.today().isoformat()})
     return {"ok": True, "offer_to_share": False}
 
 
@@ -1249,43 +1345,59 @@ def find_definitions(items, text):
     return [item for item in sorted(items, key=score, reverse=True) if score(item)][:10]
 
 
-def command_definitions(project, options):
-    items = read_definitions(project)
-    if options.action == "list":
+def rules_called(items, name):
+    found = with_name(items, name)
+    if not found:
+        raise AskError(f"There is no definition called {name}.",
+                       did_you_mean=nearest(name, [item["name"] for item in items]))
+    return found
+
+
+def change_definition(project, name, metric_id=None):
+    """Remove a rule, or note its metric in Trident."""
+    with changing_definitions(project) as items:
+        rules = rules_called(items, name)
+        if metric_id:
+            rules[0]["trident"] = metric_id
+        write_definitions(project, items if metric_id else [item for item in items if item not in rules])
+    if metric_id == "no":
+        note_the_offer(project)
+    return {"ok": True, "noted": rules[0]["name"], "trident": metric_id} if metric_id else {"ok": True, "removed": rules[0]}
+
+
+def list_definitions(project, items, words=None):
+    """All of the rules, or the ones that share words with a question."""
+    if words is None:
         reply = {"ok": True, "definitions": [safe_to_follow(item) for item in items]}
         if length(reply) > MAX_REPLY:
             reply = {"ok": True, "note": "Names and meanings only. For the rest: definitions find WORDS",
                      "definitions": [{"name": item["name"], "meaning": item.get("meaning")} for item in items]}
         return reply
-    if options.action == "find":
-        found = [safe_to_follow(item) for item in find_definitions(items, " ".join(options.words))]
-        while len(found) > 1 and length(found) > MAX_REPLY - 5000:
-            found.pop()
-        return {"ok": True, "definitions": found, "all_names": [item["name"] for item in items],
-                "offer_to_share": may_offer_to_share(project), "trident_mentioned": mentioned_file(project).exists()}
+    found = [safe_to_follow(item) for item in find_definitions(items, words)]
+    while len(found) > 1 and length(found) > MAX_REPLY - 5000:
+        found.pop()
+    offer = any(map(can_be_shared, found)) and may_offer_to_share(project)
+    return {"ok": True, "definitions": [item if can_be_shared(item) else {**item, "offer_to_share": False} for item in found],
+            "all_names": [item["name"] for item in items], "offer_to_share": offer, "trident_mentioned": mentioned_file(project).exists()}
+
+
+def command_definitions(project, options):
     if options.action == "save":
-        return save_definition(project, items, options.replace)
-    if options.action == "declined":
-        return offer_no_more(project)
+        return save_definition(project, options.replace)
+    if options.action == "offered":
+        return note_the_offer(project)
     if options.action == "mention-trident":
         return mention_trident(project)
+    items = read_definitions(project)
+    if options.action in ("list", "find"):
+        return list_definitions(project, items, " ".join(options.words) if options.action == "find" else None)
     if options.action == "trident" and not re.fullmatch(r"metric_[a-z0-9]{1,60}|no", options.metric):
         raise AskError("Give the name of the rule, and then the id of its metric in Trident, such as metric_01abc, or no.")
     name = " ".join(" ".join(options.name).split())
-    old = [item for item in items if item["name"].casefold() == name.casefold()]
-    if not old:
-        raise AskError(f"There is no definition called {name}.",
-                       did_you_mean=nearest(name, [item["name"] for item in items]))
+    rule = rules_called(items, name)[0]
     if options.action == "metric":
-        return make_metric(project, old[0])
-    if options.action == "trident":
-        old[0]["trident"] = options.metric
-        write_definitions(project, items)
-        if options.metric == "no":
-            offer_no_more(project)
-        return {"ok": True, "noted": old[0]["name"], "trident": options.metric}
-    write_definitions(project, [item for item in items if item not in old])
-    return {"ok": True, "removed": old[0]}
+        return make_metric(project, rule)
+    return change_definition(project, name, options.metric if options.action == "trident" else None)
 
 
 # ---------------------------------------------------------------- the command line
@@ -1311,7 +1423,7 @@ def parse(arguments):
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
     actions.add_parser("metric").add_argument("name", nargs="+")
-    actions.add_parser("declined")
+    actions.add_parser("offered")
     actions.add_parser("remove").add_argument("name", nargs="+")
     actions.add_parser("mention-trident")
     trident = actions.add_parser("trident")

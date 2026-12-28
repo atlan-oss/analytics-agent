@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from typing import Any
 
 from .common import (  # noqa: F401
@@ -652,6 +653,10 @@ def compile_expression(formula: str, language: str, rules, alias: str, dialect: 
     return p.parse(), p
 
 
+_QUALIFIED_MEASURES: ContextVar[frozenset[tuple[str, str]]] = ContextVar(
+    "qualified_measures", default=frozenset())
+
+
 def _tokens(formula: str, language: str) -> list:
     """The tokens of one formula. EVERY formula the compiler reads comes through here — a
     measure, a grouping calc, a measure inlined into another. A level-of-detail expression
@@ -659,6 +664,14 @@ def _tokens(formula: str, language: str) -> list:
     toks = tokenize(formula, dax=language not in _LOD_LANGUAGES)
     if language != "dax":
         return toks
+    qualified_measures = _QUALIFIED_MEASURES.get()
+    if qualified_measures:
+        toks = [
+            ("col", v) if k in ("qualified", "quoted_qualified")
+            and (_table_ref(v).lower(), _column_ref(v).lower()) in qualified_measures
+            else (k, v)
+            for k, v in toks
+        ]
     return _each_date_lookup(toks) or _intersect_rewrite(toks) or _direct_date_variable(toks) or toks
 
 

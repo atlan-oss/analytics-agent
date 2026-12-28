@@ -1100,6 +1100,8 @@ class _Parser(_Dates):
             if kind != "col":
                 on = self._bind(value)[0]
             col = _column_ref(value)
+            if kind == "col" and self._dax and _table_ref(value) is not None:
+                return self._inline_measure(col)
             if kind != "col" and self._dax:
                 # `Table[Column]` naming a calculated column: its formula, over the same row.
                 qkey = f"{_table_ref(value)}[{col}]".lower()

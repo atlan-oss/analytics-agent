@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'src'
@@ -18,9 +19,10 @@ sys.path.insert(0, str(ENGINE))
 
 DEPENDENCIES = all(importlib.util.find_spec(n) for n in ('sqlglot', 'yaml', 'jsonschema'))
 if DEPENDENCIES:
+    from metrics_agent import readers
     from metrics_agent.lib import artifacts, page_scope, policy  # noqa: E402
     from metrics_agent.plugs.readers import powerbi  # noqa: E402
-    from metrics_agent.stages import a2_question_units as a2  # noqa: E402
+    from metrics_agent.stages import a2_question_units as a2, a3_translate as a3  # noqa: E402
 
 
 def unit(page, visual, *, measures=('Total Sales',), columns=(), params=(), links=()):
@@ -103,7 +105,7 @@ class FakeCtx:
     def __init__(self, run, facts):
         self.run, self.facts, self.out, self.counts, self.said = Path(run), facts, None, {}, []
         self.policy = policy.load(None)
-        self.entry = argparse.Namespace(inputs=[])
+        self.entry = argparse.Namespace(inputs=[], outputs=[])
 
     def read(self, name, schema=None):
         return {'run_inputs.json': {}, 'bi_facts.json': self.facts}[name]
@@ -141,6 +143,61 @@ class QuestionUnits(unittest.TestCase):
         ctx = FakeCtx(self.run, json.loads(json.dumps(FACTS)))
         a2.body(ctx)
         return ctx
+
+    def test_a_bad_widget_does_not_stop_question_units(self):
+        broken = USAGE[0]['unit_id']
+        original = a2._visual_calc_measures
+
+        def visual_measures(widget):
+            if widget['unit_id'] == broken:
+                raise RuntimeError('private widget data')
+            return original(widget)
+
+        with mock.patch.object(a2, '_visual_calc_measures', side_effect=visual_measures):
+            ctx = self.build()
+        self.assertEqual({u['unit_id'] for u in ctx.out['units']},
+                         {u['unit_id'] for u in USAGE[1:]})
+        [refusal] = ctx.out['dropped']
+        self.assertEqual(refusal['unit_id'], broken)
+        self.assertEqual(refusal['detail'], 'Question could not be built (RuntimeError).')
+
+    def test_a_bad_question_does_not_stop_translation(self):
+        ctx = self.build()
+        units = ctx.out
+        ctx.args = argparse.Namespace(recompile=False, rules=None)
+        inputs = {'run_inputs.json': {'dialect': 'duckdb'}, 'bi_facts.json': ctx.facts,
+                  'question_units.json': units}
+        ctx.read = lambda name, schema: inputs[name]
+        outputs = {}
+
+        def write(name, data, schema):
+            artifacts.validate(data, schema, what=name)
+            outputs[name] = data
+
+        ctx.write = write
+        reader = readers.compiler('powerbi')
+        original = reader.compile_unit
+        broken = USAGE[0]['unit_id']
+
+        def compile_unit(widget, *args, **kwargs):
+            if widget['unit_id'] == broken:
+                raise RuntimeError('private widget data')
+            return original(widget, *args, **kwargs)
+
+        with mock.patch.object(readers, 'compiler', return_value=reader), mock.patch.object(
+                reader, 'compile_unit', side_effect=compile_unit):
+            a3.body(ctx)
+        report = json.loads((self.run / 'a3_compile_report.json').read_text())
+        [refusal] = report['refused']
+        self.assertEqual(refusal['unit_id'], broken)
+        self.assertEqual(refusal['reason'], 'Question could not be translated (RuntimeError).')
+        ids = {q['provenance']['bi']['unit_id'] for q in outputs['bi_candidates.json']['candidates']}
+        self.assertIn(USAGE[1]['unit_id'], ids)
+        self.assertNotIn(broken, ids)
+
+        with mock.patch.object(a3._rules, 'load_many', side_effect=FileNotFoundError('rules')):
+            with self.assertRaises(FileNotFoundError):
+                a3.body(ctx)
 
     def test_only_the_chosen_pages_and_their_supporting_pages_reach_generation(self):
         self.build()   # the report read whole first, as the fetch does before the pick

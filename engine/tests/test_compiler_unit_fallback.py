@@ -104,6 +104,53 @@ class CompilerUnitFallbackTest(unittest.TestCase):
                 if dialect == 'duckdb':
                     self.assertEqual(db.execute(result.sql).fetchall(), [(2025, 17)])
 
+    @unittest.skipUnless(DUCKDB, 'requires duckdb')
+    def test_dax_qualified_measure_references_follow_model_names(self):
+        import duckdb
+
+        reader = bicompile.FormulaCompiler()
+
+        def dax(name, formula, home):
+            return {**measure(name, formula), 'home_table': home}
+
+        orders, reports = "Buyer's Orders", 'Reports'
+        cases = [
+            (orders, "'Buyer''s Orders'[Revenue] / 2", [(15.0,)]),
+            (orders, "CALCULATE('Buyer''s Orders'[Revenue], 'Buyer''s Orders'[amount] > 10)", [(20,)]),
+            (orders, "SUM('Buyer''s Orders'[Copied])", [(60,)]),
+            (orders, '"Reports[Cost]"', [('Reports[Cost]',)]),
+            (orders, "SUM('Buyer''s Orders'[Cost])", [(7,)]),
+            (reports, 'Reports[Cost] / 2', [(12.0,)]),
+            (orders, 'Reports[Constant] + 1', [(6,)]),
+            (orders, 'Reports[Combined] / 2', [(15.0,)]),
+            (orders, "SUM('Buyer''s Orders'[Collision])", [(13,)]),
+        ]
+        columns = [{'name': c, 'source_column': c} for c in ('amount', 'Cost', 'Collision')]
+        columns.append({**dax('Copied', 'Reports[Constant] + 25', orders),
+                        'source_column': None, 'is_calculated': True})
+        model = reader.prepare({
+            'tables': [{'name': 'orders', 'logical_name': orders, 'columns': columns},
+                       {'name': 'reports', 'logical_name': reports,
+                        'columns': [{'name': 'amount', 'source_column': 'amount'}]}],
+            'measures': [dax('Revenue', "SUM('Buyer''s Orders'[amount])", orders),
+                         dax('Cost', 'SUM(Reports[amount])', reports),
+                         dax('Constant', '5', reports),
+                         dax('Combined', "SUM('Buyer''s Orders'[amount])", reports),
+                         dax('Collision', '100', orders)],
+        })
+        with duckdb.connect() as db:
+            db.execute('CREATE TABLE orders (amount INT, Cost INT, Collision INT)')
+            db.execute('INSERT INTO orders VALUES (10, 3, 6), (20, 4, 7)')
+            db.execute('CREATE TABLE reports (amount INT)')
+            db.execute('INSERT INTO reports VALUES (24)')
+            for home, formula, expected in cases:
+                with self.subTest(formula=formula):
+                    u = unit(dax('Result', formula, home),
+                             tables=('orders' if home == orders else 'reports',))
+                    result = reader.compile_unit(u, RULES, 'duckdb', model=model)
+                    self.assertTrue(result.sql, result.reason)
+                    self.assertEqual(db.execute(result.sql).fetchall(), expected)
+
     # -- 1. a refused unit keeps the measures that compile -------------------------------------
     def folder(self):
         return unit(measure('Sales', 'SUM(Sales[amount])'),

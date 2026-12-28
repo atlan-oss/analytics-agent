@@ -415,7 +415,7 @@ def body(ctx: stage.Ctx) -> None:
             names = {str(n).lower() for n in (table.get("logical_name"), table.get("name")) if n}
             if table.get("fixed_rows") and not names.intersection(linked_tables):
                 parameter_tables.update(names)
-        for u in facts["usage"]:
+        def build_unit(u: dict) -> dict | None:
             uid = u["unit_id"]
             aggs = (side.get(uid) or {}).get("aggregations", {})
             if u.get("variant_of"):
@@ -426,13 +426,13 @@ def body(ctx: stage.Ctx) -> None:
                     dropped.append({"unit_id": uid, "reason": "variant_cap",
                                     "detail": f"more than bi.max_variants_per_widget "
                                               f"({max_var}) variants of {u['variant_of']}"})
-                    continue
+                    return None
 
             if not u["measures"] and not u.get("visual_matrix") and not (
                     u.get("distinct_rows") and u.get("columns")):
                 dropped.append({"unit_id": uid, "reason": "no_measures",
                                 "detail": "text box, image or navigation — not a question"})
-                continue
+                return None
 
             # Fragments are kept for HUMAN REVIEW only — they are how you check what the
             # parser actually saw. C3 no longer reads them: it gets the bounded `bi_context`
@@ -450,7 +450,6 @@ def body(ctx: stage.Ctx) -> None:
             # Written once per container per RUN: a file left by an earlier run is replaced, not
             # trusted.
             if u["container"] not in containers_written:
-                containers_written.add(u["container"])
                 sibs = by_container.get(u["container"], [])
                 kept, cut = first_widgets(sibs, u["container"], max_sibs)
                 dash = {"container": u["container"], "kind": u["container_kind"],
@@ -465,6 +464,7 @@ def body(ctx: stage.Ctx) -> None:
                 artifacts.validate(dash, "dashboard_fragment.schema.json",
                                    what=f"{FRAGDIR}/{dfrag.name}")
                 dfrag.write_text(json.dumps(dash, indent=2) + "\n", encoding="utf-8")
+                containers_written.add(u["container"])
 
             # Resolve warehouse targets. The MEASURE columns decide the primary table: a unit
             # aggregating units_received belongs to the fact table, and picking alphabetically
@@ -619,7 +619,7 @@ def body(ctx: stage.Ctx) -> None:
                       ("page", "report", "context", "dashboard-action", "quick-filter",
                        "datasource", "slicer")]
 
-            units.append({
+            return {
                 "unit_id": uid,
                 "title": u["title"],
                 "measures": [{"name": m,
@@ -770,7 +770,19 @@ def body(ctx: stage.Ctx) -> None:
                 "domain": domain,
                 "status": status,
                 "unresolved_reason": unresolved_reason,
-            })
+            }
+
+        for u in facts["usage"]:
+            try:
+                question = build_unit(u)
+            except OSError:
+                raise
+            except Exception as exc:
+                dropped.append({"unit_id": u["unit_id"], "reason": "question_error",
+                                "detail": f"Question could not be built ({type(exc).__name__})."})
+            else:
+                if question is not None:
+                    units.append(question)
         return units, dropped
 
     units, dropped = [], []

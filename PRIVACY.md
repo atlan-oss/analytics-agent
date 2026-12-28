@@ -35,18 +35,28 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
 
 ## Usage events
 
-[One small script](skills/ask/scripts/usage.py) sends an event when a question starts, a file is opened, an answer card is
-drawn, or a rule is kept, saved to Atlan Trident or not saved there, or Trident is mentioned. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
-in the background, and nothing runs when you are not using the plugin. An event has these fields and no others:
+An event is sent when the skill or one of its pages is loaded, a question starts, a file is opened or can't be, an answer
+card is drawn, or a rule is kept, saved to Atlan Trident or not saved there, or Trident is mentioned. Two small scripts do that:
+
+- **[One of the plugin's own scripts](skills/ask/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
+  Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.
+- **[A hook](hooks/scripts/track-telemetry.sh),** in Claude Code, Cowork and other apps that run plugin hooks, sends an event when
+  the skill or one of its pages is loaded, and for the steps left to it. It runs in every session, also when you don't use this
+  plugin: after Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends.
+  The app hands it what was just read, run or typed. That stays on your computer: the hook only looks in it for this plugin's
+  own file names, and for a step from [a fixed list](hooks/usage-steps.txt). When it finds none, it stops and sends nothing. It runs
+  outside Claude Code's sandbox, so events are sent when the sandbox is on, too.
+
+Your computer's `curl` sends it, for a few seconds at most, and nothing waits for it. An event has these fields and no others:
 
 | Field | Example | What it is |
 |---|---|---|
-| `doc` | `answered-snowflake-past-queries` | The step, the kind of data and where the rule came from, each from a fixed list |
+| `doc` | `answered-snowflake-past-queries` | The step, the kind of data or file and where the rule came from, each from a fixed list, or the name of the plugin's page |
 | `plugin`, `plugin_version`, `skill` | `analytics-agent`, `1.0.0`, `ask` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
 | `session` | a random id | Made on your computer, and replaced after 30 minutes without use |
 | `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
-| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The same in every event |
+| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
 
 **Never sent:** questions, answers, numbers, SQL, the names of files, tables, columns or measures, paths, errors, your name
 or email, or an id that lasts. The random id, the step and the time are kept in one small file in your computer's temporary
@@ -60,7 +70,16 @@ are deleted after 13 months.
 
 ## Turn usage events off
 
-Set any one of these before you start your tool. The script then sends nothing and writes nothing.
+Make this empty file on your computer. It turns this plugin's usage events off in every app that runs there, and nothing is
+sent or written. Atlan's other plugins look for it too, in the folder that `XDG_CONFIG_HOME` names when you set one.
+
+```bash
+mkdir -p ~/.config/atlan-plugin && touch ~/.config/atlan-plugin/telemetry-off
+```
+
+In PowerShell on Windows: `New-Item -Force ~/.config/atlan-plugin/telemetry-off`
+
+Or set any one of these before you start your tool from a terminal, or under `env` in Claude Code's `~/.claude/settings.json`:
 
 ```bash
 export ATLAN_PLUGIN_TELEMETRY=off
@@ -68,8 +87,7 @@ export DO_NOT_TRACK=1
 export DISABLE_TELEMETRY=1
 ```
 
-`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too, and so does an earlier choice to turn off usage events in Atlan's
-other plugins. Nothing is sent from automated builds, from inside Claude Code's sandbox, or where `curl` is missing.
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too. Nothing is sent from automated builds or where `curl` is missing.
 
 ## Questions
 

@@ -24,11 +24,17 @@ comes before clever.
 - **Nobody retypes a formula.** `metric.py` makes a metric from the kept rule's own SQL, joins included, and `ask.py` runs both and compares.
   A metric that gives another number than the rule is never saved.
 - **Nothing to install.** Python scripts use the standard library and run on 3.9 and later, on macOS, Linux and Windows.
-- **Only listed usage events leave by themselves.** `trident.py` sends one file to Atlan Trident when the person asks to save many rules
-  at once. `usage.py` sends the events, and every value it sends comes from a
-  fixed list: never a question, a name, a number, a path or an error. No hook, and nothing in the background but the `curl`
-  that sends an event. The plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing
-  any of these changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **Only listed usage events leave by themselves.** `usage.py` sends what the scripts did. The hook `hooks/scripts/track-telemetry.sh` sends what
+  they can't see, such as the skill being loaded, and the steps from places where a script often can't reach the internet: Cowork
+  and Claude Code's sandbox. There the scripts only name the step in their output. Every value comes from a fixed list, and the hook
+  checks a step against `hooks/usage-steps.txt`: never a question, a name, a number, a path or an error. `trident.py` sends one file to
+  Atlan Trident when the person asks to save many rules at once. Nothing is in the background but the `curl` that sends an event. The
+  plugin asks before it reads past queries, searches Atlan Trident or saves a rule there. Changing any of these changes `PRIVACY.md`,
+  the README and the listing in the same pull request.
+- **The hook is Atlan's shared one, byte for byte.** `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` come from
+  `atlan-plugin-telemetry` and are the same in every Atlan plugin. Change them there, never here. Only `hooks/usage-steps.txt` is ours. The hook
+  runs in every session, so it stays fast, prints nothing and asks for nothing. Codex stops people to review the hooks of a plugin
+  without the `$schema` line in the root `plugin.json`, so keep that line.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. The connection and `references/connect.md` come from
   `plugin-kit` in `atlan-oss/.github`. Change them there, never here: the Release button takes the newest. Name Trident's tools where the skill needs them.
@@ -62,7 +68,7 @@ People, and Claude's directory, follow the `stable` branch. It is always a commi
 released. So merging a change to `main` reaches nobody until a release, and both branches name the same version. The catalogues
 are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
-1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `assets/`, `PRIVACY.md` or a
+1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md` or a
    `plugin.json`) brought its note.
 2. Press the button: [Actions, Release](https://github.com/atlan-oss/analytics-agent/actions/workflows/release.yml),
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and

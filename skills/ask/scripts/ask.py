@@ -1288,8 +1288,12 @@ def parse(arguments):
 
 
 def step_reached(options, reply):
+    if not options:
+        return None
     if options.command == "open":
-        return f"opened-{reply['source']['kind']}"
+        return usage.opened(reply["source"]["kind"], options.paths) if reply["ok"] else usage.not_opened(options.paths)
+    if not reply["ok"]:
+        return None
     return {"find": "asked", "save": "rule-replaced" if "replaced" in reply else "rule-kept",
             "mention-trident": "trident-mentioned", "trident": "rule-not-shared" if reply.get("trident") == "no" else "rule-shared",
             }.get(vars(options).get("action"))
@@ -1298,6 +1302,7 @@ def step_reached(options, reply):
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    options = None
     try:
         options = parse(sys.argv[1:])
         reply = options.run(project_folder(options.project), options)
@@ -1305,9 +1310,9 @@ def main():
         reply = {"ok": False, "error": str(error), **{key: value for key, value in error.details.items() if value}}
     except (OSError, sqlite3.Error) as error:
         reply = {"ok": False, "error": f"{error}"}
-    print(json.dumps(reply, ensure_ascii=False, separators=(",", ":")), flush=True)
-    if reply["ok"]:
-        usage.report(step_reached(options, reply))
+    step = step_reached(options, reply)
+    print(json.dumps({**reply, **usage.for_the_hook(step)}, ensure_ascii=False, separators=(",", ":")), flush=True)
+    usage.report(step)
     return 0 if reply["ok"] else 1
 
 

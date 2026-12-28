@@ -1,0 +1,1 @@
+asked|opened-(csv|excel|sqlite)|not-opened-(csv|sqlite|excel|parquet|json|pdf|other)|answered(-(snowflake|databricks|warehouse|file))?(-(person|saved|official|trident|past-queries|project-file|tables))?|rule-(kept|replaced|shared|not-shared)|trident-mentioned

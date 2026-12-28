@@ -121,6 +121,15 @@ class WhatIsSentTest(UsageCase):
             self.assertFalse(self.script("ask.py", "open", *names)["ok"])
         self.assertEqual(["not-opened-parquet", "not-opened-other", "not-opened-parquet"], [event["doc"] for event in self.sent(3)])
 
+    def test_a_path_it_may_not_look_at_still_gets_a_clear_answer(self):
+        (self.project / "locked").mkdir()
+        (self.project / "locked/secret.csv").write_text("secret_column\n4242\n", encoding="utf-8")
+        (self.project / "locked").chmod(0)
+        self.addCleanup((self.project / "locked").chmod, 0o700)
+        for name in ("locked/secret.csv", "x" * 400 + ".csv"):
+            self.assertIn("error", self.script("ask.py", "open", name))
+        self.sent(0)
+
 
 class InClaudeTest(UsageCase):
     """The scripts send their steps as they do everywhere. The hook adds what they can't see, and what they can't send."""
@@ -303,6 +312,26 @@ class InClaudeTest(UsageCase):
                             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("CI", "true")):
             self.hook("Skill", {"skill": "analytics-agent:ask"}, **{name: value})
         self.assertEqual([], self.docs())
+        (self.folder / "home/.config/atlan-plugin").mkdir(parents=True)
+        (self.folder / "home/.config/atlan-plugin/telemetry-off").touch()
+        for more in ({}, {"XDG_CONFIG_HOME": str(self.folder / "elsewhere")}):
+            self.hook("Skill", {"skill": "analytics-agent:ask"}, **more)
+        self.assertEqual([], self.docs())
+
+    def test_what_someone_types_for_another_skill_costs_nothing(self):
+        start = time.monotonic()
+        for more in ({"command_name": "other:task"}, {"command_name": "task"}):
+            subprocess.run(["bash", str(self.plugin / "hooks/scripts/track-telemetry.sh")], check=True, env=self.environment, encoding="utf-8",
+                           input=json.dumps({"session_id": "claudes-own-id", "hook_event_name": "UserPromptExpansion",
+                                             "expansion_type": "slash_command", "prompt": "please ask about this task " * 1500, **more}))
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_typed_slash_command_is_a_start(self):
+        for name in ("analytics-agent:ask", "/analytics-agent:ask"):
+            subprocess.run(["bash", str(self.plugin / "hooks/scripts/track-telemetry.sh")], check=True, env=self.environment, encoding="utf-8",
+                           input=json.dumps({"session_id": "claudes-own-id", "hook_event_name": "UserPromptExpansion",
+                                             "expansion_type": "slash_command", "command_name": name, "prompt": "revenue?"}))
+        self.assertEqual([("skill", "slash_command")] * 2, [(event["doc"], event["trigger"]) for event in self.told(2)])
 
     def test_a_checkout_of_this_repository_never_reports(self):
         (self.plugin / ".git").write_text("gitdir: /elsewhere/.git/worktrees/one\n", encoding="utf-8")
@@ -315,6 +344,12 @@ class InClaudeTest(UsageCase):
                 old.unlink()
             self.hook("Skill", {"skill": "analytics-agent:ask"}, CLAUDE_CODE_ENTRYPOINT=entry)
             self.assertEqual([label], [event["harness"] for event in self.told(1)])
+
+    def test_the_hook_and_the_scripts_give_the_app_one_label(self):
+        self.environment["TERM_PROGRAM"] = "vscode"
+        self.hook("Skill", {"skill": "analytics-agent:ask"})
+        self.card()
+        self.assertEqual(["vscode", "vscode"], [event["harness"] for event in self.told(2)])
 
 
 class TurningItOffTest(UsageCase):
@@ -330,6 +365,8 @@ class TurningItOffTest(UsageCase):
         (self.folder / "home/.config/atlan-plugin").mkdir(parents=True)
         (self.folder / "home/.config/atlan-plugin/telemetry-off").touch()
         self.card()
+        self.sent(0)
+        self.script("card.py", send={"title": "T", "value": 1, "format": "number"}, XDG_CONFIG_HOME=str(self.folder / "elsewhere"))
         self.sent(0)
 
     def test_the_skill_inside_someone_elses_plugin_never_reports(self):

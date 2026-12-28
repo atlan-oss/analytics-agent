@@ -58,8 +58,8 @@ are deleted after 13 months.
 
 ## Turn usage events off
 
-Make this empty file on your computer. It turns usage events off for all of Atlan's plugins, in every app that runs there, and
-nothing is sent or written.
+Make this empty file on your computer. It turns this plugin's usage events off in every app that runs there, and nothing is
+sent or written. Atlan's other plugins look for it too, in the folder that `XDG_CONFIG_HOME` names when you set one.
 
 ```bash
 mkdir -p ~/.config/atlan-plugin && touch ~/.config/atlan-plugin/telemetry-off

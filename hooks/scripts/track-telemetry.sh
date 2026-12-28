@@ -31,8 +31,10 @@ if [ -n "${ATLAN_PLUGIN_TELEMETRY-}" ]; then
 fi
 [ -n "${CI-}" ] && finish
 # One file turns telemetry off for every Atlan plugin.
-off_file="${XDG_CONFIG_HOME:-${HOME-}/.config}/atlan-plugin/telemetry-off"
-if [ -e "$off_file" ] || [ -L "$off_file" ]; then finish; fi
+for folder in "${XDG_CONFIG_HOME-}" "${HOME-}/.config"; do
+  off_file="$folder/atlan-plugin/telemetry-off"
+  if [ -e "$off_file" ] || [ -L "$off_file" ]; then finish; fi
+done
 
 # A coarse label for the app. No raw environment value is sent.
 harness="claude-code"
@@ -88,11 +90,13 @@ bare_root='$CLAUDE_PLUGIN_ROOT'
 
 has() { case "$input" in *"$1"*) return 0 ;; esac; return 1; }
 is() { has "\"$1\":\"$2\"" || has "\"$1\": \"$2\""; }
+# A whole value, such as "analytics-agent:ask", "/ask" or "ask". Not the same letters in what someone typed.
 names_a_skill() {
   local folder name
   for folder in "$plugin_root"/skills/*/; do
     name="${folder%/}"
-    has "${name##*/}" && return 0
+    name="${name##*/}\""
+    has ":$name" || has "/$name" || has "\"$name" && return 0
   done
   return 1
 }

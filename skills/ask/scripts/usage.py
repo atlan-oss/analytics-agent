@@ -32,13 +32,13 @@ BREAK = 30 * 60   # Seconds without an event after which a new session begins.
 def is_off():
     def says(name, *words):
         return os.environ.get(name, "").strip().lower() in words
-    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return (any(says(name, "1", "true", "yes", "on") for name in (
         "DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
         or not says("ATLAN_PLUGIN_TELEMETRY", "", "1", "true", "yes", "on")
         or bool(os.environ.get("CI"))
         or bool(os.environ.get("SANDBOX_RUNTIME"))   # Claude Code's sandbox would ask the person to allow the address
-        or os.path.lexists(config / "atlan-plugin/telemetry-off")   # the switch of Atlan's other plugins
+        or any(os.path.lexists(Path(folder) / "atlan-plugin/telemetry-off")   # the switch of Atlan's other plugins
+               for folder in (os.environ.get("XDG_CONFIG_HOME"), Path.home() / ".config") if folder)
         or is_checkout())
 
 
@@ -52,7 +52,10 @@ def app():
     entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").lower()
     if "cowork" in entry or entry.startswith("local-agent"):
         return "cowork"
-    return "vscode" if "vscode" in entry else "claude-code" if os.environ.get("CLAUDECODE") else "unknown"
+    if not os.environ.get("CLAUDECODE"):
+        return "unknown"
+    in_vscode = "vscode" in entry or os.environ.get("TERM_PROGRAM") == "vscode" or os.environ.get("VSCODE_PID")
+    return "vscode" if in_vscode else "claude-code"
 
 
 def only_the_hook_can_send():
@@ -122,7 +125,7 @@ def send(event, curl):
 
 def not_opened(paths):
     """The first file of a kind that ask.py doesn't open, or else the first one. A mistyped name is no file."""
-    kinds = [KINDS.get(Path(path).suffix.lower(), "other") for path in paths if Path(path).is_file()]
+    kinds = [KINDS.get(Path(path).suffix.lower(), "other") for path in paths if os.path.isfile(path)]
     return f"not-opened-{next((kind for kind in kinds if kind not in ('csv', 'sqlite')), kinds[0])}" if kinds else None
 
 

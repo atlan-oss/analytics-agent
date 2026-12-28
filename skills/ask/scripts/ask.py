@@ -1135,8 +1135,12 @@ def shown(columns, rows):
     return {"columns": columns, "rows": [[plain(value) for value in row] for row in rows[:5]]}
 
 
+# What says that a rule is about other data: a warehouse by name, or a table or file with a dot in its name, as in PUBLIC.ORDERS.
+ELSEWHERE = re.compile(r"snowflake|databricks|big ?query|redshift|postgres|warehouse|\w\.[^\W\d]", re.I)
+
+
 def why_not_here(project, rule):
-    """Why a rule is not run on the open data. Only its source can say that it belongs to it: a warehouse can have a table of the same name."""
+    """Why a rule is not run on the open data. A warehouse can have a table of the same name, and only the rule's source can say so."""
     try:
         source = opened(project)[0]
     except AskError as error:
@@ -1145,7 +1149,7 @@ def why_not_here(project, rule):
     for name in (source["name"], *(Path(file["path"]).name for file in source["files"])):
         if re.search(rf"(?<![\w.-]){re.escape(unicodedata.normalize('NFC', name))}(?!\w)", said, re.I):
             return None
-    return "The rule's source names no file that is open here, so the rule was not run."
+    return "The rule's source names other data than the files that are open here, so the rule was not run." if ELSEWHERE.search(said) else None
 
 
 def try_rule(project, rule):

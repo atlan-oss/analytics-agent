@@ -426,7 +426,7 @@ class KeptRuleTest(MetricCase):
             reply = self.bad("definitions", "save", send={"name": "Average", "meaning": "x", "sql": sql, "source": "shop.db"})
             self.assertIn("not kept", reply["error"], sql)
         self.assertEqual(["orders.amount"], self.bad("definitions", "save", send={
-            "name": "Average", "meaning": "x", "sql": "SELECT avg(amont) FROM orders", "source": "orders in shop.db"})["did_you_mean"][:1])
+            "name": "Average", "meaning": "x", "sql": "SELECT avg(amont) FROM orders", "source": "orders"})["did_you_mean"][:1])
         self.assertEqual([], self.good("definitions", "list")["definitions"])
 
     def test_a_change_shows_the_number_before_and_after(self):
@@ -448,16 +448,21 @@ class KeptRuleTest(MetricCase):
             self.assertNotIn("gives", reply)
             self.assertIn("not_run", reply, "so nobody thinks that it was tried")
 
+    def test_a_rule_that_can_not_work_is_never_kept_however_its_source_is_described(self):
+        for source in ("shop.db", "orders", "September sales export"):
+            reply = self.bad("definitions", "save", send={"name": "Sales", "meaning": "x", "sql": "SELECT sum(amont) FROM orders", "source": source})
+            self.assertIn("not kept", reply["error"], source)
+
     def test_a_rule_for_other_data_is_not_run_on_a_local_file_with_the_same_table(self):
-        for source in ("Snowflake, SALES.PUBLIC.ORDERS", "the orders table in the warehouse", "old_shop.db", "September sales export"):
+        for source in ("Snowflake, SALES.PUBLIC.ORDERS", "the orders table in the warehouse", "public.orders", "old_shop.db", "old shop.csv, September"):
             reply = self.keep("SELECT sum(amount) FROM orders", "Sales", source=source)
             self.assertNotIn("gives", reply, source)
-            self.assertIn("names no file that is open here", reply["not_run"])
+            self.assertIn("other data than the files that are open here", reply["not_run"])
             error = self.ask_for("Sales")["error"]
             self.assertIn("dialect", error, source)
-            self.assertIn("names no file that is open here", error)
+            self.assertIn("other data than the files that are open here", error)
             self.assertTrue(self.ask_for("Sales", dialect="snowflake")["ok"])
-        for source in ("shop.db", "the orders in /data/Shop.db, September"):
+        for source in ("shop.db", "the orders in /data/Shop.db, September", "orders", "September sales export", "Q3 numbers, v1.2"):
             self.assertEqual([[1259.0]], self.keep("SELECT sum(amount) FROM orders", "Sales", source=source)["gives"]["rows"], source)
             self.assertTrue(self.ask_for("Sales")["same_number"])
 

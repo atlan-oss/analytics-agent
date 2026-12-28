@@ -29,7 +29,7 @@ MONTH, DAY = "(?:0[1-9]|1[0-2])", "(?:0[1-9]|[12]\\d|3[01])"
 DATES = [re.compile(form, re.I) for form in (
     rf"['\"](?!1899-12-30)((?:19|20)\d\d-{MONTH}(?:-{DAY})?)(?!\d)[^'\"]*['\"]", rf"['\"]((?:19|20)\d\d{MONTH}{DAY})['\"]",
     r"\bdate(?:_from_parts|fromparts)?\s*\(\s*((?:19|20)\d\d\s*,\s*\d+\s*,\s*\d+)\s*\)",
-    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*['\"]%Y['\"]\s*,[^()]*\)|(?<!per_)year\b[\"`\]]?)"
+    r"(?:\byear\s*\([^()]*\)|\bextract\s*\(\s*year\b[^()]*\)|strftime\s*\(\s*['\"]%Y['\"]\s*,[^()]*\)|(?<!\w)(?:(?:fiscal|financial|calendar|order|sales|invoice|report(?:ing)?|fy)_)?year\b[\"`\]]?)"
     r"\s*(?:[<>=!]+|(?:not\s+)?(?:in\s*\(|between\b))\s*['\"]?((?:19|20)\d\d)\b")]
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Functions that do something, or reach another server, although they stand in a SELECT.
@@ -41,17 +41,18 @@ ACTS = re.compile(r"\bsystem\$|\bpg_(?:terminate|cancel|reload|rotate|switch|pro
 WRITES = re.compile(r"(?:\b|(?<=\d))(?:into\b|delete\s+from\b|update\s+[\w.$]+\s+set\b|exec(?:ute)?\s+(?:\w+\s*\.|[sx]p_|\()"
                     r"|(?:drop|alter|create|truncate)\s+(?:table|view|index|proc\w*|function|trigger|schema|database|user|login|role|sequence|type)\b)"
                     r"|[()]\s*(?:insert|update|delete|merge)\s+\w|->>\s*(?:select|with|insert|update|delete|merge|create|drop|alter|call|show)\b", re.I)
-# A second statement. Other words are a remark: "net; no tax", where one tool knows that comment and another doesn't.
-ANOTHER = re.compile(r";\s*(?:[^\s\w]|[\d_]|(?:abort|add|alter|analyze|attach|backup|begin|bulk|cache|call|change|checkpoint|clone|cluster|comment|commit|copy"
+# A second statement starts with one of these words. Anything else behind a ";" is a remark, or part of a text.
+ANOTHER = re.compile(r";[\s(]*(?:[!@\[]|(?:abort|add|alter|analyze|attach|backup|begin|bulk|cache|call|change|checkpoint|clone|cluster|comment|commit|copy"
                      r"|create|dbcc|deallocate|declare|delete|deny|detach|disable|discard|do|drop|enable|exec|execute|explain|export|flush|force|get|grant"
                      r"|handler|if|import|insert|install|kill|listen|load|lock|merge|msck|notify|optimize|pragma|prepare|purge|put|reassign|reconfigure"
                      r"|refresh|reindex|remove|rename|repair|replace|reset|restart|restore|revoke|rollback|select|set|shutdown|signal|start|stop|sync"
                      r"|truncate|undrop|uninstall|unload|unset|update|upsert|use|vacuum|while|with|xa)\b)", re.I)
-# Quotes and comments that every tool reads in the same way, and then what only some know: BigQuery's three quotes, names in backticks or brackets,
-# and other comments. One that never ends goes to the end. MySQL wants a space after --, and runs what stands in /*! ... */.
-EVERYWHERE = r"""'(?:[^']|'')*(?:'|\Z)|"(?:[^"]|"")*(?:"|\Z)|--(?!\S)[^\n]*|/\*"""
-SOMEWHERE = (("'''", r"'''.*?(?:'''|\Z)"), ('"""', r'""".*?(?:"""|\Z)'), ("`", r"`[^`]*(?:`|\Z)"),
-             (r"\[", r"\[[^\]]*(?:\]|\Z)", r"\[(?:[^\]]|\]\])*(?:\]|\Z)"), ("#", r"#[^\n]*"), ("//", r"//[^\n]*"), (r"--\S", r"--[^\n]*"))
+# Quotes, in the ways that tools read them: with or without a backslash that keeps the next sign, and then what only some know: BigQuery's three quotes,
+# names in backticks or brackets, texts between $$ or $name$, and other comments. One that never ends goes to the end.
+SINGLE, DOUBLE = (r"'(?:[^']|'')*(?:'|\Z)", r"'(?:[^'\\]|\\.|'')*(?:'|\Z)"), (r'"(?:[^"]|"")*(?:"|\Z)', r'"(?:[^"\\]|\\.|"")*(?:"|\Z)')
+SOMEWHERE = (("'''", r"'''.*?(?:'''|\Z)", r"'''(?:[^\\]|\\.)*?(?:'''|\Z)"), ('"""', r'""".*?(?:"""|\Z)', r'"""(?:[^\\]|\\.)*?(?:"""|\Z)'), ("`", r"`[^`]*(?:`|\Z)"),
+             (r"\[", r"\[[^\]]*(?:\]|\Z)", r"\[(?:[^\]]|\]\])*(?:\]|\Z)"), ("#", r"#[^\n]*"),
+             (r"\$(?!\d)[^\s$]*\$", r"\$\$.*?(?:\$\$|\Z)", r"\$(?P<tag>(?!\d)[^\s$]*)\$.*?(?:\$(?P=tag)\$|\Z)"), ("//", r"//[^\n]*"))
 WHY_PLAIN = ("A metric is one number from one plain SELECT ... FROM ... WHERE, and this rule {}. Write a version that gives exactly the same "
              "result, with any steps as a subquery inside FROM, and send it as sql. The kept rule stays as it is.")
 
@@ -227,7 +228,7 @@ def outside(sql, start, nested):
     """The text without its comments, and with _ for each quote. `start` finds where they begin. In some tools a comment can hold another one."""
     code, at = [], 0
     for found in iter(lambda: start.search(sql, at), None):
-        code += sql[at:found.start()], " _ " if found[0][0] in "'\"`[" else " "
+        code += sql[at:found.start()], " _ " if found[0][0] in "'\"`[$" else " "
         at, depth = found.end(), int(found[0] == "/*")
         while depth:
             mark = re.compile(r"/\*|\*/" if nested else r"\*/").search(sql, at)
@@ -236,24 +237,29 @@ def outside(sql, start, nested):
 
 
 def readings(sql):
-    """What stands outside quotes and comments, once for each way in which a tool can read them."""
-    for chosen in product(*([None, *forms] for mark, *forms in SOMEWHERE if re.search(mark, sql))):
-        start = re.compile("|".join([*filter(None, chosen), EVERYWHERE]), re.S)
-        for nested in (False, True) if "/*" in sql else (False,):
-            yield outside(sql, start, nested).strip().rstrip("; \t\r\n")
+    """What stands outside quotes and comments, once for each way in which a tool can read them, and whether // begins a comment in it."""
+    quotes = [*zip(SINGLE, DOUBLE), (SINGLE[1], DOUBLE[0])] if re.search(r"\\['\"]", sql) else [(SINGLE[0], DOUBLE[0])]
+    for *chosen, slashes in product(*([None, *forms] for mark, *forms in SOMEWHERE[:-1] if re.search(mark, sql)),
+                                    [None, SOMEWHERE[-1][1]] if "//" in sql else [""]):
+        for pair in quotes:
+            start = re.compile("|".join([*filter(None, (*chosen, slashes)), *pair, r"--[^\n]*", r"/\*"]), re.S)
+            for nested in (False, True) if "/*" in sql else (False,):
+                yield outside(sql, start, nested).strip().rstrip("; \t\r\n"), slashes is not None
 
 
 def only_reads(sql):
-    """Whether this is one SELECT that only reads. It can come from someone else, and every tool reads quotes and comments in its own way, so no tool may
-    find more in it. What the text alone can't tell is refused: a quote after a backslash, and the $$ or $name$ of PostgreSQL and Snowflake."""
-    if re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"\\['\"`\r\n]|\$(?:(?!\d)(?:\w|[^\x00-\x7f])+)?\$|/\*M?!|\r(?!\n)", sql):
+    """Whether this is one SELECT that only reads. It can come from someone else, and every tool reads quotes and comments in its own way. So it is refused
+    when any of them would find something more in it, and never for a remark or a text that is only written unusually."""
+    if re.search(r"^\s*(?:!|SQL\s*$)", sql, re.M) or re.search(r"\\[\r\n]|/\*M?!|(?:--|#|//)[^\n]*\r(?!\n)", sql):
         return False
     codes = set(readings(sql))
-    begins = {(re.match(r"[(\s]*(\w*)", code)[1].lower(), ";" in code) for code in codes}
+    begins = {(re.match(r"[(\s]*(\w*)", code)[1].lower(), ";" in code) for code, _ in codes}
     named = " ".join(name + "(" for name in re.findall(r"""["`\[]([\w$]+)["`\]]\s*\(""", sql))   # "a function"(1)
     # Where a tool finds no word at the start, it doesn't know the comment that comes first, and runs nothing.
     return bool(begins & {("select", False), ("with", False)}) and {word for word, _ in begins} <= {"select", "with", ""} and not any(
-        "\\" in code or ANOTHER.search(code) or WRITES.search(code) or ACTS.search(code) for code in (*codes, named))
+        re.search(r"(?:^|\s)\\[a-z!]", code, re.I) or ANOTHER.search(code) for code, _ in codes) and not any(
+        # A tool that divides with // has no other way to write into something, so there a remark such as "// converted into EUR" is no danger.
+        WRITES.search(code) or ACTS.search(code) for code in (*(code for code, remarks in codes if remarks), named))
 
 
 def check_shareable(rule, metadata, allowed):

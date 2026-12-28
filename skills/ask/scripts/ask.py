@@ -1059,7 +1059,8 @@ def safe_to_follow(item):
     if all(metric.only_reads(query["sql"]) for query in queries_in(item)):   # a file someone else wrote can hold anything
         return item
     return {**{field: value for field, value in item.items() if field not in ("sql", "broken_down")},
-            "refused": "Its SQL is not plainly one SELECT that only reads, so it was left out. Tell the person, and don't run it."}
+            "refused": "Its SQL can be read as more than one SELECT that only reads, so it was left out. It is still in definitions.json. Ask the person "
+                       "to look at it there, and to keep the rule again without its remarks or whatever follows a semicolon."}
 
 
 def write_definitions(project, items):
@@ -1081,7 +1082,7 @@ def with_name(items, name):
 
 
 def check_definition(given):
-    unknown = sorted(set(given) - set(DEFINITION_FIELDS) - {"rules", "date", "offer_to_share"})
+    unknown = sorted(set(given) - set(DEFINITION_FIELDS) - {"rules", "date"})
     if unknown:
         raise AskError(f"A definition cannot hold {', '.join(unknown)}.", fields=[*DEFINITION_FIELDS, "rules"])
     for field, longest in DEFINITION_FIELDS.items():
@@ -1091,7 +1092,7 @@ def check_definition(given):
     if "sql" not in given and "formula" not in given:
         raise AskError("Give the sql or the formula.")
     if "sql" in given and not metric.only_reads(given["sql"]):
-        raise AskError("sql must be one SELECT that only reads.")
+        raise AskError("sql must be one SELECT that only reads. If it is, a remark in it reads like a command: send it without its remarks.")
     rules = given.get("rules", {})
     if not isinstance(rules, dict) or set(rules) - {"filters", "exclusions", "date_column"}:
         raise AskError("rules can hold filters, exclusions and date_column, and nothing else such as "
@@ -1396,7 +1397,7 @@ def list_definitions(project, items, words=None):
     while len(found) > 1 and length(found) > MAX_REPLY - 5000:
         found.pop()
     offer = any(map(can_be_shared, found)) and may_offer_to_share(project)
-    return {"ok": True, "definitions": [item if can_be_shared(item) else {**item, "offer_to_share": False} for item in found],
+    return {"ok": True, "definitions": found,
             "all_names": [item["name"] for item in items], "offer_to_share": offer, "trident_mentioned": mentioned_file(project).exists()}
 
 

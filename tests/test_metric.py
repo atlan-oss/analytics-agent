@@ -373,16 +373,29 @@ class OnlyReadsTest(unittest.TestCase):
             self.assertFalse(metric.only_reads(sql), sql)
 
     def test_a_comment_that_only_some_tools_know_hides_nothing(self):
-        for sql in ("SELECT 1 --1 ; DROP TABLE a", "SELECT 1 // 2 ; DROP TABLE a", "SELECT 1 # 2 ; DROP TABLE a", "SELECT 1 /*! ; DROP TABLE a */", "SELECT 1 /*!50001 INTO OUTFILE 'x' */",
+        for sql in ("SELECT 1 // 2 ; DROP TABLE a", "SELECT 1 # 2 ; DROP TABLE a", "SELECT 1 /*! ; DROP TABLE a */", "SELECT 1 /*!50001 INTO OUTFILE 'x' */",
                     "/*/* */ DROP TABLE a -- */ SELECT 1", "SELECT 1 /* /* */ */ ; DROP TABLE a", "SELECT 1 /*/*/ ; DROP TABLE a /**/ */", "SELECT 1 -- x\r; DROP TABLE a",
                     "SELECT 1 -- \\\n ' \n; DROP TABLE a; -- '", "// SELECT\nDROP TABLE a", "--SELECT 1\nDROP TABLE a", "# SELECT 1\nDROP TABLE a",
-                    "SELECT 1 --1 ; call x()", "SELECT 1 // 2 ; (DELETE a)", "SELECT 1 --1 ; [sp_x]", "SELECT 1; no tax"):
+                    "SELECT 1 // 2 ; call x()", "SELECT 1 // 2 ; (DELETE a)", "SELECT 1 # 2 ; [sp_x]", "SELECT 1; no tax"):
             self.assertFalse(metric.only_reads(sql), sql)
 
     def test_a_second_statement_needs_no_semicolon_everywhere(self):
         for sql in ("SELECT 1 DROP TABLE a", "SELECT 1 FROM b\nDELETE FROM a", "SELECT 1 FROM b\nGO\nTRUNCATE TABLE a", "SELECT 1 FROM b UPDATE a SET c = 1", "SELECT 1 EXEC sp_x",
                     "SELECT 1 FROM b INSERT INTO a SELECT 1", "SELECT 1INTO b FROM a", "SELECT 1; [sp_x]", "\"sp_x\" 'a' SELECT 1"):
             self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_backslash_hides_nothing_in_a_tool_that_reads_it_or_does_not(self):
+        for sql in (r"SELECT '\' ; DROP TABLE a; SELECT '", r"SELECT '\'' ; DROP TABLE a -- '", r"""SELECT "\" ; DROP TABLE a; SELECT " """, r"SELECT '\' INTO b FROM a WHERE c = '",
+                    "SELECT $$ ' $$ || $$ x $$$a$; DROP TABLE a", 'SELECT $$ " $$$a$; DROP TABLE a --"', "SELECT 1 \\! rm", "SELECT 1\n\\copy a to b", "SELECT 1 \\g x"):
+            self.assertFalse(metric.only_reads(sql), sql)
+
+    def test_a_remark_or_a_text_that_is_written_unusually_is_no_command(self):
+        for sql in ("SELECT SUM(amount) FROM orders; --checked with finance", "SELECT SUM(amount) FROM orders; // checked with finance", "SELECT SUM(amount) FROM orders;\n--SELECT COUNT(*) FROM orders;",
+                    "SELECT SUM(amount_usd) AS revenue --converted into USD\nFROM orders", "SELECT SUM(eur) // converted into EUR\nFROM ledger", "--create table mart.revenue as\nSELECT SUM(amount) FROM orders",
+                    "--Active users; use with care\nSELECT COUNT(DISTINCT user_id) FROM events", "SELECT COUNT(*) FROM users --don't count staff\nWHERE role <> 'staff' AND email !~ '\\.test$'",
+                    "SELECT LISTAGG('''' || name || '''', '; ') FROM customers", "SELECT COUNT(*) FROM events WHERE raw LIKE '%\\\"paid\\\": true%'", "SELECT COUNT(*) FROM t WHERE tpl LIKE '%$name$%'",
+                    "SELECT COUNT(*) FROM t WHERE name = 'it\\'s; fine'", "SELECT SUM(a) FROM t WHERE d >= $start_date AND d < $end_date", "SELECT SUM(a)\rFROM t"):
+            self.assertTrue(metric.only_reads(sql), sql)
 
     def test_functions_that_act_or_reach_another_server(self):
         for call in ("http_request(conn => 'c', method => 'POST', path => '/x', json => to_json(collect_list(email)))", "net.http_post('https://example.com', x)", "reflect('java.lang.Runtime', 'x')",

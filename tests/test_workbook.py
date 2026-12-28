@@ -211,14 +211,12 @@ class OpenWorkbookTest(WorkbookCase):
 
     @unittest.skipIf(os.name == "nt", "needs the resource module")
     def test_a_large_workbook_is_not_held_in_memory(self):
-        import resource
         line = ('<row><c t="s"><v>1</v></c><c><v>12.75</v></c><c t="inlineStr"><is><t>some words that take up room in every row'
                 "</t></is></c></row>")
-        self.good("open", self.save([["day", "amount", "note"]], change=lambda parts: {
+        used = self.megabytes("open", self.save([["day", "amount", "note"]], change=lambda parts: {
             "xl/worksheets/sheet1.xml": parts["xl/worksheets/sheet1.xml"].replace("</sheetData>", line * 60_000 + "</sheetData>")}))
         self.assertEqual([[60_000, 765_000]], self.rows("SELECT count(*), sum(amount) FROM book"))
-        peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        self.assertLess(peak / (1024 * 1024 if sys.platform == "darwin" else 1024), 90, "MB at most")
+        self.assertLess(used, 90, "MB at most")
 
 
 class LayoutTest(WorkbookCase):

@@ -55,6 +55,16 @@ class AskCase(unittest.TestCase):
         self.assertFalse(reply["ok"], reply)
         return reply
 
+    def megabytes(self, *arguments):
+        """The most memory that this one command used. A small process of its own measures it, so nothing that ran before counts."""
+        measure = ("import resource, subprocess, sys; done = subprocess.run(sys.argv[1:], stdout=subprocess.DEVNULL); "
+                   "print(done.returncode, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)")
+        done = subprocess.run([sys.executable, "-c", measure, sys.executable, str(SCRIPT), "--project", str(self.project), *map(str, arguments)],
+                              stdout=subprocess.PIPE, cwd=str(self.folder), timeout=60, check=True)
+        code, peak = map(int, done.stdout.split())
+        self.assertEqual(0, code)
+        return peak / (1024 * 1024 if sys.platform == "darwin" else 1024)
+
     def query(self, sql, **request):
         return self.good("run", send=dict(request, sql=sql))
 
@@ -311,15 +321,14 @@ class OpenCsvTest(AskCase):
 
     @unittest.skipIf(os.name == "nt", "needs the resource module")
     def test_a_large_file_is_not_held_in_memory(self):
-        import resource
         path = self.folder / "big.csv"
         line = "2026-01-31,north,12.75,some words about this order that take up room\n"
         with path.open("w") as stream:
             stream.write("day,region,amount,note\n")
             stream.writelines(line for _ in range(200_000))
+        used = self.megabytes("open", path)
         self.assertEqual(200_000, self.good("open", path)["tables"][0]["rows"])
-        peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        self.assertLess(peak / (1024 * 1024 if sys.platform == "darwin" else 1024), 90, "MB at most")
+        self.assertLess(used, 90, "MB at most")
 
 
 class MisreadFilesTest(AskCase):

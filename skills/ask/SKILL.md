@@ -171,11 +171,11 @@ thing:
 "Is this how you calculate <measure>? I can keep it, so next time I use the same rule."
 Ask it once for each measure, never for an official definition or a metric from Trident.
 
-On a yes, save it with `ASK definitions save` and say where the file is: a team can commit it. Leave the question's own
+On a yes, save it with `ASK definitions save` and say where it is: a team can commit it. Leave the question's own
 dates and file names out of the rule, and put the currency in its meaning when you know it. For open files it runs the rule
 and refuses one that doesn't work: `gives` is the number without the question's window. When the reply also has `gave`, the
 number before a change, show both. `not_run` says why it wasn't tried, which is fine for a warehouse rule you ran there.
-The JSON on stdin:
+JSON on stdin, where a file's `source` is its name:
 
 ```json
 {"name": "On-time delivery rate", "meaning": "Share of finished jobs done within 7 days of the planned date.",

@@ -70,9 +70,10 @@ For one rule, which the person confirmed and which is saved in the project. When
    - `dimensions`: the breakdowns that people will want, such as the one on the card, each as its name and its column in the rule's tables. For one from
      another table, also send `sql`: the rule with that table added by a `LEFT JOIN`. It is refused when that changes the number.
    - `dialect`: the warehouse. Leave it out for files: then the script runs the rule and the metric, and refuses when they differ.
-   - **For a warehouse**, `compare` in the reply holds both queries, and under `breakdowns` one more for each breakdown. Run them all before you
-     save. When the two don't give the same result, save nothing, and say that this rule can't be shared as a metric yet. When a
-     breakdown fails, correct its column or leave it out, and make the metric again.
+   - **For a warehouse**, `compare` in the reply holds both queries, one that tries the date column (`window`), and under `breakdowns` one more
+     for each breakdown. Run them all before you save. When the two don't give the same result, save nothing, and say that this rule can't
+     be shared as a metric yet. When `window` fails, correct the rule's `date_column`. When a breakdown fails, correct its column or leave
+     it out. Then make the metric again.
    - `value`: when the rule gives several numbers, such as a rate and its two parts, the column that is the measure. A metric is one number. `compare` then
      says which `column` of the rule to look at.
    - An error says what to change. A rule with steps (`WITH`) needs the same calculation as one plain SELECT, in `sql`.

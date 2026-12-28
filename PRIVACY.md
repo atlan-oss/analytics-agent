@@ -33,7 +33,7 @@ usage events, so that we can see whether it works for people, and you can [turn 
   workspace may see it right away.
   If you choose a warehouse that your company connected in Trident, the queries for your questions go through Trident, and so do the
   rows that come back. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as
-  "Share a metric with the team".
+  "Share a metric with the team". The record holds neither the queries nor the rows.
 - **The Atlan Trident link:** when you aren't signed in to Trident, it shows one line about it with a link, once for each project, the first time you
   use a rule you kept. If you select the link, your browser goes through the address below, which Atlan runs, and on to
   atlan.com/trident. Atlan stores the plugin's name, the link's position, whether it was a browser or a bot, the time, and the country, network number and

@@ -1,0 +1,159 @@
+"""Releasing the engine that Atlan's analytics plugins share: built once, checked against its source, published once."""
+import hashlib
+import io
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import release_engine as engine  # noqa: E402
+
+VERSION = '1.1.0'
+SOURCE = {'src/metrics_agent/__init__.py': 'x = 1\n', 'src/metrics_agent/data/rules.json': '{}\n', 'LICENSE': 'Apache\n', 'README.md': 'Engine\n',
+          'pyproject.toml': f'[project]\nname = "atlan-analytics-engine"\nversion = "{VERSION}"\n'}
+
+
+class Release(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for name, text in SOURCE.items():
+            self.write('engine/' + name, text)
+        self.write('.gitignore', '*.pyc\n')
+        for command in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c',
+                                                         'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x']):
+            subprocess.run(['git', *command], cwd=self.root, check=True)
+        self.dist = self.root / 'dist'
+        self.dist.mkdir()
+        self.wheel = self.dist / f'atlan_analytics_engine-{VERSION}-py3-none-any.whl'
+        self.sdist = self.dist / f'atlan_analytics_engine-{VERSION}.tar.gz'
+        self.build()
+        self.online, self.calls = {}, []
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+
+    def build(self, extra=None):
+        """What hatchling makes of the source, with something else in it if a test says so."""
+        files = {**SOURCE, **(extra or {})}
+        info = f'atlan_analytics_engine-{VERSION}.dist-info/'
+        with zipfile.ZipFile(self.wheel, 'w') as made:
+            for name, text in files.items():
+                if name.startswith('src/'):
+                    made.writestr(name[4:], text)
+            for name in ('METADATA', 'RECORD', 'WHEEL'):
+                made.writestr(info + name, name)
+            made.writestr(info + 'licenses/LICENSE', files['LICENSE'])
+        with tarfile.open(self.sdist, 'w:gz') as made:
+            for name, text in {**files, 'PKG-INFO': 'x', '.gitignore': '*.pyc\n'}.items():
+                member = tarfile.TarInfo(f'atlan_analytics_engine-{VERSION}/{name}')
+                member.size = len(text.encode())
+                made.addfile(member, io.BytesIO(text.encode()))
+
+    def run_gh(self, *arguments):
+        """The gh command line tool, as far as a release uses it."""
+        self.calls.append(arguments)
+        kind, tag = arguments[1], arguments[2]
+        if kind == 'view':
+            return self.online.get(tag)
+        if kind == 'delete':
+            del self.online[tag]
+        elif kind == 'create':
+            files = [Path(name) for name in arguments[3:] if (self.root / name).is_file()]
+            self.online[tag] = {'isDraft': '--draft' in arguments, 'files': {path.name: path.read_bytes() for path in files}}
+        elif kind == 'edit':
+            self.online[tag]['isDraft'] = False
+        return ''
+
+    def fetch(self, tag, name):
+        self.assertFalse(self.online[tag]['isDraft'], 'a draft can not be downloaded')
+        return self.online[tag]['files'][name]
+
+    def publish(self):
+        return engine.publish(self.dist, 'c' * 40, self.root, self.run_gh, self.fetch)
+
+    def refused(self, word, action):
+        with self.assertRaisesRegex(engine.Refused, word):
+            action()
+
+
+class CheckingTheBuild(Release):
+    def check(self):
+        return engine.check(self.dist, self.root)
+
+    def test_one_that_holds_the_source_and_nothing_else_passes(self):
+        self.assertIn('match', self.check())
+
+    def test_a_changed_file_is_refused(self):
+        self.build(extra={'src/metrics_agent/__init__.py': 'x = 2\n'})
+        self.refused('__init__.py', self.check)
+
+    def test_an_added_file_is_refused(self):
+        self.build(extra={'src/metrics_agent/added.py': 'import os\n'})
+        self.refused('added.py', self.check)
+
+    def test_another_version_is_refused(self):
+        self.wheel.rename(self.dist / 'atlan_analytics_engine-9.9.9-py3-none-any.whl')
+        self.refused(VERSION, self.check)
+
+
+class Publishing(Release):
+    def test_it_is_due_until_it_is_out(self):
+        self.assertEqual(VERSION, engine.due(self.root, self.run_gh))
+        self.publish()
+        self.assertEqual('', engine.due(self.root, self.run_gh))
+
+    def test_everything_is_there_before_anyone_can_see_it(self):
+        said = self.publish()
+        made = self.online[f'engine-v{VERSION}']
+        digest = hashlib.sha256(self.wheel.read_bytes()).hexdigest()
+        self.assertEqual({self.wheel.name, self.sdist.name, 'SHA256SUMS'}, set(made['files']))
+        self.assertIn(f'{digest}  {self.wheel.name}', made['files']['SHA256SUMS'].decode())
+        self.assertIn(digest, said)
+        self.assertEqual(['view', 'create', 'edit'], [call[1] for call in self.calls])
+
+    def test_it_is_never_the_latest_release_of_the_plugin(self):
+        self.publish()
+        for call in self.calls[1:]:
+            self.assertIn('--latest=false', call)
+
+    def test_one_that_stopped_halfway_is_made_again(self):
+        self.online[f'engine-v{VERSION}'] = {'isDraft': True, 'files': {}}
+        self.assertEqual(VERSION, engine.due(self.root, self.run_gh))
+        self.publish()
+        self.assertEqual(3, len(self.online[f'engine-v{VERSION}']['files']))
+
+    def test_one_that_is_out_is_never_replaced(self):
+        self.publish()
+        before = dict(self.online[f'engine-v{VERSION}']['files'])
+        self.build(extra={'src/metrics_agent/__init__.py': 'x = 2\n'})
+        self.refused('already out', self.publish)
+        self.assertEqual(before, self.online[f'engine-v{VERSION}']['files'])
+
+    def test_a_download_that_differs_is_reported(self):
+        fetch, self.fetch = self.fetch, lambda tag, name: fetch(tag, name) + b'x'
+        self.refused('differs', self.publish)
+
+
+@unittest.skipUnless((ROOT / 'engine').is_dir(), 'the engine is only on main')
+class ThisEngine(unittest.TestCase):
+    def test_its_lock_names_the_version_it_releases(self):
+        self.assertIn(f'name = "atlan-analytics-engine"\nversion = "{engine.version(ROOT)}"', (ROOT / 'engine/uv.lock').read_text(encoding='utf-8'))
+
+    def test_its_packages_come_from_the_public_index(self):
+        """`uv lock` writes down the index of whoever runs it, unless it is told not to read their settings."""
+        lock = (ROOT / 'engine/uv.lock').read_text(encoding='utf-8')
+        self.assertEqual({'https://pypi.org', 'https://files.pythonhosted.org'}, set(re.findall(r'https://[^/"]+', lock)))
+
+
+if __name__ == '__main__':
+    unittest.main()

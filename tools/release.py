@@ -7,9 +7,9 @@
     release.py publish          after a merge: release the version on main, if it is not out yet
 
 Each change to the plugin brings a note in changelog.d/. The Release button turns the waiting notes into one
-pull request that sets the version and the changelog. Merging it moves the stable branch to that commit, tags it
-and publishes the notes. People and Claude's directory follow stable, so main and stable never name a version
-differently. Notes only lead to patch and minor versions: a major one is a release owner's decision.
+pull request that sets the version and the changelog. Merging it puts that commit on the stable branch, without the
+engine, tags it and publishes the notes. People and Claude's directory follow stable, so main and stable never name a
+version differently. Notes only lead to patch and minor versions: a major one is a release owner's decision.
 """
 import json
 import os
@@ -18,6 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import quote
+
+import release_engine as engine
 
 NAME = 'analytics-agent'
 MANIFEST = '.claude-plugin/plugin.json'
@@ -28,6 +30,8 @@ PLUGIN = ('skills', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 SHARED = ('skills/ask/references/connect.md', '.mcp.json')
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
+# What the engine's own releases hold (tools/release_engine.py). Its tests and its notes for contributors are not in them.
+ENGINE = (engine.FOLDER + 'src', engine.PROJECT)
 LEVELS = ('patch', 'minor')
 HOW = ('Add a note in changelog.d/ that says what changes for the people who use the plugin. '
        'changelog.d/README.md shows how.')
@@ -131,8 +135,23 @@ def check_release(root, base, before, after, author):
     return f'Merging this releases {after}{", a MAJOR version" if major else ""}.'
 
 
+def check_engine(root, base):
+    """Which engine merging this publishes, if it changes one."""
+    if not git(root, 'diff', '--name-only', base, 'HEAD', '--', *ENGINE):
+        return ''
+    number = engine.version_in(git(root, 'show', f'HEAD:{engine.PROJECT}'))
+    if git(root, 'tag', '--list', engine.TAG + number):
+        raise Refused(f'This changes the engine, and {number} is out already. Raise the version in {engine.PROJECT}, then run '
+                      '"uv lock --no-config" in engine/.')
+    return f' It also publishes engine {number}, which reaches people when a plugin moves to it.'
+
+
 def check_pr(base, root='.', author=''):
     base = git(root, 'merge-base', base, 'HEAD')
+    return check_plugin(base, root, author) + check_engine(root, base)
+
+
+def check_plugin(base, root, author):
     before, after = version_at(root, base), version_at(root, 'HEAD')
     if before is None:
         return f'Merging this releases {after}, the first version.'
@@ -211,6 +230,18 @@ def ask_to_merge(title, version, said, api):
     return f'{title} is ready to approve and merge: {made["html_url"]}'
 
 
+def without_engine(root, commit, version, api):
+    """The commit that people get: the one on main without the engine, on top of what was released before."""
+    listed = [line.split('\t') for line in git(root, 'ls-tree', commit).splitlines()]
+    tree = api('git/trees', 'POST', {'tree': [
+        {'path': path, **dict(zip(('mode', 'type', 'sha'), about.split()))} for about, path in listed if path + '/' != engine.FOLDER]})['sha']
+    before = git(root, 'for-each-ref', '--format=%(objectname) %(tree)', f'refs/remotes/origin/{STABLE}').split()
+    if before[1:] == [tree]:   # an earlier run stopped after this step
+        return before[0]
+    return api('git/commits', 'POST', {'message': f'Analytics Agent {version}\n\nFrom {commit} on main.', 'tree': tree,
+                                       'parents': before[:1]})['sha']
+
+
 def publish(root='.', api=github):
     version, commits = version_at(root, 'HEAD'), []
     if is_out(version, api):
@@ -226,8 +257,9 @@ def publish(root='.', api=github):
     if not commit:
         return f'CI has not passed on {version} yet. It is released as soon as it does.'
     said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
-    point(STABLE, commit, api)
-    made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': commit,
+    given = without_engine(root, commit, version, api)
+    point(STABLE, given, api)
+    made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': given,
                                     'name': f'Analytics Agent {version}', 'body': said})
     return f'Released {version}: {made["html_url"]}'
 

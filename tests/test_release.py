@@ -29,6 +29,8 @@ class FakeGitHub:
                               env={**os.environ, **({'GIT_INDEX_FILE': index} if index else {})}).stdout.strip()
 
     def tree(self, body):
+        if 'base_tree' not in body:
+            return {'sha': self.git('mktree', send=''.join(f'{item["mode"]} {item["type"]} {item["sha"]}\t{item["path"]}\n' for item in body['tree']))}
         index = str(Path(self.root) / '.git/fake-index')
         self.git('read-tree', body['base_tree'], index=index)
         for item in body['tree']:
@@ -129,6 +131,9 @@ class Repo(unittest.TestCase):
     def at(self, ref):
         return release.version_at(self.root, ref)
 
+    def same_files(self, one, other):
+        return self.git('rev-parse', one + '^{tree}') == self.git('rev-parse', other + '^{tree}')
+
 
 class SharedFiles(Repo):
     """The Release workflow brings the files that every Atlan plugin shares up to date first, and leaves them uncommitted."""
@@ -215,6 +220,27 @@ class CheckingAPullRequest(Repo):
     def test_tests_and_docs_need_no_note(self):
         self.write('tests/test_x.py', 'pass')
         self.assertIn('nothing', self.check())
+
+    def test_a_change_to_the_engine_needs_a_version_that_is_not_out(self):
+        """A plugin pins the engine it was tested with, so a version that is out never changes."""
+        self.publish()
+        self.write('engine/pyproject.toml', '[project]\nname = "atlan-analytics-engine"\nversion = "1.1.0"\n')
+        self.write('engine/src/metrics_agent/core.py', 'one')
+        self.assertIn('publishes engine 1.1.0', self.check())
+        self.git('tag', 'engine-v1.1.0')
+        before = self.git('rev-parse', 'HEAD')
+        self.write('engine/src/metrics_agent/core.py', 'two')
+        self.refused('Raise the version in engine/pyproject.toml', base=before)
+        self.write('engine/pyproject.toml', '[project]\nname = "atlan-analytics-engine"\nversion = "1.2.0"\n')
+        self.assertIn('publishes engine 1.2.0', self.check(base=before))
+
+    def test_the_engine_s_tests_need_no_version(self):
+        self.publish()
+        self.write('engine/pyproject.toml', '[project]\nversion = "1.1.0"\n')
+        before = self.commit()
+        self.git('tag', 'engine-v1.1.0')
+        self.write('engine/tests/test_core.py', 'x')
+        self.assertIn('nothing to release', self.check(base=before))
 
     def test_a_malformed_note_is_refused(self):
         for text in ('- No level.\n', 'release: huge\n\n- Text.\n', 'release: patch\n\n'):
@@ -325,9 +351,28 @@ class PreparingARelease(Repo):
 class PublishingIt(Repo):
     def test_users_get_exactly_what_was_merged(self):
         self.assertIn('Released 1.0.0', self.publish())
-        self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), self.first)
+        self.assertTrue(self.same_files(REMOTE + 'stable', self.first))
         made = self.github.releases['analytics-agent--v1.0.0']
-        self.assertEqual((made['target_commitish'], made['body']), (self.first, '- First version.'))
+        self.assertEqual((made['target_commitish'], made['body']), (self.git('rev-parse', REMOTE + 'stable'), '- First version.'))
+
+    def test_the_engine_reaches_nobody_with_the_plugin(self):
+        """Each plugin downloads the engine from its own release, so an install never carries its source."""
+        self.write('engine/src/metrics_agent/core.py', 'x')
+        self.write('engineering.md', 'x')
+        self.commit()
+        self.publish()
+        self.assertEqual({'engine/src/metrics_agent/core.py'}, set(self.git('diff', '--name-only', REMOTE + 'stable', 'HEAD').splitlines()))
+
+    def test_stable_grows_from_what_was_released_before(self):
+        """So that a tool that follows it can update, and a release says which commit of main it is."""
+        self.publish()
+        before = self.git('rev-parse', REMOTE + 'stable')
+        self.change('a')
+        self.prepare()
+        self.merge()
+        self.publish()
+        self.assertEqual([before], self.git('log', '-1', '--format=%P', REMOTE + 'stable').split())
+        self.assertIn(self.git('rev-parse', 'HEAD'), self.git('log', '-1', '--format=%B', REMOTE + 'stable'))
 
     def test_a_merged_change_reaches_nobody_before_the_release_is_merged(self):
         self.publish()
@@ -349,7 +394,7 @@ class PublishingIt(Repo):
         released = self.git('rev-parse', 'HEAD')
         self.change('late')
         self.publish()
-        self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), released)
+        self.assertTrue(self.same_files(REMOTE + 'stable', released))
 
     def test_it_waits_until_ci_has_passed(self):
         self.github.ci_failed.add(self.first)
@@ -362,7 +407,7 @@ class PublishingIt(Repo):
         last = self.commit()
         self.github.ci_failed.add(self.first)
         self.assertIn('Released 1.0.0', self.publish())
-        self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), last)
+        self.assertTrue(self.same_files(REMOTE + 'stable', last))
 
     def test_a_note_merged_beside_a_release_does_not_hold_it_up(self):
         self.publish()
@@ -376,8 +421,10 @@ class PublishingIt(Repo):
         self.github.fail_on = 'releases'
         with self.assertRaises(release.Refused):
             self.publish()
+        halfway = self.git('rev-parse', REMOTE + 'stable')
         self.github.fail_on = None
         self.assertIn('Released 1.0.0', self.publish())
+        self.assertEqual(halfway, self.git('rev-parse', REMOTE + 'stable'))
 
 
 class MajorVersions(Repo):

@@ -41,8 +41,9 @@ def files():
 def errors():
     tracked = files()
     folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}
-    if len(tracked) + len(folders) > 512:   # the portal has counted folders as files before
-        yield f'{len(tracked)} files and {len(folders)} folders, over 512 together'
+    given = [path for path in (*tracked, *(ROOT / folder for folder in folders)) if path.relative_to(ROOT).parts[:1] != ('engine',)]
+    if len(given) > 512:   # the portal has counted folders as files before
+        yield f'{len(given)} files and folders, over 512'
     yield from (f'{name} is missing' for name in MUST if not (ROOT / name).is_file())
     for path in tracked:
         name = path.relative_to(ROOT)

@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,7 +18,6 @@ ENGINE = ROOT / 'engine/src'
 sys.path.insert(0, str(SCRIPTS))
 import context_contracts as mine  # noqa: E402
 import publication_batches as batches  # noqa: E402
-import publication_followup as followup  # noqa: E402
 from project import Project, ProjectError  # noqa: E402
 
 HAS_SQLGLOT = importlib.util.find_spec('sqlglot') is not None
@@ -90,6 +90,22 @@ class ShapeAndGateChecks(unittest.TestCase):
 
 
 class HistorySizeBound(unittest.TestCase):
+    def test_databricks_typed_history_rows_preserve_counts_and_nulls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, dst = root / 'typed.json', root / 'history.jsonl'
+            src.write_text(json.dumps({
+                'manifest': {'format': 'PROTOBUF_ARRAY', 'schema': {'columns': [
+                    {'name': col} for col in ('sql', 'exec', 'users')]}},
+                'result': {'data_typed_array': [
+                    {'values': [{'str': 'select 8 from t'}, {'str': '6'}, {'str': '2'}]},
+                    {'values': [{'str': 'select 7 from t'}, {'str': '1'}, {}]}]}}))
+            mine.cmd_querylog(SimpleNamespace(src=[str(src)], dst=str(dst), append=False, limit=5000))
+            rows = {row['sql']: row for row in mine.read_jsonl(dst)}
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows['select 8 from t'], {'sql': 'select 8 from t', 'exec': 6, 'users': 2})
+            self.assertEqual(rows['select 7 from t']['exec'], 1)
+
     def test_over_size_statements_are_counted_not_dropped_silently(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -172,44 +188,6 @@ class OneConnectionPublication(unittest.TestCase):
         self.assertEqual(result['preflight']['expect_created'], {'metric': 0, 'sql_query': 6})
         self.assertGreater(len(result['calls']), 1)
         self.assertEqual(sum(c['count'] for c in result['calls']), 6)
-
-
-class PartialSaveFollowup(unittest.TestCase):
-    def test_settles_cut_results_and_plans_only_safe_next_calls(self):
-        batch = {'calls': [{'arguments': {'kind': 'sql_query'}, 'source_ids': ['q-0', 'q-1', 'q-2', 'q-3']},
-                           {'arguments': {'kind': 'metric'}, 'source_ids': ['m-0', 'm-1']}]}
-        with tempfile.TemporaryDirectory() as tmp:
-            first = Path(tmp) / 'first.json'
-            # Cut to two rows; its totals say the one failure is among them.
-            first.write_text(json.dumps([{'type': 'text', 'text': json.dumps({
-                'created': 3, 'failed': 1, 'items': [
-                    {'index': 0, 'ok': True, 'artifact': {'id': 'sql_query_a'}},
-                    {'index': 1, 'ok': False, 'code': 'conflict', 'error': 'taken'}]})}]))
-            second = Path(tmp) / 'second.json'
-            second.write_text(json.dumps({'created': 1, 'failed': 1, 'items': [
-                {'index': 0, 'ok': False, 'code': 'internal'},
-                {'index': 1, 'ok': True, 'artifact': {'id': 'metric_b'}}]}))
-            names = {'q-0': 'a', 'q-1': 'b', 'q-2': 'c', 'q-3': 'd', 'm-0': 'M0', 'm-1': 'M1'}
-            approved = [{'from': {'kind': 'sql_query', 'name': 'a'}, 'to': {'kind': 'metric', 'name': 'M1'},
-                         'rel_type': 'source_of'},
-                        {'from': {'kind': 'sql_query', 'name': 'b'}, 'to': {'kind': 'metric', 'name': 'M1'},
-                         'rel_type': 'source_of'},
-                        {'from': {'kind': 'sql_query', 'name': 'c'}, 'to': {'kind': 'metric', 'name': 'M1'},
-                         'rel_type': 'source_of'},
-                        {'from': {'kind': 'metric', 'name': 'M1'}, 'to': {'kind': 'metric', 'name': 'M0'},
-                         'rel_type': 'depends_on'}]
-            out = followup.settle(batch, [str(first), str(second)], {}, approved, 'workspace_x', names)
-        self.assertEqual(out['counts'], {'created': 4, 'failed': 2})
-        self.assertEqual([h['name'] for h in out['held']], ['b'])
-        self.assertEqual([r['name'] for r in out['retry_after_lookup']], ['M0'])
-        self.assertEqual(len(out['link_calls']), 1)              # one batch call
-        self.assertEqual(out['link_calls'][0]['name'], 'registry__relate_artifacts')
-        self.assertEqual([(l['artifact_id'], l['subject_id']) for l in out['link_calls'][0]['arguments']['links']],
-                         [('sql_query_a', 'metric_b')])          # a -> M1, both ids known
-        self.assertEqual(out['held_links'][0]['from'], 'b')       # the conflict holds its link
-        looked = {c['arguments']['name'] for c in out['lookup_calls']}
-        self.assertEqual(looked, {'M0', 'c'})                    # retry check and missing link id
-        self.assertNotIn('depends_on', json.dumps(out['link_calls']))
 
 
 if __name__ == '__main__':

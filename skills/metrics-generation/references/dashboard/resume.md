@@ -1,7 +1,5 @@
 # Durable dashboard stage receipts
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 `DASH` uses the selected `--run-dir` from the dashboard workflow. Always read `DASH status`
 when resuming. Do not recreate metrics, repeat checked cases or register another agent just
 because the conversation restarted. The run index references private source, context,

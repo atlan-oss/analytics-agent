@@ -25,11 +25,9 @@ DEMO_WORDS = ('Fixit', 'demo', 'made-up', 'tour', 'job profit agent')
 class Page(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-
-    def tearDown(self):
-        stop_pages(self.root)
-        self.tmp.cleanup()
+        self.addCleanup(stop_pages, self.root)
 
     def get(self, url, host=None):
         parts = urlsplit(url)
@@ -204,7 +202,7 @@ class Page(unittest.TestCase):
     def test_a_live_page_of_another_runs_folder_is_not_this_runs(self):
         # Validation of the earlier review (2026-12-03): a copied folder's server record named the original's live server;
         # its page answered, so it was taken for this run's and served the other run's files.
-        run, other = make_run(self.root), make_run(Path(tempfile.mkdtemp()).resolve())
+        run, other = make_run(self.root), make_run(self.root / 'other')
         with mock.patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': ''}):
             first = side_page.open_page(other)
         try:
@@ -367,6 +365,43 @@ class Page(unittest.TestCase):
             side_page.stop(run)
             side_page.open_page(run)
         self.assertEqual(browser.call_count, 1, 'a page that restarts never opens another browser tab')
+
+    def test_codex_cli_opens_the_progress_page_once(self):
+        run = make_run(self.root)
+        url = 'http://127.0.0.1:1/progress/'
+        env = {'CLAUDE_CODE_ENTRYPOINT': '', 'CODEX_THREAD_ID': 'test-thread', 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE': ''}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(side_page, 'running', return_value=url), \
+                mock.patch('webbrowser.open', return_value=True) as browser:
+            first = side_page.open_page(run)
+            side_page.open_page(run)
+        self.assertTrue(first['opened'])
+        browser.assert_called_once_with(url)
+
+    def test_codex_cli_shows_the_address_if_the_browser_cannot_open(self):
+        run = make_run(self.root)
+        url = 'http://127.0.0.1:1/progress/'
+        env = {'CLAUDE_CODE_ENTRYPOINT': '', 'CODEX_THREAD_ID': 'test-thread',
+               'CODEX_INTERNAL_ORIGINATOR_OVERRIDE': 'codex_cli_rs'}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(side_page, 'running', return_value=url), \
+                mock.patch('webbrowser.open', return_value=False) as browser:
+            result = side_page.open_page(run)
+        browser.assert_called_once_with(url)
+        self.assertIn('Show the person the side page address now, ' + url, side_page.instruction(result))
+
+    def test_codex_desktop_and_ide_do_not_launch_the_system_browser(self):
+        run = make_run(self.root)
+        url = 'http://127.0.0.1:1/progress/'
+        for originator in ('Codex Desktop', 'codex_vscode'):
+            with self.subTest(originator=originator):
+                env = {'CLAUDE_CODE_ENTRYPOINT': '', 'CODEX_THREAD_ID': 'test-thread',
+                       'CODEX_INTERNAL_ORIGINATOR_OVERRIDE': originator}
+                with mock.patch.dict(os.environ, env), \
+                        mock.patch.object(side_page, 'running', return_value=url), \
+                        mock.patch('webbrowser.open') as browser:
+                    self.assertFalse(side_page.open_page(run)['opened'])
+                browser.assert_not_called()
 
     def test_a_metric_with_no_sources_never_breaks_the_page(self):
         run = make_run(self.root)

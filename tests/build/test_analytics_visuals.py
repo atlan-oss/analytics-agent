@@ -353,11 +353,10 @@ class Helper(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.run = make_run(Path(self.tmp.name).resolve())
-
-    def tearDown(self):
-        stop_pages(Path(self.tmp.name))
-        self.tmp.cleanup()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name).resolve()
+        self.addCleanup(stop_pages, root)
+        self.run = make_run(root)
 
     def env(self):
         # No host named: the helper opens no browser and asks for no pane, whatever session runs the tests.

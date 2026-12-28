@@ -1,152 +1,300 @@
-"""Settle a partly successful save: what was created, what failed, what is unknown, and what next.
+"""Read prepared native MCP requests and capture tool results. No network or credentials."""
 
-Standard library only. No Atlan Trident calls. Reads the batch descriptors `publication_batches.py`
-returned, the host's saved result of each create call, and any ids already resolved, then
-prints three lists of call descriptors for the host to send:
-
-- `lookup_calls`: reads that resolve an item whose slot the result did not report (a result
-  can be cut to its first rows) or a link end with no id yet;
-- `link_calls`: `registry__relate_artifacts` calls, up to 100 links each, writing the approved
-  `source_of`/`uses_metric` links whose two ends both exist;
-- `retry`: failed items whose code says a resend can succeed (an internal or timeout error,
-  confirmed absent by a lookup first). A `conflict` is never retried: it is reported and held.
-
-`depends_on` links are not written here: the metric app derives them from each metric's
-definition, and a metric whose dependency failed keeps that edge pending.
-"""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import sys
 
-NO_RETRY = {'conflict', 'invalid_arguments', 'forbidden', 'not_found', 'unknown_kind'}
-LINKS_PER_CALL = 100  # `registry__relate_artifacts` takes 1 to 100 links.
+from context_contracts import Blocked
+from publication_batches import INLINE_BYTES, checked_documents, encode, publication_identity, write_once
+from publication_receipts import MAX_BYTES as RESULT_MAX_BYTES, assemble, read, slot_matches
+from retrieval import releases
+
+CREATE_SELECT = ['items[].index', 'items[].ok', 'items[].code', 'items[].error',
+                 'items[].artifact.id', 'items[].artifact.name']
+REFUSALS = {'conflict', 'invalid_arguments', 'forbidden', 'not_found', 'unknown_kind'}
+PERMISSION_REFUSAL = 'You do not have permission to perform this action'
+
+READS = {'registry__get_artifact', 'registry__get_related_artifacts', 'registry__list_artifacts'}
 
 
-def _load_result(path):
-    """A create result as the host saved it: raw JSON, an MCP content list, or a runner wrapper."""
-    value = json.loads(Path(path).read_text(encoding='utf-8'))
-    for _ in range(4):
-        if isinstance(value, list) and value and isinstance(value[0], dict) and 'text' in value[0]:
-            value = json.loads(value[0]['text'])
-        elif isinstance(value, dict) and 'content' in value and isinstance(value['content'], list):
-            value = json.loads(value['content'][0]['text'])
-        elif isinstance(value, dict) and 'results' in value and len(value['results']) == 1:
-            value = value['results'][0]
-        else:
-            break
-    if not isinstance(value, dict) or 'items' not in value:
-        raise ValueError(f'{path} is not a create_artifacts result.')
+def manifest_data(path, run, workspace):
+    if path.parent != run / 'context' / 'publish-batches':
+        raise ValueError('Use the prepared manifest inside this run.')
+    data = json.loads(read(path))
+    if (data['workspace_id'] != workspace or path.name != f"plan-{data['plan_id']}.json"
+            or Path(data['record_dir']) != run / 'publish-results' / data['plan_id']):
+        raise ValueError('The manifest does not match this run and workspace.')
+    current, _ = publication_identity(workspace_id=workspace, sources=data['sources'],
+                                      documents=checked_documents(run / 'context'))
+    if current != data['plan_id']:
+        raise ValueError('The checked plan changed after approval.')
+    return data
+
+
+def batch_request(manifest_path, manifest, index):
+    if type(index) is not int or not 0 <= index < len(manifest['calls']):
+        raise ValueError('Choose a batch index from the prepared manifest.')
+    batch = manifest['calls'][index]
+    kind = batch['arguments']['kind']
+    expected_name = f"{kind}-{batch['sha256']}.json"
+    if kind not in ('metric', 'sql_query') or batch['items_file'] != expected_name:
+        raise ValueError('The prepared batch file has an unexpected name.')
+    path = manifest_path.parent / expected_name
+    data = read(path)
+    if hashlib.sha256(data).hexdigest() != batch['sha256']:
+        raise ValueError('The prepared batch changed.')
+    items = json.loads(data)['items']
+    lane = 'metrics' if kind == 'metric' else 'queries'
+    context = manifest_path.parent.parent
+    plan = json.loads(read(context / 'plan.json'))
+    approved = {row['source_id'] for row in plan[lane] if row['ok'] and row['action'] == 'create'}
+    wanted = {row['source_id']: {**row, 'workspace_id': manifest['workspace_id']}
+              for row in json.loads((context / f'{lane}.json').read_text(encoding='utf-8')) if row['source_id'] in approved}
+    if (len(items) != batch['count'] or [i['source_id'] for i in items] != batch['source_ids']
+            or any(i != wanted.get(i['source_id']) for i in items)):
+        raise ValueError('The prepared call differs from the approved create items.')
+    return {'name': 'registry__create_artifacts', 'arguments': {'kind': kind, 'items': items, 'select': CREATE_SELECT}}
+
+
+def reserve(directory, index):
+    # Reserve before exposing a write descriptor. A lost command result is uncertain too.
+    try:
+        (directory / f'dispatch-{index}.pending').touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        raise ValueError('This batch may have run. Reconcile its items and never replay it.') from None
+
+
+def prepare_file(manifest_path, manifest, index):
+    request = batch_request(manifest_path, manifest, index)
+    upload_body = json.dumps({'items': request['arguments']['items']}, ensure_ascii=False).encode('utf-8')
+    return {'file': str(manifest_path.parent / manifest['calls'][index]['items_file']),
+            'workspace_id': manifest['workspace_id'], 'sha256': hashlib.sha256(upload_body).hexdigest()}
+
+
+def claim(manifest_path, manifest, directory, index, *, inline=False, upload_key=None):
+    request = batch_request(manifest_path, manifest, index)
+    if inline:
+        if upload_key or len(encode(request)) > INLINE_BYTES:
+            raise ValueError('This batch is too large for an inline call. Use the checked file.')
+    elif isinstance(upload_key, str) and upload_key:
+        del request['arguments']['items']
+        request['arguments']['items_upload_key'] = upload_key
+    else:
+        raise ValueError('Use the successful upload key or choose inline items.')
+    reserve(directory, index)
+    return request
+
+
+def claim_group(manifest_path, manifest, directory, indices):
+    if len(set(indices)) != len(indices):
+        raise ValueError('Select each batch only once.')
+    requests = [batch_request(manifest_path, manifest, index) for index in indices]
+    if sum(len(encode(request)) for request in requests) > INLINE_BYTES:
+        raise ValueError('Claim fewer batches at a time.')
+    if any((directory / f'dispatch-{index}.pending').exists() for index in indices):
+        raise ValueError('A selected batch may have run. Reconcile its items and never replay it.')
+    for index in indices:
+        reserve(directory, index)
+    return {'requests': [{'index': index, **request} for index, request in zip(indices, requests)]}
+
+
+def body(value, *, create=False):
+    """Unwrap a native result. A transport failure cannot establish a registry outcome."""
+    if isinstance(value, list):
+        value = {'content': value}
+    if not isinstance(value, dict):
+        raise ValueError('The tool did not return a native result.')
+    meta = value.get('_meta') or {}
+    if 'com.atlan/truncated' in meta or value.get('resultType') not in (None, 'complete'):
+        raise ValueError('The tool result is incomplete.')
+    blocks = value.get('content')
+    text = (blocks[0].get('text') if isinstance(blocks, list) and len(blocks) == 1
+            and isinstance(blocks[0], dict) and blocks[0].get('type') == 'text' else None)
+    if value.get('isError'):
+        if create and PERMISSION_REFUSAL in (value.get('error'), value.get('message'), text):
+            return {'code': 'forbidden', 'error': PERMISSION_REFUSAL}
+        raise ValueError('The tool did not return a successful native result.')
+    if isinstance(value.get('structuredContent'), dict):
+        return body(value['structuredContent'], create=create)
+    if 'content' in value:
+        if not isinstance(text, str):
+            raise ValueError('Expected one native JSON result.')
+        return body(json.loads(text), create=create)
     return value
 
 
-def settle(batches, results, resolved, links, workspace, names):
-    """Return the per-item outcome, and the reads, links and retries that follow from it."""
-    outcome = {}
-    for call, path in zip(batches['calls'], results):
-        kind = call['arguments']['kind']
-        result = _load_result(path) if path else {'items': [], 'created': None}
-        reported = {int(r.get('index', -1)): r for r in result.get('items') or []}
-        # A RESULT CUT TO ITS FIRST ROWS STILL CARRIES ITS TOTALS. When every failure the total
-        # counts is among the reported rows, every unreported slot was created: only its id is
-        # unknown, and only a link that needs it pays for a lookup.
-        failed_total = result.get('failed')
-        failed_seen = sum(1 for r in reported.values() if not r.get('ok'))
-        all_failures_seen = isinstance(failed_total, int) and failed_total == failed_seen
-        for index, source_id in enumerate(call['source_ids']):
-            key = (kind, names.get(source_id, source_id))
-            row = reported.get(index)
-            if row is None:
-                outcome[key] = {'source_id': source_id,
-                                'status': 'created' if all_failures_seen else 'unreported'}
-            elif row.get('ok'):
-                art = row.get('artifact') or {}
-                outcome[key] = {'source_id': source_id, 'status': 'created',
-                                'id': art.get('id') or row.get('id')}
-            else:
-                outcome[key] = {'source_id': source_id, 'status': 'failed',
-                                'code': row.get('code') or 'unknown', 'error': row.get('error')}
-    for key_text, artifact_id in (resolved or {}).items():
-        kind, name = key_text.split(':', 1)
-        entry = outcome.setdefault((kind, name), {'status': 'existing'})
-        entry['id'] = artifact_id
-        if entry.get('status') == 'unreported':
-            entry['status'] = 'created'
+def record(directory, request, response):
+    data = encode({'format': 1, 'request': request, 'response': response})
+    if len(data) > RESULT_MAX_BYTES:
+        raise ValueError('The recorded result is too large.')
+    sha = hashlib.sha256(data).hexdigest()
+    part = directory / ('part-' + sha[:2])
+    part.mkdir(mode=0o700, exist_ok=True)
+    if part.is_symlink():
+        raise ValueError('The result segment must be an ordinary directory.')
+    write_once(part / (sha + '.json'), data)
 
-    def lookup(kind, name):
-        return {'name': 'registry__list_artifacts',
-                'arguments': {'kind': kind, 'workspace_id': workspace, 'name': name, 'limit': 1}}
 
-    lookups, seen = [], set()
-    for (kind, name), entry in outcome.items():
-        if entry['status'] == 'unreported' or (entry['status'] == 'failed' and entry['code'] not in NO_RETRY):
-            lookups.append(lookup(kind, name))
-            seen.add((kind, name))
-    links_ready, held_links = [], []
-    for link in links:
-        if link.get('rel_type') == 'depends_on':
+def capture_one(directory, request, response, workspace):
+    name, args = request['name'], request['arguments']
+    if name == 'registry__create_artifacts':
+        kind, items = args['kind'], args['items']
+        slots = response.get('items')
+        if slots is None and (response.get('code') in REFUSALS or response.get('error') == PERMISSION_REFUSAL):
+            slots = [{'index': i, 'ok': False, 'code': response.get('code') or 'forbidden',
+                      'error': response.get('error')} for i in range(len(items))]
+        if not isinstance(slots, list):
+            raise ValueError('The create outcome has no result slots.')
+        indices = set()
+        for slot in slots:
+            index = slot.get('index')
+            if type(index) is not int or not 0 <= index < len(items) or index in indices:
+                raise ValueError('Invalid or duplicate result index.')
+            indices.add(index)
+            if slot.get('ok') is True and not slot_matches(kind, items[index], slot.get('artifact')):
+                raise ValueError('A successful slot differs from its request.')
+        # Keep slot identities and refusals. A workspace read proves the definition and release.
+        slots = [{**{key: slot[key] for key in ('index', 'ok', 'code', 'error') if key in slot},
+                  **({'artifact': {key: slot['artifact'][key] for key in ('id', 'name')}} if slot.get('ok') is True else {})}
+                 for slot in slots if type(slot.get('ok')) is bool]
+        request = {'name': name, 'arguments': {
+            'kind': kind, 'items': [{k: row[k] for k in ('workspace_id', 'source_id', 'name')}
+                                    for row in items]}}
+        response = {'items': slots}
+    elif name == 'registry__get_artifact':
+        if (set(args) - {'artifact_id', 'channel', 'release_id'} or response.get('id') != args.get('artifact_id')
+                or response.get('workspace_id') != workspace or type(response.get('is_released')) is not bool):
+            raise ValueError('The readback must prove an artifact in this workspace.')
+        if args.get('channel') == 'latest' or args.get('release_id'):
+            releases({'workspace_id': workspace, 'artifacts': [response]})
+        elif not isinstance((response.get('metadata') or {}).get('definition'), dict):
+            raise ValueError('The head read must include its complete definition.')
+    elif name == 'registry__get_related_artifacts':
+        if set(args) != {'artifact_id'} or not all(isinstance(response.get(k), list) for k in ('incoming', 'outgoing')):
+            raise ValueError('The relationship readback is incomplete.')
+    elif name == 'registry__list_artifacts':
+        if (set(args) - {'workspace_id', 'kind', 'name', 'limit', 'select'} or args.get('workspace_id') != workspace
+                or args.get('kind') not in ('metric', 'sql_query') or args.get('limit') != 2
+                or not isinstance(response.get('items'), list)):
+            raise ValueError('The lookup must target one approved name in this workspace.')
+        response = {'items': [{k: row[k] for k in ('id', 'name', 'kind', 'workspace_id', 'source_id') if k in row}
+                              for row in response['items']]}
+    else:
+        raise ValueError('Unsupported publication result.')
+    record(directory, request, response)
+
+
+def capture(directory, request, reply, workspace):
+    response = body(reply, create=request['name'] == 'registry__create_artifacts')
+    if request['name'] != 'mcp__call_read_tools':
+        capture_one(directory, request, response, workspace)
+        return {'captured': 1, 'pending': 0}
+    calls, slots = request['arguments']['calls'], response.get('results')
+    if (not isinstance(slots, list) or not 1 <= len(calls) <= 8 or len(slots) != len(calls)
+            or any(call['name'] not in READS or call['name'] != slot.get('name')
+                   for call, slot in zip(calls, slots))):
+        raise ValueError('The read batch response does not match its requests.')
+    captured = 0
+    for call, slot in zip(calls, slots):
+        try:
+            if slot.get('isError') is not False or slot.get('resultType') != 'complete':
+                raise ValueError('The read slot is incomplete.')
+            capture_one(directory, call, body(slot), workspace)
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
-        ends = [(link[e]['kind'], link[e]['name']) for e in ('from', 'to')]
-        states = [outcome.get(end, {'status': 'existing'}) for end in ends]
-        if any(s['status'] == 'failed' for s in states):
-            held_links.append({'from': ends[0][1], 'to': ends[1][1], 'reason': 'an end failed to save'})
-            continue
-        if all(s.get('id') for s in states):
-            links_ready.append({'artifact_id': states[0]['id'], 'subject_id': states[1]['id'],
-                                'rel_type': link['rel_type'], 'attributes': link.get('attributes') or {}})
-        else:
-            for end, state in zip(ends, states):
-                if not state.get('id') and end not in seen:
-                    lookups.append(lookup(*end))
-                    seen.add(end)
-    link_calls = [{'name': 'registry__relate_artifacts',
-                   'arguments': {'links': links_ready[i:i + LINKS_PER_CALL]}}
-                  for i in range(0, len(links_ready), LINKS_PER_CALL)]
-    retry = [{'kind': k, 'name': n, 'source_id': e['source_id'], 'code': e['code']}
-             for (k, n), e in outcome.items() if e['status'] == 'failed' and e['code'] not in NO_RETRY]
-    held = [{'kind': k, 'name': n, 'code': e['code'], 'error': e.get('error')}
-            for (k, n), e in outcome.items() if e['status'] == 'failed' and e['code'] in NO_RETRY]
-    counts = {}
-    for entry in outcome.values():
-        counts[entry['status']] = counts.get(entry['status'], 0) + 1
-    return {'counts': counts, 'held': held, 'retry_after_lookup': retry,
-            'lookup_calls': lookups, 'link_calls': link_calls, 'held_links': held_links,
-            'next': ('Send lookup_calls, record each found id in the resolved file, and run this '
-                     'again. Retry an item only after its lookup shows it absent, through a new '
-                     'checked plan for that item alone. Never resend a conflict.')}
+        captured += 1
+    return {'captured': captured, 'pending': len(calls) - captured}
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--context', type=Path, required=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--manifest', type=Path, required=True)
+    parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--workspace', required=True)
-    parser.add_argument('--batches', type=Path, required=True,
-                        help="publication_batches.py's printed result, saved to a file")
-    parser.add_argument('--result', action='append', default=[],
-                        help="the host's saved result of each create call, in the batches' order; "
-                             "pass '' for a call whose result was lost")
-    parser.add_argument('--resolved', type=Path,
-                        help='a JSON object of "<kind>:<name>": "<artifact id>" already confirmed')
+    action = parser.add_subparsers(dest='action', required=True)
+    file = action.add_parser('file')
+    file.add_argument('index', type=int)
+    take = action.add_parser('claim')
+    take.add_argument('indices', type=int, nargs='+')
+    transport = take.add_mutually_exclusive_group(required=True)
+    transport.add_argument('--inline', action='store_true')
+    transport.add_argument('--upload-key')
+    save = action.add_parser('capture')
+    save.add_argument('--batch', type=int)
+    save.add_argument('--input', type=Path, help='read native result JSON from this file instead of stdin')
+    advance = action.add_parser('advance')
+    advance.add_argument('--input', type=Path)
+    status = action.add_parser('status')
+    status.add_argument('--finalize', action='store_true')
     args = parser.parse_args()
     try:
-        batches = json.loads(args.batches.read_text(encoding='utf-8'))
-        if len(args.result) != len(batches['calls']):
-            raise ValueError('Pass one --result per batch call, in order.')
-        names = {}
-        for lane in ('metrics', 'queries'):
-            for body in json.loads((args.context / (lane + '.json')).read_text(encoding='utf-8')):
-                names[body['source_id']] = body['name']
-        links = json.loads((args.context / 'links.json').read_text(encoding='utf-8'))
-        resolved = json.loads(args.resolved.read_text(encoding='utf-8')) if args.resolved else {}
-        # Reused artifacts were never created: their ids come from the checked plan.
-        plan = json.loads((args.context / 'plan.json').read_text(encoding='utf-8'))
-        for lane, kind in (('metrics', 'metric'), ('queries', 'sql_query')):
-            for item in plan.get(lane) or []:
-                if item.get('action') == 'reuse' and item.get('match_id'):
-                    resolved.setdefault(f"{kind}:{item['name']}", item['match_id'])
-        print(json.dumps(settle(batches, args.result, resolved, links, args.workspace, names)))
+        run, path = args.run_dir.absolute(), args.manifest.absolute()
+        manifest = manifest_data(path, run, args.workspace)
+        directory = Path(manifest['record_dir'])
+        if any(p.is_symlink() for p in (directory, *directory.parents)):
+            raise ValueError('Use a result directory inside the run without symlinks.')
+        directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+        def record_one(data, batch=None):
+            if batch is None:
+                request, reply = data['request'], data['reply']
+                if request['name'] not in READS | {'mcp__call_read_tools'}:
+                    raise ValueError('Use the prepared batch index for a create result.')
+            else:
+                request, reply = batch_request(path, manifest, batch), data
+                if not (directory / f'dispatch-{batch}.pending').is_file():
+                    raise ValueError('The batch was not reserved.')
+            return capture(directory, request, reply, args.workspace)
+
+        def current(finalize=False):
+            return assemble(run, directory, args.workspace, finalize)
+
+        if args.action in ('file', 'claim'):
+            state = current()
+            if any(row['error'] == PERMISSION_REFUSAL for row in state['held']):
+                raise ValueError('Trident refused permission in this workspace. The remaining batches are still local.')
+            if state['lookup_calls']:
+                raise ValueError('Look up unknown outcomes before sending the next batch.')
+
+        if args.action == 'file':
+            if (directory / f'dispatch-{args.index}.pending').exists():
+                raise ValueError('This batch may have run. Reconcile its items and never replay it.')
+            result = prepare_file(path, manifest, args.index)
+        elif args.action == 'claim':
+            if len(args.indices) == 1:
+                result = claim(path, manifest, directory, args.indices[0], inline=args.inline,
+                               upload_key=args.upload_key)
+            elif args.inline:
+                result = claim_group(path, manifest, directory, args.indices)
+            else:
+                raise ValueError('Use one upload key per batch.')
+        elif args.action in ('capture', 'advance'):
+            raw = read(args.input) if args.input else sys.stdin.buffer.read(RESULT_MAX_BYTES + 1)
+            if len(raw) > RESULT_MAX_BYTES:
+                raise ValueError('Record a smaller group of tool results.')
+            data = json.loads(raw)
+            if args.action == 'capture':
+                result = record_one(data, args.batch)
+            else:
+                entries = data['results']
+                if not isinstance(entries, list) or not 1 <= len(entries) <= 25:
+                    raise ValueError('Record one to 25 results at a time.')
+                recorded, refused = [], []
+                for index, entry in enumerate(entries):
+                    try:
+                        recorded.append(record_one(entry['reply'] if 'batch' in entry else entry, entry.get('batch')))
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        refused.append(index)
+                result = {**current(), 'captured': sum(x['captured'] for x in recorded),
+                          'pending_slots': sum(x['pending'] for x in recorded), 'refused_inputs': refused}
+        else:
+            result = current(args.finalize)
+        print(json.dumps(result))
         return 0
-    except (ValueError, OSError, KeyError, TypeError) as exc:
-        print(json.dumps({'status': 'REFUSED', 'reason': str(exc)}))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, Blocked) as error:
+        print(json.dumps({'status': 'pending', 'reason': str(error) if isinstance(error, ValueError)
+                          and not isinstance(error, json.JSONDecodeError) else 'The local input or tool result is incomplete.'}))
         return 2
 
 

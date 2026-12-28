@@ -36,6 +36,22 @@ def link(kind, source, target, relation='source_of'):
             'rel_type': relation, 'attributes': {'why': 'Source evidence'}}
 
 
+class SourceNames(unittest.TestCase):
+    def test_a_source_declared_name_can_name_its_own_cut(self):
+        body = metric('paid-revenue-per-region')
+        body['display_name'] = 'Paid Revenue Per Region'
+        definition = body['definition']
+        definition['dimensions'] = [{'name': 'Region', 'kind': 'categorical',
+                                     'sql': 'demo.orders.region', 'datatype': 'string'}]
+        for measure, expected in ((None, False), ('paid_revenue', False), ('paid_revenue_per_region', True)):
+            if measure:
+                definition['extensions']['metrics_agent'] = {
+                    'card': {'bi_definitions': [{'model': 'demo.sales.orders_mv', 'measure': measure}]}}
+            errors, warnings = mine.check_metric(body)
+            self.assertEqual(not any('the name carries its own cut' in error for error in errors), expected)
+            self.assertEqual(any('the name its source declares' in warning for warning in warnings), expected)
+
+
 class ReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

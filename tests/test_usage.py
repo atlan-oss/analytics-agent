@@ -13,6 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tests import BROWSER
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "skills/ask/scripts"))
@@ -45,7 +47,7 @@ class UsageCase(unittest.TestCase):
         subprocess.run([curl], stdin=subprocess.DEVNULL, check=True)   # macOS checks a new program on its first run, which can take seconds
         for file in self.sent_to.iterdir():
             file.unlink()
-        self.environment = {"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "HOME": str(self.folder / "home"),
+        self.environment = {"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "HOME": str(self.folder / "home"), "BROWSER": BROWSER,
                             "TMPDIR": str(self.folder / "temp")}
 
     def script(self, name, *arguments, send=None, **environment):

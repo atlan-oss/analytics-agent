@@ -50,7 +50,9 @@ GitHub. Package requests carry no questions, project paths or source data.
 The build stores its checked metrics, saved queries and test questions in the project.
 Its side page runs on this computer and serves the selected local run on loopback. It sends
 build definitions and test questions to Atlan Trident only when you choose to save them there
-and approve the checked plan. The guided build has no separate usage sender.
+and approve the checked plan. For a batch upload, the same temporary file procedure
+described above applies. The project keeps checked batches and save results so a later
+conversation can resume the save. The guided build has no separate usage sender.
 
 ## Usage events
 

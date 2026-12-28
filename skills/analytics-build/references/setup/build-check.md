@@ -76,7 +76,9 @@ least two rows and keep the reference with the recorded result.
 
 Both types of checks
 are bound to definition hashes. On a warehouse the same commands answer `run_on_warehouse` with
-the statement to run: run it with the recorded read-only tool, then send the same request again
+the statement to run. Follow its binding mode: pass separate parameters for `native` or
+send its exact SQL for `typed_literal`. If it says `held`, report the reason and send no
+query. After a query runs, send the same request again
 with `"result": {"rows": [...]}` or `"result": {"error": "<why>"}`, which records it bound to the
 definition it checked. Test representative parameters, excluded populations
 and empty denominators. Never treat one parameter sample as exhaustive coverage.

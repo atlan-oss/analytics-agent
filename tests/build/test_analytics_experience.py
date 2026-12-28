@@ -9,6 +9,8 @@ import unittest
 import os
 os.environ.setdefault("ATLAN_PLUGIN_TELEMETRY", "0")  # this repository's tests never report usage
 
+from analytics_run import stop_pages
+
 SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/analytics-build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 from context_state import ContextState, digest
@@ -20,6 +22,7 @@ class AnalyticsExperience(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
+        self.addCleanup(stop_pages, self.root)
         self.run = ContextState(self.root / 'run')
         self.run.write(self.run.path, {'sources': [
             {'source_id': 'report', 'path': 'report.pbix', 'kind': 'powerbi', 'status': 'available'}]})

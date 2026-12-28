@@ -42,8 +42,8 @@ responded during this task, skip the test in step 5 and record the verified conn
 for the approved build. If no route is available, use step 4.
 
 Checking a warehouse through the host needs no local database. `PROJECT answer` reads the warehouse record and
-returns a validated plan with `execute_in_host`. Use its SQL and separate native bindings
-with the recorded read-only tool; report results only after that call succeeds. A report
+returns a validated plan with `execute_in_host`. Follow the returned binding mode and send the statement through the
+recorded read-only tool. Report results after that call succeeds. A report
 export's original connector does not override the data source the person selected.
 
 ## 1. Through Atlan
@@ -106,7 +106,9 @@ or an export instead. Return without a tool when it is chosen.
 2. Record it in the run, as soon as the run's folder is known and before any test: with the
    `analytics-build` helper, `PROJECT --run-dir <run-dir> warehouse --kind <kind> --via <via>
    --tool <tool>`, adding `--server` and `--runner` through Atlan, `--profile` through a CLI,
-   `--dialect` for another warehouse and `--bulk-via` (section 6). It writes the run's
+   `--dialect` for another warehouse and `--bulk-via` (section 6). Use `--binds native`
+   when the tool schema takes separate parameters, or `--binds none` when it takes only
+   a finished SQL string. It writes the run's
    `state.json` record below, which the tests, answers, side page and ready block read; never
    write it by hand. Outside a setup run (metrics mode with no `PROJECT`), write the same record:
 
@@ -119,6 +121,7 @@ or an export instead. Return without a tool when it is chosen.
      "server": "<the Atlan server name, when via is atlan>",
      "runner": "<the runner its run_with names, when via is atlan>",
      "profile": "<the CLI connection or profile name, when via is cli>",
+     "binds": "native | none",
      "bulk": {"via": "cli | tool | file", "profile": "<when via is cli>"}
    }
    ```

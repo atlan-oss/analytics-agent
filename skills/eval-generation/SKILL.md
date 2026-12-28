@@ -5,8 +5,6 @@ description: "Analytics Agent: write an eval set to test your agent, 20 question
 
 # Generate an eval set for a use case
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 A capability. An eval set is built for one use case: the agent the context was built for,
 answering what its dashboard and analysts already ask. This skill picks the questions that test
 the metrics that use case needs, drafts each in a person's words beside its trusted SQL, and

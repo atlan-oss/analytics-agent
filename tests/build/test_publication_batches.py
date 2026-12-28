@@ -56,10 +56,10 @@ class PublicationBatches(unittest.TestCase):
             arguments = call['arguments']
             self.assertNotIn('SELECT', json.dumps(call))
             self.assertEqual(arguments['kind'], 'sql_query')
-            self.assertNotIn('receipt_dir', arguments)
-            payload = Path(arguments['items_from']).read_bytes()
-            self.assertEqual(hashlib.sha256(payload).hexdigest(), arguments['items_sha256'])
-            published.extend(json.loads(payload))
+            self.assertEqual(set(arguments), {'kind'})
+            payload = (Path(result['manifest']).parent / call['items_file']).read_bytes()
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), call['sha256'])
+            published.extend(json.loads(payload)['items'])
         self.assertEqual(published, [{**q, 'workspace_id': 'workspace_example'} for q in documents['queries']])
         self.assertEqual(result, self.prepare())
 

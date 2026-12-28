@@ -16,7 +16,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -210,7 +210,8 @@ class Rerun(unittest.TestCase):
             seen.append(cmd[cmd.index('--as') + 1])
             return argparse.Namespace(returncode=0)
         args = argparse.Namespace(run=str(self.run), policy=None, answers_dir=None)
-        runner.execute(self.steps, args, {}, runner=fake)
+        with redirect_stderr(io.StringIO()):
+            runner.execute(self.steps, args, {}, runner=fake)
         return seen
 
     def test_nothing_reruns_without_a_pick_or_for_every_page(self):

@@ -1,7 +1,5 @@
 # Publish within the selected task scope
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 For an explanation only, give one short paragraph on scope, approval, release and readbacks.
 Do not run tools or request approval again. When a checked plan is ready and approval is
 the next step of a requested save, show the preview and ask once as below.
@@ -10,8 +8,8 @@ Start only after the person chooses an Atlan save or move. A local preview or dr
 no Atlan call. For an explicit pre-dispatch helper refusal, explain what stopped and the
 next action. A denied permission or a cancelled save ends the attempt.
 
-Every write goes through Atlan Trident's MCP tools with the person's own sign-in. Nothing here
-calls Trident's REST API, holds a token or runs a push script. Publish only what
+Use the person's Atlan Trident connection for every registry write. For a file upload,
+use the address that connection returns. Publish only what
 `plan.json` marks `ok`. The checker enforces `publication-holds.json` for engine exports.
 Preserve the hold manifest and source receipt; never reintroduce held bodies or links, infer
 status from prose, or delete evidence to make a plan pass. Repair through the engine gates
@@ -44,15 +42,8 @@ A host can hold more than one Atlan connection (a plugin's own server, a claude.
 a second environment), each signed in to its own organization with its own personal
 workspace. Read the live inventory, approve the plan and send every write through the same
 connection. Follow [connect to Atlan Trident](../../../ask/references/connect.md) to sign in and choose a workspace.
-
-<!-- PORT-2: Previous publication preflight wording.
-connection. Before reconciling, read `registry__list_workspaces` with `limit: 1` on that
-connection and confirm the target workspace is its own; record
-`{"workspace_id": "<target>", "personal_workspace_id": "<from that read>"}` in the context's
-`inventory.json`. `analytics_flow.py` refuses a plan whose inventory rows or record name
-another workspace. If the connection that can write is a different one, read the inventory
-again through it and get the plan approved again: an approval covers one workspace.
--->
+Record the selected `workspace_id` and the returned `personal_workspace_id` in the context's
+`inventory.json`. If the connection changes, refresh that inventory and show the plan again.
 
 ## 1. Preview
 
@@ -118,8 +109,7 @@ always needs plan approval, even when every destination artifact already exists.
 
 A checked plan is not authorization by itself. The source and workspace must match the trusted
 conversation record. If the person drops items, rerun `CONTEXT check` and keep the new plan within
-that scope. Existing producer logic, batching, ETags, idempotency, retries and release readbacks
-below are unchanged. Never ask again for file reads, or because the publication phase started.
+that scope. Use the checked bodies, ETags and release readbacks below. Never ask again for file reads, or because the publication phase started.
 
 **Show me 5 first** has an immediate action: run
 `python3 "<build-dir>/scripts/project.py" --run-dir "<run-dir>" preview --limit 5 --format markdown`
@@ -131,133 +121,78 @@ or ask for a workspace to show samples. Optional rich cards must fall back to th
 
 ## 2. Metrics
 
-<!-- PORT-2: Legacy file-backed publishing instructions.
-### Load create batches from local files
+### Save the checked batches
 
-Prepare guarded local batches before copying definitions or SQL into tool arguments. Use the
-current host's discovered Atlan runner, whatever its server is named. A capability notice
-is useful evidence, but a missing notice does not prove that a hook is unavailable:
+Run the local batch helper with the reviewed context, authorization, workspace and
+one `--source` per selected asset:
 
-```bash
-python3 "<build-dir>/scripts/publication_batches.py" --record-receipts --context "<context-dir>" --authorization "<project>/authorization.json" --workspace "<workspace-id>" --source "<original-asset-identity>"
+```sh
+python3 "<build-dir>/scripts/publication_batches.py" --context "<context-dir>" --authorization "<project>/authorization.json" --workspace "<workspace-id>" --source "<original-asset-identity>"
 ```
 
-Repeat `--source` for every selected source. The helper checks the existing task authorization,
-publication holds and checked plan, and writes immutable, digest-named JSON files inside the
-context. It returns small call descriptors, source identities and counts, never definition
-bodies. Only admitted `create` actions are batched, separated by kind, at most 25 items and
-240 KiB per file. No SQL is truncated. Revisions, reuse and links keep the procedures below.
+It gives you a manifest in the run and batch files with the checked definitions.
+Send its `preflight` read through the connection that will write. A refused or empty
+reply means that connection cannot reach the workspace. Stop there. Its counts are
+the "before" side of the count check in **5. Verify**.
 
-Send each returned descriptor's `name` and `arguments` through the Atlan write runner, adding
-the existing session and rationale beside them. Preserve `items: []`, `items_from`,
-`items_sha256`, `kind` and the selected `workspace_id` exactly. The hook verifies the digest,
-path, size, text and workspace, then replaces those local fields with the file's `items`.
-It uses the same Atlan call and sign-in; it never runs a REST publisher.
+Below, `FOLLOWUP` means
+`python3 "<build-dir>/scripts/publication_followup.py" --run-dir "<run-dir>" --workspace "<workspace-id>" --manifest "<manifest>"`.
+For a file upload, use `TRIDENT` for `python3 "<ask-dir>/scripts/trident.py"`.
+Run each command as written, the whole command in the call itself, never kept in a shell variable.
 
-Without the hook, the empty items list is refused before any create. If `invalid_arguments`
-explicitly rejects `items_from` as undeclared, no create was dispatched: treat the file helper
-as unavailable for that connection. Do not send the same descriptor again or add inline items
-beside `items_from`. Remove `items_from`, `items_sha256`, `workspace_id` and `receipt_dir` from
-the top-level remote arguments and use the normal native bulk procedure below, retaining
-`workspace_id` inside every item. Stop expecting automatic receipts on that unsupported route. A timeout, lost reply, partial outcome or local receipt
-failure is not this refusal: reconcile it before any further write. Do not repeatedly probe
-an unavailable helper. A changed file requires preparation and review
-again, not editing its digest by hand. Keep the reviewed context fixed while sending batches.
+1. Run `FOLLOWUP status`. Use `unsent_batches` in order. Run `FOLLOWUP file <index>`.
+   Run `TRIDENT prepare <file> <workspace-id>` with its file and workspace. Confirm
+   the returned `request.sha256` matches the file step's `sha256`. Call
+   `registry__request_file_upload` with exactly the printed `request`, then
+   `TRIDENT send <upload> <token_upload_url>` with the returned address. Use the
+   original `upload_key` only after the upload succeeds. It works for 15 minutes.
+2. Run `FOLLOWUP claim <index> --upload-key <upload_key>`. This reserves the batch and
+   returns `registry__create_artifacts` with its kind and `items_upload_key`.
+   With no shell or no `curl`, use the host's local Python runner for
+   `FOLLOWUP claim <index> --inline` and pass its exact `items` instead. For a host
+   with a smaller call limit, set `--max-bytes` when first preparing the batches.
+   Never truncate a definition or type an item. If the host cannot run the local
+   helper at all, keep the checked plan for a host that can record the dispatch.
+3. Send the reserved descriptor once with the current connection's write runner and
+   session. Keep its `select` when the tool offers it. Record the reply as returned
+   with `FOLLOWUP capture --batch <index> --input <reply.json>`, or pass its JSON on
+   stdin and omit `--input`. This records each item's name and id or refusal.
+   For several replies, use `FOLLOWUP advance --input <file>` with
+   `{"results":[{"batch":0,"reply":...},{"request":...,"reply":...}]}`.
+   A missing or incomplete reply leaves unknown outcomes. Totals alone do not
+   identify which items were saved.
+4. Report the saved, refused and unknown outcomes by name, with the reason for each
+   refused or unknown item. When Trident refuses everything with "You do not have
+   permission to perform this action", say: "Atlan refused to save it in <workspace>,
+   so nothing was written, and your rule is still kept here. Either the Metric app isn't
+   installed in your Atlan organization, which can be so even when your plan includes
+   it, or your role can't add metrics to that workspace. An admin can check both, and
+   can install Metric from the Store in Atlan. Then I can save it." In their personal
+   workspace the first is more likely. Don't try again, and don't suggest another
+   workspace. If they name one themselves, try it once with its own approved plan.
+   If only some items were refused, say which ones and use the same explanation
+   for those items. When the person or host denies a call, stop and keep the drafts.
+5. On a lost or incomplete reply, run the helper's `lookup_batches` before sending
+   anything else. Record the actual reads with `FOLLOWUP capture`, using
+   `{"request":...,"reply":...}` and the descriptor without the runner session fields.
+   Check the workspace, source identity and full definition with a readback. A
+   same-name artifact with a different identity is a conflict. Never replay a
+   reserved batch, even in a new conversation. Only an item confirmed absent can
+   be considered in a newly checked and approved plan. When resuming, open the
+   same local run and manifest and start with `FOLLOWUP status`.
+6. Send `verification_batches` and capture the replies. If a batch read is cut, use
+   the single descriptors. When a latest release is missing or differs, send
+   `head_readback_batches` to verify what was saved and read its `is_released`.
+   A create response proves a save but does not prove release. Follow the link
+   procedure below using only confirmed endpoints. After an uncertain link write,
+   read the existing links again before doing any further link work.
+   Run `FOLLOWUP status --finalize` when the helper shows `ready` or `partial`.
+   It records the verified results locally and performs no Trident writes.
 
-**Cortex Code runs no publish hook.** Skip the guarded empty-items probe there. Prepare with
-`--max-bytes 35000`, read each batch file the helper wrote (a JSON list of items, each with its
-`workspace_id`) and send that list inline as `items`, exactly as written. Never trim or
-regenerate a body to make it fit: a smaller `--max-bytes` makes smaller batches. Record receipts
-by hand.
-
--->
-
-### Prepare inline create batches
-
-Run the local publication batch helper with the reviewed context, authorization, chosen
-workspace and sources. Use a batch limit of 35000 bytes. It writes checked JSON lists to
-the run and returns their paths and source identities. Read each list and send it as
-native items through the selected Atlan Trident connection. Each item keeps its
-workspace ID. Use the descriptor's kind and the current session and rationale.
-Send the returned `preflight` read first, through the connection that will write. A refused
-or empty answer means that connection cannot reach the reviewed workspace: send nothing.
-Its counts are the "before" side of the count check in **5. Verify**.
-
-**When the host or person denies a call.** Stop, report the refusal and keep the local
-drafts. Never change transport, split the call or ask to change permissions to bypass a
-denial. Resume only on a new request within the host's permissions. An unsupported argument
-reported before dispatch calls for checking the native input schema.
-
-Read every returned slot by index against the descriptor's `source_ids`. Record successes
-before addressing failures. A result can be cut to its first rows; its `created` and `failed`
-totals still count every slot. Save each result, then run
-`python3 "<build-dir>/scripts/publication_followup.py" --context "<context-dir>" --workspace
-"<workspace-id>" --batches <saved batch descriptors> --result <saved result>…` (one
-`--result` per call, in order). It settles every item as created, failed or unreported, and
-prints the name lookups that resolve the rest, the approved links whose two ends both exist,
-and the failed items worth a retry. A `conflict` is never resent: report it ("<name> wasn't
-saved, because <workspace> already has one with that name. I held it back rather than rename
-it."), hold the item and the links that touch it, and name the existing artifact when a read finds it. Never resend a complete partially successful batch. If the reply
-is lost, reconcile each source identity and exact definition/version before retrying anything;
-a repeated create can append a version. A confirmed failed subset needs its own checked,
-authorized plan and batch, excluding successful and uncertain items. Stop on an unexpected
-revision and reconcile it. Keep all normal release, link and complete readback checks.
-
-<!-- PORT-2: Legacy hook receipts.
-### Record native receipts without copying them through the model
-
-The preparation command requests deterministic recording with `--record-receipts`. After
-an actual call reports `Atlan receipt saved`, use its returned `receipt_dir` for this run's checked plan.
-An installed-hook notice alone does not establish that this host can rewrite inputs or expose
-complete outputs. On an unsupported route, use native MCP arguments and the normal receipt
-procedure below; never claim that automatic recording ran.
-The create descriptors already carry this local field. Keep a returned relative path relative
-to the same working directory. Add the same field to each
-`registry__get_artifact` read with `channel: latest` and each relationship verification read
-with `registry__get_related_artifacts`. The hook strips the field before dispatch and saves
-the native response locally. Other hosts keep the existing manual recording procedure.
-
-After the creates, inspect the captured state using counts and call descriptors only:
-
-```bash
-python3 "<build-dir>/scripts/publication_receipts.py" --run-dir "<run-dir>" --receipts "<receipt-dir>" --workspace "<workspace-id>"
-```
-
-Send each returned `readback_calls` and `link_readback_calls` entry alone through
-`mcp__call_read_tool`, the runner the result names. Never batch either list in
-`mcp__call_read_tools`, whatever the conventions say about batching reads: the receipt hook
-does not rewrite batches, so the gateway refuses `receipt_dir` and nothing is recorded.
-Pass `receipt_dir` only on the calls in these two lists; a reuse comparison or any other
-read takes native arguments. Send `readback_calls` first, continue the normal approved link
-procedure, then send `link_readback_calls` to capture its proofs. Do not copy raw tool
-responses into Write calls or Python literals. Do not read the full receipt files into the
-conversation merely to assemble them. The helper compares complete released definitions,
-SQL, identity and planned links with the checked bodies. A create response is not a release
-readback. A failed, missing, changed or conflicting receipt stays pending.
-
-Once the status is `ready`, repeat that command with `--finalize`. It assembles the native
-readbacks and invokes the existing publication validator and compact durable run receipts.
-Re-running it is safe and makes no Trident writes. The normal final counts/search checks
-remain. If local recording fails after a tool runs, preserve the result and reconcile live
-state; never repeat a write to repair a receipt. Missing readbacks can be read again safely.
-
-For an interrupted run, resume with the same receipt directory and run the helper first;
-complete only its missing reads and normal checked link work. Conflicting revisions require
-reconciliation and a fresh receipt set. A new run still reads live Trident inventory and
-runs the existing create/revise/reuse checker. Local receipts never replace that discovery
-or the fresh released-context retrieval required to answer questions. Each receipt set is
-bounded to 128 immutable files, with at most 256 KiB per native response file.
-
--->
-
-- **Create:** `registry__create_artifacts` with kind `metric`, each body exactly as checked, in
-  calls of at most 100 items and about 256 KB of JSON : about 25 full metric definitions to a call. Save each returned id against
-  its `source_id` in `<context-dir>/published.json`. Reuse the exact checked bodies; do not
-  regenerate metric JSON while constructing each call. Use inline bulk calls. Do not invent a REST route.
 - **Revise:** append a new version to the matched artifact (`match_id`), as
   [appending a revision](#appending-a-revision) below says. Keep its `name` and `display_name`.
   The checked body already carries `definition.version` one above the reviewed live version.
-  Do not change it after plan approval.
+  Do not change it after plan approval. Record the readback with `FOLLOWUP capture`.
 - **Reuse:** nothing to write. Record the live id.
 - A `409` on create means the name is taken. Report it and hold the item: "<name> wasn't
   saved, because <workspace> already has one with that name. I held it back rather than rename
@@ -295,7 +230,7 @@ Writes follow the workspace's release policy for each channel:
 - under `manual`, it stays unreleased;
 - a deliberate draft can send `auto_release: false` where the policy permits.
 
-A producer's `verified` claim does not decide publication. Untouched queries get no backfilled
+Read `is_released` for each saved item. A producer's `verified` claim does not decide publication. Untouched queries get no backfilled
 releases. Record the actual release id, channel and version id of each published query, and
 never assume a create published.
 
@@ -337,8 +272,8 @@ Never derive links from other workspace artifacts, and never write workspace-wid
 
 Count by kind in one call: `registry__get_artifact_counts` with the `workspace_id` and
 `group_by` `kind` (on a gateway without it, `registry__list_artifacts` with `limit` 1 per kind
-and read `page.total`). Each kind's count must equal the preflight count plus the creates the results
-report; a difference is an item to find by name before anything is resent. Then `registry__search_artifacts` for one sample
+and read `page.total`). Each kind's count should equal its preflight count plus confirmed creates. Resolve a
+difference by name in the workspace before doing any further write. Then `registry__search_artifacts` for one sample
 question with kind `sql_query`. It should come back near the top. Report the counts at the
 workflow's STOP gate.
 

@@ -13,6 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tests import BROWSER
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/ask/scripts/trident.py"
 TEAM = "workspace_01team"
 LINK = "/file/v1/files/token-uploads/org_1/key_1"
@@ -35,7 +37,7 @@ class TridentTest(unittest.TestCase):
 
     def run_it(self, *arguments, **settings):
         done = subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=self.folder / "project", capture_output=True,
-                              encoding="utf-8", timeout=30, env={"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin",
+                              encoding="utf-8", timeout=30, env={"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "BROWSER": BROWSER,
                                                                  "TMPDIR": str(self.folder / "temp"), "HOME": str(self.folder), **settings})
         self.assertEqual("", done.stderr)
         return json.loads(done.stdout), done.stdout

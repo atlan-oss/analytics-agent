@@ -5,8 +5,6 @@ description: "Guide an Analytics Agent demo with sample data, metrics and dashbo
 
 # Analytics Agent demo
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 ## Goal
 
 An agent for a made-up firm, built from its dashboard and past queries, kept where the person

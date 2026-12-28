@@ -1,7 +1,5 @@
 # Run and score a set
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 Read when running a set, showing its score and testing again. `CHECK` is
 `python3 "<check-dir>/scripts/check.py"`, with `<check-dir>` this skill's directory. `EVAL` is
 `python3 "<build-dir>/scripts/analytics_eval.py" <command> --dir "<evals-run>"` and `PROJECT` is

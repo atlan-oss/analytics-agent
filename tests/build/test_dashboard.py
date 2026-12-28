@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -44,6 +45,18 @@ class DashboardPublication(unittest.TestCase):
 
     def mutate(self, name, **args):
         self.view = self.service.dispatch(name, {"job_id": self.job, "expected_revision": self.view["revision"], **args})
+
+    def test_workspace_check_uses_the_host_connection(self):
+        result = subprocess.run([sys.executable, str(SCRIPTS / 'dashboard.py'), 'registry-inspect',
+                                 '--target', 'workspace_demo', '--output', str(self.root / 'inventory.json')],
+                                capture_output=True, text=True, check=True)
+        plan = json.loads(result.stdout)
+        self.assertEqual(plan['status'], 'read_in_host')
+        self.assertFalse(plan['remote_writes'])
+        self.assertEqual(plan['calls'][0]['name'], 'registry__list_workspaces')
+        self.assertEqual(plan['calls'][1]['name'], 'registry__list_artifacts')
+        self.assertEqual(plan['calls'][1]['arguments']['workspace_id'], 'workspace_demo')
+        self.assertFalse((self.root / 'inventory.json').exists())
 
     def test_snapshot_warning_survives_registry_plan_and_does_not_prevent_save(self):
         self.mutate('dashboard_plan_evals')

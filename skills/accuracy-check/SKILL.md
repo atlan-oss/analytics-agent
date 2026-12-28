@@ -5,8 +5,6 @@ description: "Analytics Agent: test your agent on an eval set, a list of questio
 
 # Run and score an eval set
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 A capability. It works on any built run: a local SQLite or DuckDB one, or a warehouse build
 (Snowflake, Databricks or another) whose SQL runs through this host's warehouse query tool. It
 takes an eval set, gives each fresh agent its question and the selected context, replays its submitted SQL and compares the result with the trusted result (by script, with a judge where the script refuses an answer that ran), and says why each

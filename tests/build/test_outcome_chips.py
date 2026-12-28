@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from analytics_run import ROOT, SCRIPTS, at, facts, make_run, stop_pages
@@ -572,14 +572,14 @@ class StepChips(unittest.TestCase):
 class Engine(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-
-    def tearDown(self):
-        self.tmp.cleanup()
+        self.addCleanup(stop_pages, self.root)
 
     def advance(self, run):
         out = io.StringIO()
-        with mock.patch.object(driver, 'invoke', return_value=({'status': 'gate', 'gate': 'x1'}, 3)), redirect_stdout(out):
+        with mock.patch.object(driver, 'invoke', return_value=({'status': 'gate', 'gate': 'x1'}, 3)), \
+                redirect_stdout(out), redirect_stderr(io.StringIO()):
             code = driver.main(['--runtime', str(self.root / 'rt'), 'advance', '--run', str(run), '--model', 'm'])
         self.assertEqual(code, 3)
         return json.loads(out.getvalue())

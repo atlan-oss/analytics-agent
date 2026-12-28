@@ -1,7 +1,5 @@
 # Ready for questions
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 This moment is shared by all setup through [the presentation flow](presentation.md). The
 helper composes the question from the run's own files, for a demo or for own data. Never
 claim model/history agreement or disagreement without source evidence.

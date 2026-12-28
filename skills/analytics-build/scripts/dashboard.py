@@ -40,6 +40,14 @@ def run(args):
     if args.command == "schema":
         require(args.operation in SCHEMAS, "Unknown dashboard operation.")
         return {"name": args.operation, "description": DESCRIPTIONS[args.operation], "inputSchema": SCHEMAS[args.operation]}
+    if args.command == "registry-inspect":
+        return {'status': 'read_in_host', 'remote_writes': False, 'workspace_id': args.target,
+                'calls': [
+                    {'name': 'registry__list_workspaces', 'arguments': {'limit': 500, 'select': [
+                        'personal_workspace_id', 'items[].id', 'items[].display_name',
+                        'items[].can_manage', 'items[].visibility']}},
+                    {'name': 'registry__list_artifacts', 'arguments': {
+                        'workspace_id': args.target, 'kind': 'metric', 'limit': 500}}]}
     service = Service(args.workspace)
     if args.command == "call":
         payload = load(args.request)
@@ -51,10 +59,6 @@ def run(args):
             payload['job_id'] = job
         validate(args.operation, payload)
         return service.dispatch(args.operation, payload)
-    if args.command == "registry-inspect":
-        # PORT-2: Use the connected host's workspace tools for registry reads.
-        return {'status': 'error', 'code': 'registry_host_required', 'remote_writes': False,
-                'next': 'Use the signed-in Atlan Trident connection to read the workspace inventory.'}
     if args.command.startswith("registry-"):
         from dashboard_publish import Publisher
         publisher = Publisher(Path(args.context))

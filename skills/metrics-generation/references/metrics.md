@@ -1,7 +1,5 @@
 # Metrics: build the metric layer
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 Goal: `metric` and `sql_query` artifacts in a workspace, made from definitions people already
 trust, each one checked against Atlan Trident's contracts and previewed before it is written.
 Two entries use this file:

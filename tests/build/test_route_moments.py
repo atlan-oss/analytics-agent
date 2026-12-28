@@ -436,7 +436,7 @@ class DashboardRouteMoments(unittest.TestCase):
     def visual(self, *args):
         done = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run), 'visual', *args, '--widget'],
                               capture_output=True, text=True, encoding='utf-8', timeout=120,
-                              env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': '', 'BROWSER': 'true'})
+                              env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': ''})
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 

@@ -1,8 +1,9 @@
 # Help with the workspace decision
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 Use [connect to Atlan Trident](../../../ask/references/connect.md) to sign in and choose a workspace.
+Check access with `registry__list_workspaces` on the selected connection. For a dashboard
+save, `DASH registry-inspect` gives the host reads. Confirm access in the workspace reply
+before reading its metrics. Fetch complete definitions on the same connection for reconciliation.
 
 Use for questions about a setup's destination, access to it, or creating a new workspace.
 Answer the question before resuming setup. An explanation-only request needs no source

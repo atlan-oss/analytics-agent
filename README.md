@@ -24,6 +24,10 @@ queries. You can make test questions, check answers and open the dashboard from 
 For example, a build can use them to read sources and write the metrics. The chat says so
 before the first one starts. The shared usage hook counts the public skill and page names.
 
+You can review and save a checked build to one Atlan Trident workspace. The save reports
+what was saved, what was refused and what still needs checking. If a reply is lost, open
+the same build to check its progress and continue.
+
 Type `/analytics-agent:setup` to check the tools for a build. If packages are missing,
 setup shows what it needs, where it comes from (PyPI and the engine release on GitHub), and about how big it is. It downloads
 only after you agree. After approval, setup can prepare the versions it pins from the same

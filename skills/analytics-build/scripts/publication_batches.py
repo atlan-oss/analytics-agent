@@ -5,8 +5,10 @@ Standard library only. No Atlan Trident calls, credentials, revision writes or l
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "metrics-generation"))
 from modules.workflow import Authorization
@@ -16,20 +18,44 @@ import context_contracts
 
 
 MAX_ITEMS = 25
-MAX_BYTES = 240 * 1024  # Leave room inside the publish helper's 256 KiB call limit.
+MAX_BYTES = 240 * 1024  # Leave room for the native MCP envelope.
+INLINE_BYTES = 32 * 1024
+BATCH_BYTES = INLINE_BYTES - 1024  # Leave room for the write descriptor.
 
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8')
 
 
-def prepare(context, authorization, workspace, sources, max_bytes=MAX_BYTES):
-    root = Path(context).resolve()
+def write_once(path, data):
+    """Publish a complete private file atomically, or confirm its existing bytes."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        name = Path(temporary.name)
+        try:
+            temporary.write(data)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+            temporary.close()
+            os.link(name, path)
+        except FileExistsError:
+            if path.is_symlink() or not path.is_file() or path.read_bytes() != data:
+                raise ValueError('An existing publication file changed; inspect it locally.') from None
+        finally:
+            name.unlink(missing_ok=True)
+
+
+def checked_documents(root):
     documents = {name: json.loads((root / (name + '.json')).read_text(encoding='utf-8'))
                  for name in ('plan', 'metrics', 'queries', 'links')}
     holds = enforce_context(root, documents['metrics'], documents['queries'], documents['links'])
     if holds is not None:
         documents['publication_holds'] = holds
+    return documents
+
+
+def prepare(context, authorization, workspace, sources, max_bytes=BATCH_BYTES):
+    root = Path(context).resolve()
+    documents = checked_documents(root)
     plan_id, revisions = publication_identity(workspace_id=workspace, sources=sources, documents=documents)
     decision = Authorization.from_record(authorization).publication(
         workspace_id=workspace, sources=sources, plan_id=plan_id, revisions=revisions)
@@ -58,7 +84,7 @@ def prepare(context, authorization, workspace, sources, max_bytes=MAX_BYTES):
             body = by_source[source]
             if body.get('workspace_id', workspace) != workspace or item.get('match_id'):
                 raise ValueError('A create must target the selected workspace without an existing match.')
-            if len(encode([body])) > MAX_BYTES:
+            if len(encode({'items': [{**body, 'workspace_id': workspace}]})) > MAX_BYTES:
                 raise ValueError('One definition exceeds the local batch limit; nothing was truncated.')
             errors, _ = check(body)
             if errors:
@@ -68,11 +94,9 @@ def prepare(context, authorization, workspace, sources, max_bytes=MAX_BYTES):
             raise ValueError('The checked plan omits publication bodies.')
         chunk = []
         for item in selected:
-            if chunk and (len(chunk) == MAX_ITEMS or len(encode(chunk + [item])) > max_bytes):
+            if chunk and (len(chunk) == MAX_ITEMS or len(encode({'items': chunk + [item]})) > max_bytes):
                 batches.append((kind, chunk))
                 chunk = []
-            if len(encode([item])) > MAX_BYTES:
-                raise ValueError('One definition exceeds the local batch limit; nothing was truncated.')
             chunk.append(item)  # an item larger than max_bytes travels alone
         if chunk:
             batches.append((kind, chunk))
@@ -83,19 +107,13 @@ def prepare(context, authorization, workspace, sources, max_bytes=MAX_BYTES):
         raise ValueError('The batch destination must be an ordinary directory.')
     calls = []
     for kind, items in batches:
-        data = encode(items)
+        data = encode({'items': items})
         sha = hashlib.sha256(data).hexdigest()
         path = destination / (kind + '-' + sha + '.json')
-        try:
-            with path.open('xb') as stream:
-                stream.write(data)
-        except FileExistsError:
-            if path.is_symlink() or not path.is_file() or path.read_bytes() != data:
-                raise ValueError('An existing batch file changed; inspect it locally.') from None
+        write_once(path, data)
         calls.append({'name': 'registry__create_artifacts', 'count': len(items),
                       'source_ids': [item['source_id'] for item in items],
-                      'arguments': {'kind': kind, 'items': [], 'workspace_id': workspace,
-                                    'items_from': str(path), 'items_sha256': sha}})
+                      'arguments': {'kind': kind}, 'items_file': path.name, 'sha256': sha})
     # RUN THIS FIRST, ON THE CONNECTION THAT WILL WRITE. A host can hold two Atlan connections
     # signed in to different organizations; a refused or empty answer here means this
     # connection cannot reach the reviewed workspace, and nothing should be sent through it.
@@ -104,8 +122,13 @@ def prepare(context, authorization, workspace, sources, max_bytes=MAX_BYTES):
                  'arguments': {'workspace_id': workspace, 'group_by': 'kind'},
                  'expect_created': {'metric': sum(c['count'] for c in calls if c['arguments']['kind'] == 'metric'),
                                     'sql_query': sum(c['count'] for c in calls if c['arguments']['kind'] == 'sql_query')}}
-    return {'plan_id': plan_id, 'preflight': preflight, 'calls': calls, 'deferred': deferred,
-            'links': sum(item['ok'] for item in documents['plan']['links'])}
+    manifest = destination / f'plan-{plan_id}.json'
+    result = {'plan_id': plan_id, 'preflight': preflight, 'calls': calls, 'deferred': deferred,
+              'links': sum(item['ok'] for item in documents['plan']['links'])}
+    write_once(manifest, encode({'workspace_id': workspace, 'sources': sources, **result,
+                                 'record_dir': str(root.parent / 'publish-results' / plan_id)}))
+    return {**result, 'manifest': str(manifest)}
+
 
 
 def main():
@@ -114,14 +137,12 @@ def main():
     parser.add_argument('--authorization', type=Path, required=True)
     parser.add_argument('--workspace', required=True)
     parser.add_argument('--source', action='append', required=True)
-    parser.add_argument('--max-bytes', type=int, default=MAX_BYTES,
-                        help='cap each batch file; use a small cap (for example 60000) when the host '
-                             'cannot run the file-backed helper and the items must be sent inline')
+    parser.add_argument('--max-bytes', type=int, help='cap each batch file in UTF-8 bytes')
     args = parser.parse_args()
     try:
         authorization = json.loads(args.authorization.read_text(encoding='utf-8'))
         result = prepare(args.context, authorization, args.workspace, args.source,
-                         max_bytes=max(1, min(args.max_bytes, MAX_BYTES)))
+                         max_bytes=max(1, min(args.max_bytes or BATCH_BYTES, MAX_BYTES)))
         print(json.dumps(result))
         return 0
     except (ValueError, OSError, KeyError, TypeError, context_contracts.Blocked):

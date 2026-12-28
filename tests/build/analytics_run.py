@@ -10,7 +10,9 @@ person picked to build from when it differs from what exists; `failing` checks f
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+import tests
+
+ROOT = Path(tests.__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'skills/analytics-build/scripts'
 DEMO = ROOT / 'skills/analytics-demo'
 
@@ -150,10 +152,18 @@ def stop_pages(root):
     """Stop every side page a test started under this folder, so no server outlives its test."""
     import os
     import signal
-    for record in Path(root).rglob('view/server.json'):
-        try:
-            pid = json.loads(record.read_text(encoding='utf-8')).get('pid')
-            if isinstance(pid, int):
+    import side_page
+
+    for view in Path(root).rglob('view'):
+        if view.is_symlink() or not view.is_dir():
+            continue
+        run = view.parent
+        starting = side_page.read_json(view / 'starting.json', dict, {})
+        pid = starting.get('pid')
+        if side_page._ours(pid, run):
+            try:
                 os.kill(pid, signal.SIGTERM)
-        except (OSError, ValueError):
-            pass
+            except ProcessLookupError:
+                pass
+        if (view / 'server.json').is_file() or starting:
+            side_page.stop(run)

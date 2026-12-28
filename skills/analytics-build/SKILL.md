@@ -5,8 +5,6 @@ description: "Analytics Agent: set up, resume or hand off metrics on your data. 
 
 # Analytics Agent on your own data: a guided build
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 
 Guide the build from dashboards, files and query history. Own the conversation, tracker and
 approvals. Only this skill asks the person questions. It calls

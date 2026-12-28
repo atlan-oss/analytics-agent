@@ -64,12 +64,10 @@ revision against the setup receipt, uses its SQL, checks parameter names and sel
 - **SQLite or DuckDB:** converts Trident placeholders outside literals/comments into native
   bindings (`:name` or `$name`), executes read-only against the recorded database and returns
   fresh results.
-- **Warehouse:** returns `status: execute_in_host`, the SQL, separate parameters, limit,
-  selected connection and release. This is a query plan, not an answer. Dispatch it through the
-  existing recorded read-only MCP/CLI tool. Convert placeholder syntax to that tool's native
-  bindings outside SQL literals/comments, never interpolate parameter values. If the tool
-  cannot safely bind the required parameters, hold execution and say "Your warehouse tool can't
-  pass this saved query's inputs safely, so I haven't sent it."
+- **Warehouse:** when the result says `execute_in_host`, dispatch the returned SQL through
+  the recorded read-only tool. For `binding_mode: native`, pass separate parameters in the
+  tool's syntax. For `binding_mode: typed_literal`, use its SQL as returned. The helper
+  checks each value first. If the result says `held`, give its reason and send no query.
 
 Do not rewrite the released formula or change its dialect to fit a different connection.
 A changed release requires source/check review and refreshed MCP receipts. Withdrawn,
@@ -77,7 +75,9 @@ rejected, incomplete or mismatched releases stop this path, with no head or loca
 
 For a metric without a suitable saved query, use `PROJECT retrieved "<readbacks.json>"`, construct
 SQL preserving the retrieved formula, joins, population, grain and mandatory filters, then
-use the recorded local or warehouse executor. Check denominators, join multiplication,
+use `PROJECT execute -` locally or `PROJECT warehouse-sql -` for the warehouse. Pass
+`sql` with named placeholders and a separate `parameters` object on stdin. Use the
+returned binding mode as above. Check denominators, join multiplication,
 truncation and date basis before answering. Say what could not be measured.
 For explanations, exclusions or comparisons, apply [explanation checks](answer-checks.md)
 to both saved-query and metric answers. Check all formula components before claiming an

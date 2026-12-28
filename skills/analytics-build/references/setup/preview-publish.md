@@ -1,7 +1,5 @@
 # Setup stages 5 to 7: Preview, Publish and Ready to ask
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 `PROJECT` is the helper named in [setup](../setup.md). Read this file on entering Preview, including on resume.
 
 ## 5. Show the metrics before asking where to publish
@@ -52,7 +50,7 @@ Local-only completion needs no speculative authentication diagnosis or sign-in d
 ## 6. Choose the destination, reconcile and publish
 
 Reuse an explicit existing destination or ask once by accessible workspace name, with Keep
-local as an alternative. List the person's own workspace (`user_default`) first and mark it
+local as an alternative. List the person's own workspace (`personal_workspace_id`) first and mark it
 recommended: only they see it, and it cannot clash with a colleague saving the same
 metrics. Shared workspaces follow, by name, for team reuse. Explain it as where the team finds and reuses definitions. Never
 offer or attempt API/CLI workspace creation. If none is accessible, retain the sample and
@@ -66,8 +64,8 @@ run `CONTEXT check` with that destination. Only now show actual create/revise/re
 If reconciliation changes a candidate, show the changed preview. Follow [publication](../../../metrics-generation/references/metrics/publish.md)
 for the concrete plan, missing authorization, idempotency, release policy and uncertain-write
 recovery. Never retry an uncertain remote mutation blindly. Carry approved writes through
-release and full MCP readback. Record receipts with `PROJECT publication` as the local
-procedures describe. A draft or local plan is not publication.
+release and full MCP readback. Record the results using the publication helper and
+report the items that were refused, remain unknown or are waiting for release.
 When definitions already exist, say which, how many and where, and why reuse beats a copy:
 "6 of the 8 metrics were already in Analytics Demo, so I reused them. 2 are new." Use actual counts and names, never only "everything was already created".
 Reusing everything still requires the visible preview before marking Ready. Explain count

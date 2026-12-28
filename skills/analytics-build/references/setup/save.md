@@ -1,7 +1,5 @@
 # Context built, then where to keep it
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 This moment is shared by all setup through [the presentation flow](presentation.md). The
 helper composes the question from the run's own files, for a demo or for own data, so no
 count is typed by hand and a demo's words never reach own data.
@@ -66,29 +64,6 @@ the check and then opens the question step.
 Follow [connect to Atlan Trident](../../../ask/references/connect.md) for sign-in and
 workspace selection. Keep the option to save locally in the workspace question.
 
-<!-- PORT-2: Previous sign-in and workspace wording.
-**Sign-in.** If sign-in is needed, ask before opening a browser. "Open Atlan sign-in to
-list your workspaces? I'll ask again before sharing anything." After sign-in, name the
-organization the result shows, never a guess.
-
-**Workspace: a follow-up to "Save to Atlan Trident" only.** Ask it after the person picks
-"Save to Atlan Trident" and signs in, never in the save question's card or before its answer:
-until then nobody has chosen Atlan, and after "Keep it on this machine" a workspace means
-nothing, so that answer never gets this question. Skip it too when the person already named a
-workspace the read returns. Ask one native question, "Which workspace should hold your agent's
-metrics?". List the person's own workspace first (the `user_default` one from the workspace read):
-
-| Option | Description |
-| --- | --- |
-| Your personal workspace (Recommended) | After you approve, only you see the definitions and SQL. |
-| `<workspace name>` | After you approve, members with access can see the definitions and SQL. |
-| Keep it on this machine | Skip the upload and keep the local drafts. |
-
-Offer at most four choices including the local option, and only workspaces the read returned. Never offer to create a workspace. With many shared workspaces, show the count and let the
-person name one; do not list them all.
-
--->
-
 **Confirm the checked plan.** A workspace choice only selects the destination. Follow
 the `metrics-generation` publication preview in [step 6](preview-publish.md#6-choose-the-destination-reconcile-and-publish) to show
 what goes to that workspace, who can see it and what changes. Wait for approval of that
@@ -96,8 +71,9 @@ exact plan. On decline, keep the drafts here. With no answer, pause before writi
 
 **Saving.** After approval, saving goes in batches and can take a few minutes. Say so once, then give a
 count as it goes: "Saving to your personal workspace: 12 of 19 saved." Finish with the
-`saved` visual, which says what was saved and where, then this line, with no number the visual
-already gives:
+`saved` visual when there are verified release readbacks. Report each refused or unknown
+item and say which saved items still await release. When all saved items are released, use
+this line, with no number the visual already gives:
 
 "Your agent's metrics are now in Atlan Trident. Ask here, or from any chat with Analytics Agent and
 `<warehouse>` connected."
@@ -105,10 +81,8 @@ already gives:
 When the save result says they are not released yet, its second sentence is instead: "They're
 saved in Atlan Trident but not yet released, so other chats can't answer from them yet."
 
-**Proof links.** Cite the saved definitions by name. Only if the person requests links
-and selects an authenticated CLI or transport for the profile lookup, follow
-[definition links](../definition-links.md). Otherwise
-skip the profile, CLI and connection checks. Never guess an organization slug.
+**Proof links.** Cite the saved definitions by name. When the person requests links,
+follow [definition links](../definition-links.md) using the selected Trident connection.
 
 **Already there.** When some of the context already exists in that workspace, say how much,
 where, and why that is fine: "4 of the 7 metrics were already in your workspace, so I

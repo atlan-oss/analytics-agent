@@ -5,8 +5,6 @@ description: "Analytics Agent: build, test, change or save metrics and saved que
 
 # Generate, check, edit and save metrics
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 A capability. It turns surveyed sources into `metric` and `sql_query` definitions, checks
 them, changes them, and saves them on this machine or to Atlan Trident. The engine lives in this
 skill's `modules/metrics/`; the plugin drives the conversation and Atlan Trident publication. A

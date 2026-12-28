@@ -142,9 +142,9 @@ Do not call a standalone dashboard translator or author Trident bodies by hand.
 Run `PROJECT check` for provisional local schema checks before a workspace is selected.
 Run `CONTEXT check` against the actual workspace schemas and existing definitions before publishing. For local execution checks, send a
 JSON request with `sql`, separate `parameters` and optional `limit` (1 to 1000) on stdin:
-`PROJECT execute -` with a heredoc, so no request file is written. Use schema-qualified base tables and native `$name`
-bindings; convert Trident `{{name}}` placeholders outside SQL literals to native bindings,
-never interpolate values. Check the exact SQL/formula and mandatory filters being published.
+Use `PROJECT execute -` with a heredoc for local execution. Use schema-qualified base tables
+and native bindings. Use `PROJECT warehouse-sql -` to prepare a statement for the selected
+warehouse tool. Check the exact SQL, formula and mandatory filters being published.
 Record execution evidence against that definition revision. Failed items are held; untested
 items cannot be advertised as verified. PBIT parity stays unmeasured without source values.
 For parameterized SQL, one successful example does not check every supported slice. Check
@@ -166,18 +166,14 @@ Carry approved writes through release and readback. Local `metrics.json`, `queri
 validation output or a generated skill do not finish setup. If a sign-in, destination or
 authorization is missing, name that single pending action and keep the authored work ready.
 
-After saving, read the complete released definitions through MCP, including saved-query SQL
+For a guided batch save, use the [publication helper](../../metrics-generation/references/metrics/publish.md#save-the-checked-batches)
+to record the save and release readbacks. To refresh publication after a later release,
+read the complete released definitions through MCP, including saved-query SQL
 and parameters. A create response or local export is not a released readback. Search results
 that omit SQL or definitions are discovery only; fetch the released artifact before building
 the receipt. Do not combine release IDs from search with local authoring bodies, even when
 their hashes appear to match. Preserve the complete `registry__get_artifact` response for
 each item without selecting or rewriting fields. Wrap those raw responses in this input:
-
-<!-- PORT-2: Legacy hook receipts.
-When the core receipt helper is active, use [deterministic receipt recording](../../metrics-generation/references/metrics/publish.md#record-native-receipts-without-copying-them-through-the-model)
-instead of manually writing the wrapper below. It captures native responses, validates them
-and records the same durable publication state. It does not skip release or link readbacks.
--->
 
 ```json
 {

@@ -1,7 +1,5 @@
 # Reuse existing work without replacing its meaning
 
-<!-- PORT-2: Review the existing Atlan Trident save procedure in the next port step. -->
-
 Read complete existing definitions into `existing.json` for the chosen workspace before
 `CONTEXT check`. Keep that inventory current while preparing the plan. A list of names is not
 enough. The checker reuses exact contracts, keeps the full existing definition and updates

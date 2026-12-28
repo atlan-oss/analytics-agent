@@ -11,16 +11,14 @@ its review, the questions, the descriptions, the metric proposals and the cards)
 the chosen pages. The runner re-runs A2, and so everything after it, when the record changes.
 
 WHAT IS KEPT. Each chosen page's units, plus the pages those units name themselves, as their
-tooltip or a drillthrough button's target (`links`, from the reader), followed to closure. A
-drillthrough page the report merely offers because a tile shows its bound column is NOT kept:
-the build follows what the person picked (their words, 2026-11-23), and that rule alone took a
-one-page pick of 11 tiles to 23.
+tooltip or a drillthrough button's target (`links`, from the reader), followed to closure.
+A drillthrough page offered only because a tile shows its bound column must be selected to
+be included.
 
 WHAT IS SAID. Every unit left out is listed in A2's `dropped[]` with its page and why, and
 `question_units.json` carries the scope (`page_scope`): what was asked for, what matched,
 each supporting page and why, each page left out, and any name that matched no page. A pick
-that names no page of the report filters nothing, and says so: a misspelt page never turns a
-50-tile report into an empty build.
+that names no page of the report leaves the full report in scope and says so.
 """
 from __future__ import annotations
 

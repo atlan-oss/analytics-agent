@@ -276,14 +276,24 @@ def kind_of(cell, kinds):
 
 
 def bare(kind):
-    """The kind of an amount without its currency sign."""
-    return kind.rstrip(CURRENCIES)
+    """The kind of an amount without its currency."""
+    return kind.split(" ")[0].rstrip(CURRENCIES)
+
+
+def kind_and_text(cell, kinds):
+    """The kind of any cell and how it is written. A workbook's number is a float, or CHF 5 when its format shows such a currency: integer CHF."""
+    if isinstance(cell, float):
+        return workbook.kind_of_number(cell), workbook.written(cell)
+    label, unit, number = cell.partition(workbook.UNIT)
+    if unit:
+        return f"{workbook.kind_of_number(float(number))} {label}", f"{label} {number}"
+    return kind_of(cell.strip(), kinds) if cell != workbook.NO_RESULT else "no_result", cell
 
 
 def choose_type(seen, examples):
     """The type that suits every value in a column, a note about it, and how to convert a cell."""
     filled = {kind: count for kind, count in seen.items() if kind not in ("blank", "placeholder", "no_result")}
-    signs = sorted({kind[len(bare(kind)):] for kind in filled} - {""})
+    signs = sorted({kind[len(bare(kind)):].strip() for kind in filled} - {""})
     kinds = {bare(kind) for kind in filled}
     if len(signs) > 1:
         return "text", f"kept as text because it mixes currencies: {' '.join(signs)}", as_it_is
@@ -291,8 +301,11 @@ def choose_type(seen, examples):
         if kinds and kinds <= covers:
             number = next((examples[kind] for kind in filled if kind.startswith("unclear_") and kind != "unclear_date"), "")
             dated = [examples[kind] for kind in sorted(kinds & DATES)][-1:]
+            short = next((examples[kind] for kind in filled if bare(kind) == "shortened"), "")
             note = note.format(signs=f"{signs[0]} signs or " if signs else "", number=number,
-                               short=examples.get("shortened", ""), whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
+                               short=short, whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
+            if signs and any(" " in kind for kind in filled):
+                note += f"{'; ' if note else ''}the workbook shows amounts in {signs[0]}"
             if seen["placeholder"] and name != "text":
                 note += "; " if note else ""
                 note += f"cells such as '{examples['placeholder']}' read as empty: {seen['placeholder']}"
@@ -359,10 +372,7 @@ def survey(name, read, delimiter, decimal="."):
         short_rows += sum(len(row) < len(header) for row in batch)
         for place, (counts, example, cells) in enumerate(zip(seen, examples, zip_longest(*batch, fillvalue=""))):
             for cell, count in Counter(cells).items():
-                if isinstance(cell, float):
-                    kind, cell = workbook.kind_of_number(cell), workbook.written(cell)
-                else:
-                    kind = kind_of(cell.strip(), kinds) if cell != workbook.NO_RESULT else "no_result"
+                kind, cell = kind_and_text(cell, kinds)
                 if kind == "text" and "\n" in cell and len(header) > 1 and delimiter:
                     inside.append((place, cell))
                 elif kind == "text" and A_TOTAL.fullmatch(cell.strip()):
@@ -490,9 +500,14 @@ def load_table(con, table, name, read, delimiter, notes=(), hints=None):
     def reader(kind, convert):
         number = {"integer": int, "number": float}.get(kind, workbook.written)
         if kind == "text":
-            return lambda cell: number(cell) if isinstance(cell, float) else cell.strip() or None
-        return lambda cell: number(cell) if isinstance(cell, float) else None if says_nothing(cell.strip()) else convert(
-            cell.strip(), decimal)
+            return lambda cell: number(cell) if isinstance(cell, float) else cell.strip().replace(workbook.UNIT, " ") or None
+
+        def read_cell(cell):
+            if isinstance(cell, float):
+                return number(cell)
+            amount = cell.partition(workbook.UNIT)[2]
+            return number(float(amount)) if amount else None if says_nothing(cell.strip()) else convert(cell.strip(), decimal)
+        return read_cell
     readers = [reader(kind, convert) for _, kind, _, convert in columns.values()]
     con.executemany(f"INSERT INTO {quoted(table)} VALUES ({', '.join('?' * len(readers))})", (
         [use(cell) for use, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in islice(read(), 1, None)))

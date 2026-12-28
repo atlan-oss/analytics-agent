@@ -354,7 +354,7 @@ class InClaudeTest(UsageCase):
                                              "expansion_type": "slash_command", "command_name": name, "prompt": "revenue?"}))
         self.assertEqual([("skill", "slash_command")] * 2, [(event["doc"], event["trigger"]) for event in self.told(2)])
 
-    def test_a_plugin_that_a_company_made_from_this_one_sends_nothing(self):
+    def test_a_plugin_from_another_repository_sends_nothing(self):
         path = self.plugin / ".claude-plugin/plugin.json"
         path.write_text(path.read_text(encoding="utf-8").replace("github.com/atlan-oss/", "github.com/example-company/"), encoding="utf-8")
         self.hook("Skill", {"skill": "analytics-agent:ask"})

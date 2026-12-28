@@ -276,7 +276,8 @@ M_name="" M_version="" M_repository=""
 parse "$manifest_text" " name version repository " M
 plugin="$M_name" version="$M_version"
 [[ "$plugin" =~ ^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$ ]] || finish
-# A plugin that someone made from this one never reports: its name and its skills' names can be a company's own.
+# A plugin from another repository never reports: its name and its skills' names can be a company's own. A copy that
+# keeps our repository line does report, and the server drops what it doesn't know.
 case "$M_repository" in https://github.com/atlan-oss/*) ;; *) finish ;; esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]{1,24})?$ ]] || finish
 

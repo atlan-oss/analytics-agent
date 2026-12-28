@@ -14,6 +14,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,16 @@ class AskCase(unittest.TestCase):
         reply = self.ask(*arguments, **options)
         self.assertFalse(reply["ok"], reply)
         return reply
+
+    def megabytes(self, *arguments):
+        """The most memory that this one command used. A small process of its own measures it, so nothing that ran before counts."""
+        measure = ("import resource, subprocess, sys; done = subprocess.run(sys.argv[1:], stdout=subprocess.DEVNULL); "
+                   "print(done.returncode, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)")
+        done = subprocess.run([sys.executable, "-c", measure, sys.executable, str(SCRIPT), "--project", str(self.project), *map(str, arguments)],
+                              stdout=subprocess.PIPE, cwd=str(self.folder), timeout=60, check=True)
+        code, peak = map(int, done.stdout.split())
+        self.assertEqual(0, code)
+        return peak / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
     def query(self, sql, **request):
         return self.good("run", send=dict(request, sql=sql))
@@ -310,15 +321,14 @@ class OpenCsvTest(AskCase):
 
     @unittest.skipIf(os.name == "nt", "needs the resource module")
     def test_a_large_file_is_not_held_in_memory(self):
-        import resource
         path = self.folder / "big.csv"
         line = "2026-01-31,north,12.75,some words about this order that take up room\n"
         with path.open("w") as stream:
             stream.write("day,region,amount,note\n")
             stream.writelines(line for _ in range(200_000))
+        used = self.megabytes("open", path)
         self.assertEqual(200_000, self.good("open", path)["tables"][0]["rows"])
-        peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        self.assertLess(peak / (1024 * 1024 if sys.platform == "darwin" else 1024), 90, "MB at most")
+        self.assertLess(used, 90, "MB at most")
 
 
 class MisreadFilesTest(AskCase):
@@ -450,7 +460,8 @@ class MisreadFilesTest(AskCase):
         table, _ = self.open_csv("customer,revenue\nTotally Fresh,200\nSubtotals Ltd,5\nSummer Shop,7\nBo,9\n")
         self.assertNotIn("notes", table)
         table, _ = self.open_csv("customer,revenue\nTotal Wine,100\nAnn,200\n")
-        self.assertIn("may be totals", table["notes"][0])
+        self.assertIn("1 row may be a total of the others", table["notes"][0])
+        self.assertEqual(1, len(table["notes"]))
 
     def test_a_last_row_that_adds_up_the_others_is_reported_whatever_it_is_called(self):
         for last in ("", "Alles", "sum"):
@@ -841,7 +852,7 @@ class StateTest(AskCase):
             seen = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=str(self.project),
                                   stdout=subprocess.PIPE, check=True).stdout.decode()
             self.assertEqual("?? .atlan-analytics/definitions.json\n", seen)
-        self.assertEqual([".gitignore", "data.sqlite", "definitions.json", "source.json"],
+        self.assertEqual([".gitignore", "data.sqlite", "definitions.json", "definitions.lock", "source.json"],
                          sorted(os.listdir(self.state)))
 
     def test_leftovers_of_a_stopped_load_are_cleared(self):
@@ -1010,8 +1021,16 @@ class DefinitionsTest(AskCase):
         self.assertEqual(("metric_01abc", self.ACTIVE["sql"]), (kept["trident"], kept["sql"]))
         self.assertIn("no definition", self.bad("definitions", "trident", "Refunds", "no")["error"])
         self.assertIn("id", self.bad("definitions", "trident", "Active customers", "two words")["error"])
-        self.good("definitions", "save", "--replace", send=self.ACTIVE)   # a changed rule is a new question
+        self.good("definitions", "trident", "Active customers", "no")
+        self.good("definitions", "save", "--replace", send=self.ACTIVE)   # after a no, a changed rule is a new question
         self.assertNotIn("trident", self.good("definitions", "list")["definitions"][0])
+
+    def test_a_no_for_one_rule_is_quiet_about_the_others_for_a_month(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])
+        self.good("definitions", "trident", "Active customers", "no")
+        self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
+        self.assertIs(False, self.good("definitions", "save", send={**self.ACTIVE, "name": "Other"})["offer_to_share"])
 
     def test_trident_is_mentioned_once_for_each_project(self):
         self.good("definitions", "save", send=self.ACTIVE)
@@ -1038,6 +1057,129 @@ class DefinitionsTest(AskCase):
         self.assertEqual("shop.db", self.good("definitions", "remove", "active customers")["removed"]["source"])
         self.assertEqual([], self.good("definitions", "list")["definitions"])
 
+    def test_a_rule_remembers_the_metric_it_was_shared_as(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertEqual("Active customers", self.good("definitions", "trident", "active", "customers", "metric_01abc")["noted"])
+        self.assertEqual("metric_01abc", self.good("definitions", "find", "active customers")["definitions"][0]["trident"])
+        self.good("definitions", "save", "--replace", send=dict(self.ACTIVE, meaning="Changed"))
+        kept, = self.good("definitions", "list")["definitions"]
+        self.assertEqual(("Changed", "metric_01abc"), (kept["meaning"], kept["trident"]))
+
+    def test_sharing_is_offered_once_a_month_whatever_the_person_said(self):
+        def offered(name):
+            return self.good("definitions", "save", send={**self.ACTIVE, "name": name})["offer_to_share"]
+        self.assertTrue(offered("one"))
+        self.assertIs(False, self.good("definitions", "offered")["offer_to_share"])
+        self.assertFalse(offered("two"))
+        self.assertFalse(self.good("definitions", "find", "customers")["offer_to_share"])
+        kept = self.state / "offers.json"
+        for field in ("offered", "share_declined"):   # share_declined is what an earlier version wrote after a no
+            for days, again in ((0, False), (29, False), (30, False), (31, True)):
+                kept.write_text(json.dumps({field: (date.today() - timedelta(days=days)).isoformat()}), encoding="utf-8")
+                self.assertIs(again, offered(f"{field} {days}"), f"{field} {days}")
+        for text in ("not json", "[]", '{"offered": 5}'):
+            kept.write_text(text, encoding="utf-8")
+            self.assertTrue(self.good("definitions", "find", "customers")["offer_to_share"], "a broken note is no reason to fail")
+        self.assertIn("declined", self.bad("definitions", "declined")["error"])
+
+    def test_only_a_rule_that_can_be_shared_is_offered(self):
+        self.assertFalse(self.good("definitions", "save", send={"name": "Margin", "meaning": "x", "formula": "a / b", "source": "shop"})["offer_to_share"])
+        self.assertFalse(self.good("definitions", "find", "margin")["offer_to_share"])
+        self.good("definitions", "save", send={**self.ACTIVE, "name": "Running margin"})
+        path = self.state / "definitions.json"
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        kept["definitions"][1]["by"] = ["month"]
+        path.write_text(json.dumps(kept), encoding="utf-8")
+        self.assertFalse(self.good("definitions", "find", "margin")["offer_to_share"])
+        self.good("definitions", "save", send={**self.ACTIVE, "name": "Gross margin"})
+        reply = self.good("definitions", "find", "margin")
+        self.assertTrue(reply["offer_to_share"])
+        again = {field: value for field, value in reply["definitions"][-1].items() if field != "by"}
+        self.good("definitions", "save", "--replace", send=again)   # an agent can send back what it was given
+        self.good("definitions", "trident", "Gross margin", "metric_01abc")
+        self.assertFalse(self.good("definitions", "find", "margin")["offer_to_share"])
+
+    def test_rules_saved_at_the_same_time_are_all_kept(self):
+        """Each of these takes a moment to try, so they overlap."""
+        self.good("open", self.database())
+        slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000) SELECT count(*) FROM n"
+        names = [f"Rule {number}" for number in range(6)]
+        self.good("definitions", "save", send={"name": "Old", "meaning": "x", "sql": "SELECT 1", "source": "shop.db"})
+        calls = [*((("save",), {"name": name, "meaning": "x", "sql": slow, "source": "shop.db"}) for name in names),
+                 (("save", "--replace"), {"name": "Old", "meaning": "changed", "sql": slow, "source": "shop.db"})]
+        for call, _ in self.side_by_side(lambda call: self.good("definitions", *call[0], send=call[1]), calls):
+            pass
+        kept = {item["name"]: item["meaning"] for item in self.good("definitions", "list")["definitions"]}
+        self.assertEqual({**dict.fromkeys(names, "x"), "Old": "changed"}, kept)
+        for _ in self.side_by_side(lambda call: self.good("definitions", *call), [
+                *(("remove", name) for name in names[:3]), *(("trident", name, "metric_01abc") for name in names[3:])]):
+            pass
+        kept = {item["name"]: item.get("trident") for item in self.good("definitions", "list")["definitions"]}
+        self.assertEqual({**dict.fromkeys(names[3:], "metric_01abc"), "Old": None}, kept)
+
+    def test_the_same_new_name_saved_twice_at_once_is_kept_once(self):
+        replies = [reply for _, reply in self.side_by_side(lambda n: self.ask("definitions", "save", send={**self.ACTIVE, "meaning": str(n)}), range(6))]
+        self.assertEqual(1, sum(reply["ok"] for reply in replies))
+        self.assertEqual({"Active customers is already defined. To change it, save again with --replace."}, {reply["error"] for reply in replies if not reply["ok"]})
+
+    def test_a_lock_that_was_left_behind_blocks_nobody(self):
+        self.state.mkdir()
+        (self.state / "definitions.lock").write_text("someone", encoding="utf-8")
+        start = time.monotonic()
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertLess(time.monotonic() - start, 3, "the file alone means nothing")
+
+    def test_a_command_that_hangs_with_the_lock_is_not_waited_for_long(self):
+        hold = ("import sys, time; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import ask; from pathlib import Path\n"
+                "with ask.one_at_a_time(Path(sys.argv[2])):\n    print('held', flush=True); time.sleep(60)")
+        self.state.mkdir()
+        holder = subprocess.Popen([sys.executable, "-c", hold, str(SCRIPT.parent), str(self.state / "definitions.lock")], stdout=subprocess.PIPE)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(b"held", holder.stdout.readline().strip())
+        start = time.monotonic()
+        self.good("definitions", "save", send=self.ACTIVE)
+        waited = time.monotonic() - start
+        self.assertTrue(2 < waited < 10, waited)
+
+    def test_a_rule_that_came_with_a_breakdown_keeps_it_while_its_sql_stays(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        path = self.state / "definitions.json"
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        more = {"by": ["month"], "broken_down": [{"by": ["month"], "sql": "SELECT month, count(*) FROM orders GROUP BY month"}]}
+        kept["definitions"][0].update(more)
+        path.write_text(json.dumps(kept), encoding="utf-8")
+        reply = self.good("definitions", "save", "--replace", send={**self.ACTIVE, "meaning": "Said better", "sql": self.ACTIVE["sql"] + "\n"})
+        self.assertNotIn("note", reply)
+        found, = self.good("definitions", "list")["definitions"]
+        self.assertEqual(("Said better", more), (found["meaning"], {field: found.get(field) for field in more}))
+        reply = self.good("definitions", "save", "--replace", send={**self.ACTIVE, "sql": "SELECT count(*) FROM orders"})
+        self.assertIn("breakdown", reply["note"])
+        self.assertIn("month", reply["note"])
+        self.assertFalse(more.keys() & self.good("definitions", "list")["definitions"][0].keys())
+
+    def test_rules_from_the_released_version_still_work(self):
+        """The file is as that version wrote it."""
+        self.state.mkdir()
+        sql = {"Revenue": ["SELECT sum(amount)", "FROM orders -- test orders are not sales; finance agreed", "WHERE status = 'paid'"],
+               "Net": ["/* net; without tax */ SELECT sum(net) FROM orders -- it's net"], "Orders": ["SELECT count(*), 'a;b' FROM orders;"]}
+        (self.state / "definitions.json").write_text(json.dumps({"about": "x", "definitions": [
+            {"name": name, "meaning": "x", "sql": lines, "source": "shop.db", "date": "2026-11-02"} for name, lines in sql.items()]}, indent=2), encoding="utf-8")
+        self.assertEqual({name: "\n".join(lines) for name, lines in sql.items()},
+                         {item["name"]: item.get("sql") for item in self.good("definitions", "list")["definitions"]})
+
+    def test_a_shared_rule_that_changes_is_not_offered_as_new(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.good("definitions", "trident", self.ACTIVE["name"], "metric_01abc")
+        self.assertFalse(self.good("definitions", "save", "--replace", send=self.ACTIVE)["offer_to_share"])
+
+    def test_only_a_kept_rule_and_a_metric_can_be_marked_as_shared(self):
+        self.good("definitions", "save", send=self.ACTIVE)
+        self.assertIn("metric", self.bad("definitions", "trident", "Active customers", "https://example.com")["error"])
+        self.assertEqual(["Active customers"], self.bad("definitions", "trident", "Active customer", "metric_01abc")["did_you_mean"])
+        self.assertIn("trident", self.bad("definitions", "save", "--replace", send=dict(self.ACTIVE, trident="metric_1"))["error"])
+
     def test_what_a_definition_may_hold(self):
         wrong = (({"name": ""}, "name"), ({"name": "x" * 200}, "name"),
                              ({"meaning": None}, "meaning"), ({"sql": ""}, "sql"), ({"sql": 5}, "sql"),
@@ -1050,7 +1192,7 @@ class DefinitionsTest(AskCase):
 
     def test_a_damaged_file_is_reported_and_kept(self):
         self.good("definitions", "save", send=self.ACTIVE)
-        for text in ("<<<<<<< HEAD", '{"definitions": [1]}', "[]"):
+        for text in ("<<<<<<< HEAD", '{"definitions": [1]}', "[]", '{"definitions": [{"name": "a", "broken_down": ["b"]}]}'):
             (self.state / "definitions.json").write_text(text)
             self.assertIn("definitions.json", self.bad("definitions", "list")["error"])
             self.bad("definitions", "save", send=self.ACTIVE)
@@ -1072,8 +1214,13 @@ class SourceTest(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"argparse", "collections", "contextlib", "csv", "datetime", "difflib",
-                                        "itertools", "json", "math", "os", "pathlib", "re", "sqlite3", "sys",
-                                        "tempfile", "time", "usage"})
+                                        "fcntl", "itertools", "json", "math", "msvcrt", "os", "pathlib", "re", "sqlite3", "sys",
+                                        "tempfile", "time", "unicodedata", "metric", "usage", "workbook"})
+
+    def test_a_metric_is_made_from_text_alone(self):
+        source = (SCRIPT.parent / "metric.py").read_text(encoding="utf-8")
+        self.assertEqual({"hashlib", "json", "re", "unicodedata"}, {name.name for node in ast.walk(ast.parse(source, feature_version=(3, 9)))
+                                                                    if isinstance(node, ast.Import) for name in node.names})
 
     def test_no_way_to_run_code_or_reach_out(self):
         names = {node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name)}

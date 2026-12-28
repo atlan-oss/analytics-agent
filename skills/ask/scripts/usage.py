@@ -19,7 +19,7 @@ PLUGIN = Path(__file__).resolve().parents[3]
 STEPS = {"asked", "opened-csv", "opened-sqlite", "answered", "rule-kept", "rule-replaced",
          "rule-shared", "rule-not-shared", "trident-mentioned"}
 DATA = {"snowflake", "databricks", "warehouse", "file"}
-RULES = {"person", "saved", "trident", "past-queries", "project-file", "tables"}
+RULES = {"person", "saved", "official", "trident", "past-queries", "project-file", "tables"}
 BREAK = 30 * 60   # Seconds without an event after which a new session begins.
 
 

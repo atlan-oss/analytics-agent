@@ -6,10 +6,10 @@ you already use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code an
 ```text
 You    What's our on-time delivery rate?
 
-Agent  On-time delivery rate: 71%  (5 of 7 finished jobs)
-       Residential  ████████████████████████  100%  2 of 2
-       Civic        ████████████████          67%  2 of 3
-       Farm         ████████████              50%  1 of 2
+Agent  On-time delivery rate: 71.4%  (5 of 7 finished jobs)
+       Residential  ████████████████████████  100.0%  2 of 2
+       Civic        ████████████████          66.7%  2 of 3
+       Farm         ████████████              50.0%  1 of 2
 
        How it's calculated: a finished job is on time if it ended no more than 7 days after its planned date.
        Based on: a query your team ran 36 times in the last 30 days.
@@ -29,26 +29,27 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 2. **Checks the number.** It compares it with your team's own query, looks for double counting and unfinished periods, and
    points out what would make a file's total wrong.
 3. **Answers the same way every time:** the number, the rule behind it, and what it is based on.
-4. **Keeps the rule** once you confirm it, in your project, where a team can share it.
+4. **Keeps the rule** once you confirm it, in your project. If you want, it also saves it to Atlan Trident, where your whole team
+   can find it.
 
 ## What it works with
 
 | Where your data is | |
 |---|---|
-| **Snowflake and Databricks** | Through the connector or command line tool you already use, past queries included |
-| **Other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
-| **Files** | CSV and SQLite, opened on your computer |
+| **Snowflake and Databricks** | Through the connector or command line tool you already use, or one your company connected in Atlan Trident, past queries included |
+| **BigQuery, Redshift, PostgreSQL and other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
+| **Files** | Excel (`.xlsx` and `.xlsm`), CSV and SQLite, opened on your computer |
 
 | Where it finds the rule | |
 |---|---|
 | **Dashboards** | Tableau workbooks (`.twb`) and Power BI templates (`.pbit`) in your project |
 | **Models and SQL** | dbt and LookML models, SQL files and notes in your project |
 | **Past queries** | The ones your team already runs, if you say yes and your role can read them |
-| **Atlan Trident** | Your team's released metrics, if you have already connected it and say yes |
+| **Atlan Trident** | Your team's released metrics, if you are signed in to it and say yes |
 
-It only reads your data. When you use a rule you kept before, it can also save that rule to Atlan Trident for your team, if
-you have already connected it and say yes. If you haven't, it mentions Trident, which Atlan also makes and which needs its own
-account, once for each project. Everything else works without it.
+It only reads your data. If you say yes, it saves a rule you confirmed to Atlan Trident, so that your team can use the same one. For a
+rule about a file, your team can look up how the number is calculated, and needs the same file to get it. Atlan also makes
+Trident, and it needs its own account. If you aren't signed in to it, the plugin mentions it once for each project. Everything else works without it.
 
 ## Install
 
@@ -106,24 +107,30 @@ Windows, install it from [python.org](https://www.python.org/downloads/). Questi
 
 ## Try it
 
-- "Open sales.csv. What was revenue by month?"
+- "Open sales.xlsx. What was revenue by month?"
 - "In our Snowflake warehouse, how many active customers did we have last month?"
 - "What were ticket sales in July, calculated like in the dashboard in this folder?"
 
-In Claude Code you can also type `/analytics-agent:ask`.
+**The first time, ask for it by name**, such as "use Analytics Agent to open sales.xlsx", or type `/analytics-agent:ask` in
+Claude Code. If you have many plugins, your tool may not show the model what a new one does until you have used it.
 
 When you confirm how a number is calculated, it can keep that rule and use it next time. The rules are saved in your
 project, in `.atlan-analytics/`, where a team can commit them. Where your tool works in the cloud, as claude.ai does, they
 last as long as the conversation, unless you connected a folder.
 
+**To share with your team**, say yes when it offers, or ask: "save this rule to Atlan Trident", "share this answer with my team",
+"save all my rules". The first time, it helps you connect and sign in. It asks which workspace to use. In one project
+folder, it offers this at most once in 30 days. Only what goes through Atlan Trident needs an account there.
+
 ## What it runs, reads, changes and sends
 
 | | |
 |---|---|
-| Runs | Small Python scripts that come with the plugin: one reads your files, one draws the answer card, one counts anonymous usage. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
+| Runs | Small Python scripts that come with the plugin: two read your files, one draws the answer card, one counts anonymous usage, one sends a file of rules to Atlan Trident when you ask it to. They need Python 3.9 or later and install nothing. `curl` sends that count. Nothing else runs in the background |
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
-| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project |
-| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". Never your questions, data or answers. [PRIVACY.md](PRIVACY.md) lists every field and how to turn it off |
+| Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule or an answer, it saves that to the Atlan Trident workspace you choose |
+| Connects | To Atlan Trident, at `api.atlan.com`, once you sign in. Before that, Claude may only check that address when it starts, and its terminal can say once that a server needs authentication. You can ignore it |
+| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". They never hold your questions, data or answers. To Atlan Trident, only what you choose to look up, share or ask through it. [PRIVACY.md](PRIVACY.md) lists every field, what goes to Trident, and how to turn the events off |
 
 It only sends SELECT statements. Your connector may be able to do more, so use a read-only role if you want that enforced.
 
@@ -145,9 +152,12 @@ that folder.
 
 | What you see | What to do |
 |---|---|
+| It answers without the card | It may not have used the plugin. Ask again by name: "use Analytics Agent" |
 | The number looks wrong | Say what is wrong with the rule. It recalculates and can keep the corrected rule |
 | It can't read past queries | Your role may not have access. It carries on from the tables and says so |
+| `atlan-trident` needs sign-in | Only what goes through Atlan Trident needs it, such as sharing a rule or using your team's metrics. Leave it, or type `/mcp` in Claude Code to sign in |
 | It can't find your warehouse or database | Add its connector to your AI tool, or sign in to its command line tool, then ask again |
+| It can't open a spreadsheet | An older Excel file (`.xls`), a Numbers file or one with a password can't be read. Save a copy as `.xlsx`, without the password |
 | "python3 not found" | Install Python 3.9 or later to open files and see the card. Other questions work without it, in text |
 
 ## Take part

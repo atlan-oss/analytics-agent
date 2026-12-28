@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -65,6 +66,26 @@ class TridentTest(unittest.TestCase):
         self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(secret.encode()).hexdigest())
         for text in (printed, also, (self.folder / "args").read_text()):
             self.assertNotIn(secret, text)
+
+    def test_an_upload_that_was_never_sent_is_removed_later(self):
+        temp, hours_ago = self.folder / "temp", time.time() - 2 * 3600
+        old, new = (self.run_it("prepare", self.items(), TEAM)[0]["upload"] for _ in range(2))
+        for name in ("someone-elses", "atlan-upload-file", "outside"):
+            (temp / name).mkdir() if name != "atlan-upload-file" else (temp / name).write_text("x")
+        (temp / "outside/kept").write_text("x")
+        (temp / "atlan-upload-link").symlink_to(temp / "outside", target_is_directory=True)
+        for name in (old, "someone-elses", "atlan-upload-file", "outside"):
+            os.utime(temp / name, (hours_ago, hours_ago))
+        last = self.run_it("prepare", self.items(), TEAM)[0]["upload"]
+        self.assertEqual(sorted([new, last, "someone-elses", "atlan-upload-file", "outside", "atlan-upload-link"]), sorted(os.listdir(temp)))
+        self.assertTrue((temp / "outside/kept").exists())
+        self.assertTrue(self.run_it("send", new, LINK)[0]["ok"])
+
+    def test_without_curl_nothing_stays_behind(self):
+        ready, _ = self.run_it("prepare", self.items(), TEAM)
+        reply, _ = self.run_it("send", ready["upload"], LINK, PATH=str(self.folder / "project"))
+        self.assertIn("curl is missing", reply["error"])
+        self.assertEqual([], os.listdir(self.folder / "temp"))
 
     def test_what_is_refused_before_anything_is_sent(self):
         for count, changes, word in ((3, {"workspace_id": "workspace_other"}, "workspace"), (3, {"source_id": ""}, "source_id"),

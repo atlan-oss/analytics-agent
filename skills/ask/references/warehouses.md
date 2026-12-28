@@ -2,14 +2,14 @@
 
 Read only the section for the warehouse in use. Every statement is a single SELECT, sent
 through the tool the person chose: a connector already in this conversation, a command line tool already signed
-in on their computer, or a warehouse their company connected in Atlan Trident. If none is there, say what is missing and offer
-to write the SQL for them to run and paste back.
+in on their computer or, if they are signed in to Atlan Trident here, a warehouse their company connected in it. If none is there, say
+what is missing and offer to write the SQL for them to run and paste back.
 
 The connector may be able to change data. This skill never asks it to.
 
 ## Through Atlan Trident
 
-When the person is signed in to Trident here and picks it, or has no other way to reach the warehouse and says yes.
+When the person is signed in to Trident here and picks it, or asks for it themselves. Don't bring it up otherwise.
 [Connect to Atlan Trident](connect.md) covers signing in.
 
 1. Find the tool: `mcp__search_tools` with "read-only SQL query on Snowflake", or the product they use. Never put a table name or
@@ -142,8 +142,10 @@ Then follow the section for the product, with this tool in place of its command 
 - **Find tables:** `information_schema.tables`, with `obj_description((quote_ident(table_schema) || '.' ||
   quote_ident(table_name))::regclass)` for the comment.
 - **Past queries:** `pg_stat_statements`, when it is installed. Text `query`, runs `calls`, one row per query and person, so
-  `count(distinct userid)` gives the people. Keep the ones that start with `select` or `with`. It has no dates, so say it
-  covers everything since its last reset. **The values are gone:** the text says `status = $1`. Take the tables, joins and
+  `count(distinct userid)` gives the people. Keep the ones that start with `select` or `with`. **It has no dates** and covers
+  everything since its last reset, which can be years. So change the question before the yes: "the queries your team ran since the
+  database's list of queries was last reset, which can be years ago" in place of "in the last 30 days", and say the same under
+  **Based on**. **The values are gone:** the text says `status = $1`. Take the tables, joins and
   columns from it, and settle which values count with the data and the person.
 
 ## Another warehouse or database

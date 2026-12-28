@@ -278,6 +278,33 @@ class LayoutTest(WorkbookCase):
         table, _ = self.open_book([["Region", "Revenue", None, "Team", "Cost"], ["North", 5, None, "A", 1], ["South", 6]])
         self.assertIn("side by side", str(table["notes"]))
 
+    def test_two_tables_below_each_other_are_pointed_out(self):
+        first = [["Region", "Shop", "Revenue"], ["North", "a", 100], ["South", "b", 200]]
+        for below in ([["By channel"], ["Web", None, 180], ["Shop", None, 120]], [["Channel", None, "Revenue"], ["Web", None, 180], ["Shop", None, 120]],
+                      [["Summary"], ["All", None, 300]], [None, None, ["Web", None, 180]]):
+            for above, number in (([], 3), ([["Sales"], None], 5), ([["As of", (46295, DAY)], None], 5)):
+                table, columns = self.open_book([*above, *first, None, *below])
+                self.assertEqual(["Region", "Shop", "Revenue"], list(columns))
+                self.assertIn(f"an empty row runs through it after row {number}", str(table.get("notes")), below)
+                self.assertIn("before adding up", str(table["notes"]))
+        self.assertIn("empty row", str(self.query("SELECT sum(Revenue) FROM book")["table_notes"]), "also where the total is")
+
+    def test_an_empty_row_beside_the_numbers_is_only_a_gap(self):
+        names, *data = [["Region", "Shop", "Revenue"], ["North", "a", 100], ["South", "b", 200]]
+        for rows in ([["As of", (46295, DAY)], None, names, *data], [names, *data, None, ["Source: finance team"]], [names, None, *data],
+                     [["As of", (46295, DAY)], None, names, None, *data]):
+            table, columns = self.open_book(rows)
+            self.assertEqual((names, 2), (list(columns), table["rows"]))
+            self.assertNotIn("empty row", str(table.get("notes")), rows)
+
+    def test_empty_rows_that_set_groups_apart_are_no_other_table(self):
+        weeks = [["n", "v"], *(row for n in range(300) for row in ([n, 1], None))]
+        self.assertNotIn("empty row", str(self.open_book(weeks)[0].get("notes")))
+        titled = [["n", "v"], [1, 1], None, [2, 1], None, ["By channel"], [3, 1]]
+        self.assertIn("after row 4", str(self.open_book(titled)[0]["notes"]))
+        long = [["n", "v"], *([n, 1] for n in range(250)), None, *([n, 2] for n in range(5))]
+        self.assertIn("after row 251", str(self.open_book(long)[0]["notes"]))
+
     def test_a_group_name_merged_over_columns_becomes_part_of_their_names(self):
         _, columns = self.open_book(Sheet([
             ["Sales by year"], [None, 2025, None, 2026, None], ["Region", "Q1", "Q2", "Q1", "Q2"], ["North", 1, 2, 3, 4]],
@@ -325,6 +352,14 @@ class LayoutTest(WorkbookCase):
         self.assertEqual([["North", "a", 10, 30.0], ["North", "b", None, None], ["South", "c", 5, None]], self.rows())
         self.assertIn("merged over several rows", str(table["notes"]))
 
+    def test_a_cell_merged_over_rows_that_are_partly_empty(self):
+        table, columns = self.open_book(Sheet([
+            ["Sales", "Sales", "Sales"], ["old", None, None], None, ["Region", "Shop", "Units"], ["North", "a", 1], ["hidden", "b", 2], None, ["hidden", "c", 3],
+            ["South", "d", 4]], merged=["A1:C2", "A5:A8"]))
+        self.assertEqual(["Region", "Shop", "Units"], list(columns))
+        self.assertEqual([["North", "a", 1], ["hidden", "b", 2], ["hidden", "c", 3], ["South", "d", 4]], self.rows())
+        self.assertIn("2 rows above the table were left out: 'Sales'.", str(table["notes"]))
+
     def test_hidden_and_filtered_rows_are_counted_and_kept(self):
         rows = [["n"]] + [[n] for n in range(1, 301)]
         table, _ = self.open_book(Sheet(rows, hidden=[1, 3, 4, 290]))
@@ -358,7 +393,10 @@ class CellTest(WorkbookCase):
         self.assertEqual(["North"], values)
 
     def test_true_and_false(self):
-        self.assertEqual(["TRUE", "FALSE"], self.column(True, False)[1])
+        column, values = self.column(True, False)
+        self.assertEqual(["TRUE", "FALSE"], values)
+        self.assertNotIn("note", column)
+        self.assertIn("compare with = 'TRUE'", str(self.query("SELECT count(*) FROM book WHERE v = TRUE")["table_notes"]))
 
     def test_errors_are_empty_and_named(self):
         column, values = self.column(1, Xml('<c r="REF" t="e"><v>#N/A</v></c>'), formula("#DIV/0!", "e"), 3)
@@ -441,16 +479,49 @@ class CellTest(WorkbookCase):
                 column, values = self.column((1.234, code), (-1200, code), 5, (0, code), (1e-7, code))
                 self.assertEqual(("number", [1.234, -1200, 5, 0, 1e-7]), (column["type"], values))
                 self.assertIn(sign, column["note"])
-        column, _ = self.column((5, "[$CHF] #,##0"), (6, "[$R$-416] #,##0"))
-        self.assertIn("CHF and R$", column["note"])
+        column, values = self.column((5, "[$CHF] #,##0"), 6, (7.5, "[$CHF] #,##0"))
+        self.assertEqual(("number", [5, 6, 7.5]), (column["type"], values))
+        self.assertIn("amounts in CHF", column["note"])
         self.assertIn("amounts in kr", self.column((5, "#,##0.00\\ [$kr-41D]"))[0]["note"])
+        self.assertEqual("integer", self.column((5, "[$CHF] #,##0"))[0]["type"])
         self.assertNotIn("note", self.column((5, '0" boxes, each at $5 or less"'))[0])
         self.assertNotIn("note", self.column((5, '[$-409]#,##0'))[0])
 
+    def test_a_space_as_wide_as_a_currency_is_no_currency(self):
+        """The usual way to write thousands in a German or French Excel."""
+        plain, euro = "_-* #,##0.00\\ _€_-;\\-* #,##0.00\\ _€_-;_-* \"-\"??\\ _€_-;_-@_-", '_-* #,##0.00\\ "€"_-;\\-* #,##0.00\\ "€"_-;_-* "-"??\\ "€"_-;_-@_-'
+        for code in (plain, "#,##0_$", "*€#,##0", "#,##0_€_)"):
+            column, values = self.column((5, code), (6, code))
+            self.assertEqual(("integer", [5, 6]), (column["type"], values), code)
+            self.assertNotIn("note", column, code)
+        self.assertEqual("number", self.column((5, plain), (6, DOLLAR))[0]["type"])
+        for code in (euro, "#,##0.00\\ _x€", "#,##0\\ \\€", '"_€"#,##0'):
+            self.assertIn("€", self.column((5, code))[0].get("note", ""), code)
+
     def test_amounts_in_two_currencies_are_not_added_up(self):
-        column, values = self.column((5, EURO), (6.5, DOLLAR))
-        self.assertEqual(("text", ["€5", "$6.5"]), (column["type"], values))
+        franc, us, canada = "[$CHF] #,##0.00", "[$US$-409]#,##0.00", '"CA$"#,##0.00'
+        for one, other, values, named in (
+                (EURO, DOLLAR, ["€5", "$6.5"], "$ €"), (franc, EURO, ["CHF 5", "€6.5"], "CHF €"), (us, canada, ["US$ 5", "CA$ 6.5"], "CA$ US$"),
+                (DOLLAR, canada, ["$5", "CA$ 6.5"], "$ CA$"), (franc, "[$R$-416] #,##0", ["CHF 5", "R$ 6.5"], "CHF R$")):
+            column, found = self.column((5, one), (6.5, other))
+            self.assertEqual(("text", values), (column["type"], found))
+            self.assertIn(f"mixes currencies: {named}", column["note"])
+            self.assertNotIn("shows amounts in", column["note"])
+        column, found = self.column((5, franc), "€6")
+        self.assertEqual(("text", ["CHF 5", "€6"]), (column["type"], found), "one of them typed")
         self.assertIn("mixes currencies", column["note"])
+
+    def test_an_amount_in_another_currency_around_the_table(self):
+        franc = "[$CHF] #,##0.00"
+        table, columns = self.open_book([["Budget", None, (7, franc)], None, ["Region", "Shop", "Revenue", "Note"], ["North", "a", (5, EURO), "x"], ["South", "b", (6, EURO)]])
+        self.assertIn("'Budget: CHF 7'", str(table["notes"]))
+        self.assertEqual("number", columns["Revenue"]["type"], "only the table's own cells count")
+        self.assertIn("€", columns["Revenue"]["note"])
+        self.assertNotIn("CHF", columns["Revenue"]["note"])
+        _, columns = self.open_book([["Name", "Fee"], ["a", (5, franc)], ["b", "free"], ["c", (6, franc)], ["d", (-1.5, franc)]])
+        self.assertEqual([["CHF 5"], ["free"], ["CHF 6"], ["CHF -1.5"]], self.rows("SELECT Fee FROM book"))
+        table, _ = self.open_book(Sheet([["Region", "Shop", "Fee"], ["North", "a", (30, franc)], [None, "b", None]], merged=["A2:A3", "C2:C3"]))
+        self.assertEqual([[30]], self.rows("SELECT sum(Fee) FROM book"), "an amount counts once")
 
 
 class FormulaTest(WorkbookCase):

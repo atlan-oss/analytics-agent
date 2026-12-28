@@ -1,17 +1,20 @@
 # Privacy in Analytics Agent
 
-Your questions, your data and your answers never go to Atlan. The plugin sends anonymous usage events, so that we can see
-whether it works for people, and you can [turn them off](#turn-usage-events-off).
+Unless you choose to use Atlan Trident, your questions, your data and your answers never go to Atlan. The plugin sends anonymous
+usage events, so that we can see whether it works for people, and you can [turn them off](#turn-usage-events-off).
 
 ## Your data
 
 - **Your files:** opened on your computer, read only. It looks in your project folder and beside your data for a
   dashboard, dbt or LookML model, SQL or notes file that may say how the number is calculated, and opens it.
 - **What it keeps:** working copies, and the rules you confirm, are kept with your project in a folder called
-  `.atlan-analytics/`. If you say no to sharing, it notes the day there, so that it doesn't ask again for a month.
+  `.atlan-analytics/`. When it offers to share a rule, it notes the day there, so that it doesn't offer again for 30 days. It also
+  notes there if you said no for a rule, which metric in Atlan Trident a rule belongs to, and that it mentioned Trident.
   If you ask it to remember where you share things, it writes the workspace to `.atlan/share.json`.
-  In Claude Code both are on your computer, and you can delete them at any time. On
-  claude.ai, Claude works in the cloud, so the folder is in that conversation's workspace unless you connected a folder of
+  When you save many rules at once, a copy of them waits in your computer's temporary folder, where only you can open it, and is
+  removed once it is sent. One that was never sent is removed the next time you save many rules, if it is over an hour old by then.
+  In Claude Code all of this is on your computer, and you can delete it at any time. On
+  claude.ai, Claude works in the cloud, so the folders are in that conversation's workspace unless you connected a folder of
   your own.
 - **Your warehouse:** questions go from your AI tool to your warehouse through the connector or command line tool you already
   use, under your own sign-in. The plugin never asks for or stores a password, key or token.
@@ -20,24 +23,30 @@ whether it works for people, and you can [turn them off](#turn-usage-events-off)
   can hold a name or email that someone typed or a dashboard tool added.
 - **Atlan Trident, only if you sign in and agree:** in Claude, the plugin brings a connection to it. Claude may check that address when
   it starts, which sends nothing about you or your work. Until you sign in, nothing else happens.
-  A search sends the name of what you want to measure, such as "on-time delivery rate", to your organization's Trident. When
-  you choose to share a rule with your team, it sends that rule: its name, its meaning, its SQL and the names of the tables and
-  columns it uses. Teammates who can open that workspace may see it right away. When you choose to share an answer, it sends that answer as you
-  see it. It sends neither unless you say yes.
-  If you choose a warehouse that your company connected in Trident, your questions to it go through Trident. Trident keeps a record of each visit that others in your
-  organization may see, with a general purpose such as "Share a metric with the team".
+  A search sends the name of what you want to measure, such as "on-time delivery rate", or the title of an answer you want to share, to
+  your organization's Trident.
+  When you choose to share a rule with your team, it sends that rule: its name and other names for it, its meaning, its SQL with the
+  names of the tables and columns it uses, the kind of database, its unit and breakdowns, what it leaves out, and where it came from,
+  such as "past queries". For a rule about a file, it also sends the file's name. It adds an example question made from the rule's name,
+  such as "What is our on-time delivery rate?", not the one you asked. When you choose to share an answer, it sends that answer as you
+  see it, with a title and a short description. It sends neither unless you ask for it or say yes, and teammates who can open that
+  workspace may see it right away.
+  If you choose a warehouse that your company connected in Trident, the queries for your questions go through Trident, and so do the
+  rows that come back. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as
+  "Share a metric with the team". The record holds neither the queries nor the rows.
 - **The Atlan Trident link:** when you aren't signed in to Trident, it shows one line about it with a link, once for each project, the first time you
   use a rule you kept. If you select the link, your browser goes through the address below, which Atlan runs, and on to
   atlan.com/trident. Atlan stores the plugin's name, the link's position, whether it was a browser or a bot, the time, and the country, network number and
   network owner, for 13 months, and not your IP address. The link holds nothing about you, your question or your rule.
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
-  Anthropic for Claude, OpenAI for Codex, and so on.
+  Anthropic for Claude, OpenAI for Codex, and so on. Only what you choose to send to Atlan Trident, as described above, goes there too.
 
 ## Usage events
 
 [One small script](skills/ask/scripts/usage.py) sends an event when a question starts, a file is opened, an answer card is
-drawn, or a rule is kept, saved to Atlan Trident or not saved there, or Trident is mentioned. Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs
-in the background, and nothing runs when you are not using the plugin. An event has these fields and no others:
+drawn, a rule is kept, a kept rule is saved to Atlan Trident or found there, you decline to share one, or Trident is mentioned.
+Your computer's `curl` sends it, for at most 3 seconds, while you read the answer. Nothing else runs in the background, and
+nothing runs when you are not using the plugin. An event has these fields and no others:
 
 | Field | Example | What it is |
 |---|---|---|
@@ -48,7 +57,7 @@ in the background, and nothing runs when you are not using the plugin. An event 
 | `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
 | `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The same in every event |
 
-**Never sent:** questions, answers, numbers, SQL, the names of files, tables, columns or measures, paths, errors, your name
+**Never in an event:** questions, answers, numbers, SQL, the names of files, tables, columns or measures, paths, errors, your name
 or email, or an id that lasts. The random id, the step and the time are kept in one small file in your computer's temporary
 folder.
 

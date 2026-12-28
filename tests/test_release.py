@@ -135,43 +135,6 @@ class Repo(unittest.TestCase):
         return self.git('rev-parse', one + '^{tree}') == self.git('rev-parse', other + '^{tree}')
 
 
-class SharedFiles(Repo):
-    """The Release workflow brings the files that every Atlan plugin shares up to date first, and leaves them uncommitted."""
-    PAGE = 'skills/ask/references/connect.md'
-
-    def setUp(self):
-        super().setUp()
-        self.write(self.PAGE, 'old page')
-        self.commit()
-        self.publish()
-
-    def test_a_release_takes_them_along(self):
-        self.change('trend', 'minor')
-        self.write(self.PAGE, 'new page')
-        self.prepare()
-        self.git('checkout', '-q', '--', '.')
-        self.merge()
-        self.publish()
-        self.assertEqual(('1.1.0', 'new page'), (self.at(REMOTE + 'stable'), self.git('show', f'{REMOTE}stable:{self.PAGE}')))
-        self.assertIn('Atlan Trident', release.section(self.git('show', 'HEAD:CHANGELOG.md'), '1.1.0'))
-
-    def test_they_are_enough_for_a_release(self):
-        self.write(self.PAGE, 'new page')
-        self.prepare()
-        self.assertEqual('1.0.1', self.at(REMOTE + release.BRANCH))
-
-    def test_a_release_pull_request_may_hold_them_and_nothing_else(self):
-        self.write(self.PAGE, 'new page')
-        self.prepare()
-        self.git('checkout', '-q', '--', '.')
-        self.git('checkout', '-q', '-B', 'pull', REMOTE + release.BRANCH)
-        self.assertIn('releases 1.0.1', release.check_pr('main', self.root, 'github-actions[bot]'))
-        self.write('skills/ask/SKILL.md', 'something else')
-        self.commit()
-        with self.assertRaisesRegex(release.Refused, 'SKILL.md'):
-            release.check_pr('main', self.root, 'github-actions[bot]')
-
-
 class CheckingAPullRequest(Repo):
     def check(self, base=None, author='ann'):
         self.commit()

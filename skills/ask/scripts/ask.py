@@ -3,7 +3,7 @@
 
     ask.py open PATH... [--table NAME]     open CSV and Excel files, folders of them, or one SQLite file
     ask.py run                             run one SELECT, sent as JSON on standard input
-    ask.py definitions list | find WORDS | save [--replace] | metric NAME | trident NAME METRIC_ID | trident NAME no | declined | mention-trident | remove NAME
+    ask.py definitions list | find WORDS | save [--replace] | metric NAME | trident NAME METRIC_ID | trident NAME no | offered | mention-trident | remove NAME
 
 Every command prints one JSON object. CSV files, and each sheet of an Excel file, are copied into
 .atlan-analytics/data.sqlite in the project folder; a SQLite file is read where it is. The files a person opens are never written to.
@@ -21,11 +21,18 @@ import sqlite3
 import sys
 import tempfile
 import time
+import unicodedata
 from collections import Counter
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import date, timedelta
 from itertools import islice, zip_longest
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:   # Windows
+    import msvcrt
+    fcntl = None
 
 sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
@@ -45,6 +52,8 @@ MAX_CELL = 500
 MAX_VALUES = 20  # A column with at most this many different values lists them all.
 DESCRIBE_SECONDS = 60
 RULE_SECONDS = 30
+MAX_COMPARED = 100_000  # Rows of a rule and of its metric. They are compared in full, or not at all.
+LOCK_SECONDS = 4
 LOAD_VERSION = 1  # Raise it when files must be loaded again to be read correctly.
 
 
@@ -82,21 +91,67 @@ def state_file(project, name):
     return unlinked(unlinked(project / STATE_FOLDER) / name)
 
 
+def make_state_folder(folder):
+    folder.mkdir(exist_ok=True)
+    ignore = unlinked(folder / ".gitignore")
+    if not ignore.exists():
+        ignore.write_text("*\n!definitions.json\n", encoding="utf-8")
+
+
+def patiently(step):
+    """Windows refuses to open or replace a file that another command is reading or replacing, which takes a moment."""
+    for _ in range(50 if os.name == "nt" else 0):
+        try:
+            return step()
+        except PermissionError:
+            time.sleep(0.02)
+    return step()
+
+
+def lock(stream):
+    """Whether this command has the lock now. Where a folder can't have one, as on some networks, nothing is waited for."""
+    try:
+        if fcntl:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+    except (BlockingIOError, PermissionError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
+@contextmanager
+def one_at_a_time(path):
+    """Let one command at a time do something. The system frees the lock of a command that ended, however it ended, and one that hangs is
+    not waited for long."""
+    make_state_folder(path.parent)
+    with path.open("a") as stream:
+        stop = time.monotonic() + LOCK_SECONDS
+        while not lock(stream) and time.monotonic() < stop:
+            time.sleep(0.02)
+        try:
+            yield
+        finally:
+            if not fcntl:   # closing the file frees it as well, but Windows doesn't say when
+                with suppress(OSError):
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 @contextmanager
 def replacing(path):
     """Give a new file to fill, then put it in the place of `path` in one step."""
-    path.parent.mkdir(exist_ok=True)
-    ignore = unlinked(path.with_name(".gitignore"))
-    if not ignore.exists():
-        ignore.write_text("*\n!definitions.json\n", encoding="utf-8")
+    make_state_folder(path.parent)
     for old in path.parent.glob("*.unfinished"):
-        if time.time() - old.stat().st_mtime > 3600:
-            old.unlink()
+        with suppress(FileNotFoundError):   # another command can be done with it by now
+            if time.time() - old.stat().st_mtime > 3600:
+                old.unlink()
     handle, name = tempfile.mkstemp(dir=path.parent, suffix=".unfinished")
     os.close(handle)
     try:
         yield Path(name)
-        os.replace(name, path)
+        patiently(lambda: os.replace(name, path))
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -221,14 +276,24 @@ def kind_of(cell, kinds):
 
 
 def bare(kind):
-    """The kind of an amount without its currency sign."""
-    return kind.rstrip(CURRENCIES)
+    """The kind of an amount without its currency."""
+    return kind.split(" ")[0].rstrip(CURRENCIES)
+
+
+def kind_and_text(cell, kinds):
+    """The kind of any cell and how it is written. A workbook's number is a float, or CHF 5 when its format shows such a currency: integer CHF."""
+    if isinstance(cell, float):
+        return workbook.kind_of_number(cell), workbook.written(cell)
+    label, unit, number = cell.partition(workbook.UNIT)
+    if unit:
+        return f"{workbook.kind_of_number(float(number))} {label}", f"{label} {number}"
+    return kind_of(cell.strip(), kinds) if cell != workbook.NO_RESULT else "no_result", cell
 
 
 def choose_type(seen, examples):
     """The type that suits every value in a column, a note about it, and how to convert a cell."""
     filled = {kind: count for kind, count in seen.items() if kind not in ("blank", "placeholder", "no_result")}
-    signs = sorted({kind[len(bare(kind)):] for kind in filled} - {""})
+    signs = sorted({kind[len(bare(kind)):].strip() for kind in filled} - {""})
     kinds = {bare(kind) for kind in filled}
     if len(signs) > 1:
         return "text", f"kept as text because it mixes currencies: {' '.join(signs)}", as_it_is
@@ -236,8 +301,11 @@ def choose_type(seen, examples):
         if kinds and kinds <= covers:
             number = next((examples[kind] for kind in filled if kind.startswith("unclear_") and kind != "unclear_date"), "")
             dated = [examples[kind] for kind in sorted(kinds & DATES)][-1:]
+            short = next((examples[kind] for kind in filled if bare(kind) == "shortened"), "")
             note = note.format(signs=f"{signs[0]} signs or " if signs else "", number=number,
-                               short=examples.get("shortened", ""), whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
+                               short=short, whole=re.sub("[^0-9-]", "", number), date=plain("".join(dated), 40))
+            if signs and any(" " in kind for kind in filled):
+                note += f"{'; ' if note else ''}the workbook shows amounts in {signs[0]}"
             if seen["placeholder"] and name != "text":
                 note += "; " if note else ""
                 note += f"cells such as '{examples['placeholder']}' read as empty: {seen['placeholder']}"
@@ -304,10 +372,7 @@ def survey(name, read, delimiter, decimal="."):
         short_rows += sum(len(row) < len(header) for row in batch)
         for place, (counts, example, cells) in enumerate(zip(seen, examples, zip_longest(*batch, fillvalue=""))):
             for cell, count in Counter(cells).items():
-                if isinstance(cell, float):
-                    kind, cell = workbook.kind_of_number(cell), workbook.written(cell)
-                else:
-                    kind = kind_of(cell.strip(), kinds) if cell != workbook.NO_RESULT else "no_result"
+                kind, cell = kind_and_text(cell, kinds)
                 if kind == "text" and "\n" in cell and len(header) > 1 and delimiter:
                     inside.append((place, cell))
                 elif kind == "text" and A_TOTAL.fullmatch(cell.strip()):
@@ -435,9 +500,14 @@ def load_table(con, table, name, read, delimiter, notes=(), hints=None):
     def reader(kind, convert):
         number = {"integer": int, "number": float}.get(kind, workbook.written)
         if kind == "text":
-            return lambda cell: number(cell) if isinstance(cell, float) else cell.strip() or None
-        return lambda cell: number(cell) if isinstance(cell, float) else None if says_nothing(cell.strip()) else convert(
-            cell.strip(), decimal)
+            return lambda cell: number(cell) if isinstance(cell, float) else cell.strip().replace(workbook.UNIT, " ") or None
+
+        def read_cell(cell):
+            if isinstance(cell, float):
+                return number(cell)
+            amount = cell.partition(workbook.UNIT)[2]
+            return number(float(amount)) if amount else None if says_nothing(cell.strip()) else convert(cell.strip(), decimal)
+        return read_cell
     readers = [reader(kind, convert) for _, kind, _, convert in columns.values()]
     con.executemany(f"INSERT INTO {quoted(table)} VALUES ({', '.join('?' * len(readers))})", (
         [use(cell) for use, cell in zip(readers, row + [""] * (len(readers) - len(row)))] for row in islice(read(), 1, None)))
@@ -966,7 +1036,7 @@ COMMON_WORDS = set("a an and are as at by did do does for from had has have how 
 
 def queries_in(item):
     """A rule's own SQL, and the SQL for a breakdown that a dashboard works out in another way."""
-    return [each for each in (item, *item.get("broken_down", [])) if "sql" in each]
+    return [each for each in (item, *item.get("broken_down", [])) if "sql" in each.keys()]
 
 
 def read_definitions(project):
@@ -974,7 +1044,7 @@ def read_definitions(project):
     if not path.exists():
         return []
     try:
-        items = json.loads(path.read_text(encoding="utf-8"))["definitions"]
+        items = json.loads(patiently(lambda: path.read_text(encoding="utf-8")))["definitions"]
         for item in items:
             item["name"].casefold()
             for query in queries_in(item):
@@ -989,7 +1059,8 @@ def safe_to_follow(item):
     if all(metric.only_reads(query["sql"]) for query in queries_in(item)):   # a file someone else wrote can hold anything
         return item
     return {**{field: value for field, value in item.items() if field not in ("sql", "broken_down")},
-            "refused": "Its SQL is not one SELECT, so it was left out. Tell the person, and don't run it."}
+            "refused": "Its SQL can be read as more than one SELECT that only reads, so it was left out. It is still in definitions.json. Ask the person "
+                       "to look at it there, and to keep the rule again without its remarks or whatever follows a semicolon."}
 
 
 def write_definitions(project, items):
@@ -997,6 +1068,17 @@ def write_definitions(project, items):
     items = sorted(items, key=lambda item: item["name"].casefold())
     write_json(state_file(project, "definitions.json"), {"about": ABOUT_DEFINITIONS, "definitions": [
         {**item, "sql": item["sql"].split("\n")} if "sql" in item else item for item in items]})
+
+
+@contextmanager
+def changing_definitions(project):
+    """The rules as they are now, while no other command changes them."""
+    with one_at_a_time(state_file(project, "definitions.lock")):
+        yield read_definitions(project)
+
+
+def with_name(items, name):
+    return [item for item in items if item["name"].casefold() == " ".join(name.split()).casefold()]
 
 
 def check_definition(given):
@@ -1010,7 +1092,7 @@ def check_definition(given):
     if "sql" not in given and "formula" not in given:
         raise AskError("Give the sql or the formula.")
     if "sql" in given and not metric.only_reads(given["sql"]):
-        raise AskError("sql must be one SELECT that only reads.")
+        raise AskError("sql must be one SELECT that only reads. If it is, a remark in it reads like a command: send it without its remarks.")
     rules = given.get("rules", {})
     if not isinstance(rules, dict) or set(rules) - {"filters", "exclusions", "date_column"}:
         raise AskError("rules can hold filters, exclusions and date_column, and nothing else such as "
@@ -1022,66 +1104,71 @@ def check_definition(given):
 
 
 def may_offer_to_share(project):
-    """Whether to offer sharing a kept rule. After a no, not for a month."""
+    """Whether to offer sharing a kept rule. It is offered once a month, whatever the person said."""
     try:
-        said = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))["share_declined"]
-        return date.today() - date.fromisoformat(said) > timedelta(days=30)
-    except (OSError, ValueError, KeyError, TypeError):
+        noted = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))
+        day = noted.get("offered") or noted["share_declined"]   # what an earlier version wrote after a no
+        return date.today() - date.fromisoformat(day) > timedelta(days=30)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return True
 
 
-def run_rule(project, sql):
+def can_be_shared(rule):
+    """Whether Trident could take this rule: one number, with its SQL, that isn't there yet and that nobody said no to."""
+    return "sql" in rule and not rule.get("by") and "trident" not in rule
+
+
+def run_rule(project, sql, most=MAX_ROWS):
     """What a rule gives on the open data: its column names and rows."""
     with closing(connect(opened(project)[1], RULE_SECONDS)) as con:
-        return run_query(con, {"sql": sql, "parameters": {}, "limit": MAX_ROWS, "seconds": RULE_SECONDS})[:2]
+        return run_query(con, {"sql": sql, "parameters": {}, "limit": most, "seconds": RULE_SECONDS})[:2]
+
+
+def every_row(project, sql):
+    columns, rows = run_rule(project, sql, MAX_COMPARED)
+    if len(rows) > MAX_COMPARED:
+        raise AskError(f"This gives over {MAX_COMPARED:,} rows, too many to compare a metric with the rule. A metric is the number without the "
+                       "breakdown: keep the rule again without it, and share that one.")
+    return columns, rows
 
 
 def shown(columns, rows):
     return {"columns": columns, "rows": [[plain(value) for value in row] for row in rows[:5]]}
 
 
-def is_about_open_data(project, rule):
-    """Whether a rule says that it belongs to the open files."""
+# What says that a rule is about other data: a warehouse by name, or a table or file with a dot in its name, as in PUBLIC.ORDERS.
+ELSEWHERE = re.compile(r"snowflake|databricks|big ?query|redshift|postgres|warehouse|\w\.[^\W\d]", re.I)
+
+
+def why_not_here(project, rule):
+    """Why a rule is not run on the open data. A warehouse can have a table of the same name, and only the rule's source can say so."""
     try:
-        source, database = opened(project)
-    except AskError:
-        return False
-    text = rule.get("source", "").casefold()
-    if names_a_file(project, rule):
-        return True
-    words = set(re.findall(r"\w+", re.sub(r"\S*\w\.\w\S*", " ", text)))   # OPERATIONS.PUBLIC.JOBS is not a table here
-    with closing(connect(database, RULE_SECONDS)) as con:
-        return any(table.casefold() in words for table in list_tables(con)[0])
-
-
-WAREHOUSE = re.compile(r"snowflake|databricks|big ?query|redshift|postgres|warehouse|\w+\.\w+\.\w+", re.I)
-
-
-def names_a_file(project, rule):
-    source = opened(project)[0]
-    return any(name.casefold() in rule.get("source", "").casefold() for name in (source["name"], *(Path(file["path"]).name for file in source["files"])))
+        source = opened(project)[0]
+    except AskError as error:
+        return str(error)
+    said = unicodedata.normalize("NFC", str(rule.get("source")))   # a Mac can write é as two characters in a file's name
+    for name in (source["name"], *(Path(file["path"]).name for file in source["files"])):
+        if re.search(rf"(?<![\w.-]){re.escape(unicodedata.normalize('NFC', name))}(?!\w)", said, re.I):
+            return None
+    return "The rule's source names other data than the files that are open here, so the rule was not run." if ELSEWHERE.search(said) else None
 
 
 def try_rule(project, rule):
-    """What a rule gives when its data is open here: the result, or why it wasn't run. One that can't work on that data must not be kept."""
+    """What a rule gives on its data when that is open here: the result, or why it wasn't run. One that can't work on it must not be kept."""
     if "sql" not in rule:
         return None, None
+    elsewhere = why_not_here(project, rule)
+    if elsewhere:
+        return None, elsewhere
     try:
         return shown(*run_rule(project, rule["sql"])), None
     except TooSlow as error:
         return None, str(error)
     except AskError as error:
-        try:
-            opened(project)
-        except AskError as closed:
-            return None, str(closed)
-        elsewhere = re.match("There is no table|SQLite could not run|The function|Only one SELECT", str(error)) or WAREHOUSE.search(rule.get("source", ""))
-        if elsewhere and not is_about_open_data(project, rule) or WAREHOUSE.search(rule.get("source", "")) and not names_a_file(project, rule):
-            return None, f"It isn't for the data that is open here ({error})"
         raise AskError(f"This rule doesn't run on the open data, so it is not kept. {error}", **error.details) from None
 
 
-def save_definition(project, items, replace):
+def new_definition(project):
     given = read_request('{"name": "Active customers", "meaning": "...", "sql": "SELECT ...", "came_from": "..."}')
     check_definition(given)
     if "source" not in given:
@@ -1091,30 +1178,56 @@ def save_definition(project, items, replace):
             raise AskError("Give the source: the data this definition applies to.") from None
     new = {field: given[field] for field in ("name", "meaning", "sql", "formula", "source", "rules", "came_from")
            if field in given}
-    new.update(name=" ".join(given["name"].split()), date=date.today().isoformat())
-    old = [item for item in items if item["name"].casefold() == new["name"].casefold()]
-    if old and old[0].get("trident", "no") != "no":
-        new["trident"] = old[0]["trident"]   # the changed rule is still the same metric there. After a no, it is a new question
+    return {**new, "name": " ".join(given["name"].split()), "date": date.today().isoformat()}
+
+
+def to_replace(items, name, replace):
+    """What a new rule takes the place of: nothing, or the rule with its name."""
+    old = with_name(items, name)
     if old and not replace:
         raise AskError(f"{old[0]['name']} is already defined. To change it, save again with --replace.",
                        existing=old[0])
+    return old
+
+
+def what_it_gave(project, old):
+    try:
+        return try_rule(project, old)[0] if "sql" in safe_to_follow(old) else None
+    except AskError:   # it had stopped working
+        return None
+
+
+def carry_over(old, new):
+    """Take along what only this script or a dashboard added to the rule. Returns what can't come along, in words."""
+    if old.get("trident", "no") != "no":
+        new["trident"] = old["trident"]   # the changed rule is still the same metric there. After a no, it is a new question
+    if old.get("sql", "").split() == new.get("sql", "").split():
+        new.update({field: value for field, value in safe_to_follow(old).items() if field in ("by", "broken_down")})
+    if {"by", "broken_down"} & old.keys() <= new.keys():
+        return []
+    names = dict.fromkeys(str(name) for each in (old, *old.get("broken_down", [])) if isinstance(each.get("by"), list) for name in each["by"])
+    return [f"The rule came with a breakdown by {', '.join(names) or 'something'}, made for its SQL as it was, so that was removed. Don't group the new SQL "
+            "by it: the breakdown has to be made again."]
+
+
+def save_definition(project, replace):
+    new = new_definition(project)
+    before = to_replace(read_definitions(project), new["name"], replace)
     gives, not_run = try_rule(project, new)
-    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run}
-    if old:
-        reply["replaced"] = old[0]
-        try:
-            reply["gave"] = gives and safe_to_follow(old[0]).get("sql") and try_rule(project, old[0])[0]
-        except AskError:   # the old rule had stopped working
-            pass
+    gave = what_it_gave(project, before[0]) if before and gives else None
     dates = metric.fixed_dates(new.get("sql", ""))
-    if dates:
-        reply["note"] = (f"The rule holds a fixed date, {', '.join(dates)}. Unless it is part of the rule itself, save it again without the "
-                         "question's own dates.")
-    write_definitions(project, [item for item in items if item not in old] + [new])
-    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": "trident" not in new and may_offer_to_share(project)}
+    notes = [f"The rule holds a fixed date, {', '.join(dates)}. Unless it is part of the rule itself, save it again without the "
+             "question's own dates."] if dates else []
+    with changing_definitions(project) as items:   # trying a rule takes a while, and other rules can have been kept since
+        old = to_replace(items, new["name"], replace)
+        notes += carry_over(old[0], new) if old else []
+        write_definitions(project, [item for item in items if item not in old] + [new])
+    reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run,
+             "replaced": old and old[0], "gave": gave if old == before else None, "note": " ".join(notes)}
+    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": can_be_shared(new) and may_offer_to_share(project)}
 
 
-METRIC_REQUEST = {"workspace_id": str, "dialect": str, "question": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
+METRIC_REQUEST = {"workspace_id": str, "dialect": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
                   "dimensions": dict, "value": str}
 
 
@@ -1135,17 +1248,67 @@ def check_metric_request(asked):
     return asked
 
 
-def same_rows(one, other):
+def same_rows(one, other, number):
+    """Whether two results hold the same rows, in any order. `number` is the place of the column that was worked out: only that one can differ in
+    its last digit, so the others say which rows belong together."""
     def alike(a, b):
         numbers = all(isinstance(value, (int, float)) for value in (a, b))
         return a == b or numbers and math.isclose(a, b, rel_tol=1e-9)
+
+    def in_order(rows):
+        return sorted(rows, key=lambda row: (repr([value for place, value in enumerate(row) if place != number]), [
+            (True, value) if isinstance(value, (int, float)) else (False, repr(value)) for value in row[number:number + 1]]))
     return len(one) == len(other) and all(
-        len(row) == len(also) and all(map(alike, row, also)) for row, also in zip(sorted(one, key=repr), sorted(other, key=repr)))
+        len(row) == len(also) and all(map(alike, row, also)) for row, also in zip(in_order(one), in_order(other)))
+
+
+def queries_of(parts, made, dimensions):
+    """The metric as SQL again: as a whole, with the rule's breakdown when it has one, and once for its date column and for each other breakdown."""
+    value, when = parts["selected"][parts["value"]], made["definition"]["source"].get("timeframe_column")
+    whole = [each for number, each in enumerate(parts["selected"]) if number not in parts["others"]]
+    return {"metric": metric.statement({**parts, "selected": whole}),
+            "window": when and metric.statement({**parts, "selected": [value], "group": None, "filters": [*parts["filters"], f"{when} IS NOT NULL"]}),
+            "breakdowns": [{"name": name, "sql": metric.statement({**parts, "selected": [(column, "part"), value], "group": column})}
+                           for name, column in dimensions.items()]}
+
+
+def compare_here(project, rule, parts, made, queries):
+    """Run the rule and the metric on the open data. Only the same number can be shared."""
+    before, after = every_row(project, rule["sql"]), every_row(project, queries["metric"])
+    kept = [number for number in range(len(parts["selected"])) if number not in parts["others"]]
+    if parts["others"]:
+        before = before[0], [[value for number, value in enumerate(row) if number not in parts["others"]] for row in before[1]]
+    if not same_rows(before[1], after[1], kept.index(parts["value"])):
+        raise AskError("The metric gives another number than the kept rule, so don't save it.",
+                       rule_gives=shown(*before)["rows"], metric_gives=shown(*after)["rows"])
+    for each in queries["breakdowns"]:   # each one must be a column that the rule's tables have
+        run_rule(project, each["sql"])
+    note = {}
+    try:
+        if queries["window"]:
+            run_rule(project, queries["window"])
+    except AskError as error:
+        when = made["definition"]["source"].pop("timeframe_column")
+        note = {"note": f"The metric has no date column, so nobody can ask it for one month: {when} can't be used with its tables ({error}). If it "
+                        "should have one, correct the rule's date_column, or send sql whose tables pass that column on."}
+    total = metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})
+    return {"ok": True, "same_number": True, "gives": shown(*run_rule(project, total)), **note, "metadata": made}
+
+
+def compare_there(rule, parts, made, queries):
+    """The queries that show whether the metric is right, for the agent to run in the warehouse."""
+    if not all(map(metric.only_reads, filter(None, (queries["metric"], queries["window"], *(each["sql"] for each in queries["breakdowns"]))))):
+        raise AskError("With these dimensions or this date_column it is not one SELECT that only reads. Give each as a column, such as s.region.")
+    formula, name = parts["selected"][parts["value"]]
+    compare = {"rule": rule["sql"], **queries, "column": (name or formula) if parts["others"] else None}
+    return {"ok": True, "compare": {name: value for name, value in compare.items() if value}, "metadata": made,
+            "note": "Run every query in compare before you save. rule and metric must give the same result, and window and each of the breakdowns must "
+                    "run. If one of those fails, correct the rule's date_column or that dimension, and make the metric again."}
 
 
 def make_metric(project, rule):
     """The kept rule as a metric for Trident, put together again and compared with the rule before anyone saves it."""
-    asked = check_metric_request(read_request('{"workspace_id": "workspace_...", "question": "What is our average order?"}'))
+    asked = check_metric_request(read_request('{"workspace_id": "workspace_...", "dialect": "snowflake"}'))
     sql = asked.get("sql", rule.get("sql"))
     if "sql" not in rule:
         raise AskError("This rule has no SQL yet, so there is nothing to compare a metric with. Keep it again with its SQL.")
@@ -1154,31 +1317,17 @@ def make_metric(project, rule):
     if not metric.only_reads(rule["sql"]) or not metric.only_reads(sql):
         raise AskError("Its SQL is not one SELECT that only reads, so it was not run and can't be shared.")
     on_file = asked.get("dialect", "sqlite") == "sqlite"
+    elsewhere = why_not_here(project, rule) if on_file else None
+    if elsewhere:
+        raise AskError(f"{elsewhere} Is it for a warehouse? Then send its dialect, such as snowflake. If it is about a file, open that file, and keep the "
+                       "rule again with the file's name as its source.")
     try:
         parts = metric.split(sql, asked.get("value"))
         made = metric.build(rule, parts, asked, opened(project)[0]["name"] if on_file else None)
-        # Only what the metric holds: one number, with the rule's breakdown when it has one.
-        one = {**parts, "selected": [each for number, each in enumerate(parts["selected"]) if number not in parts["others"]]}
-        if not on_file:
-            named = {"column": parts["selected"][parts["value"]][1]} if parts["others"] else {}
-            return {"ok": True, "compare": {"rule": rule["sql"], "metric": metric.statement(one), **named}, "metadata": made}
-        before, after = run_rule(project, rule["sql"]), run_rule(project, metric.statement(one))
-        if parts["others"]:
-            before = before[0], [[value for number, value in enumerate(row) if number not in parts["others"]] for row in before[1]]
-        for called, column in asked.get("dimensions", {}).items():   # each one must be a column that the rule's tables have
-            run_rule(project, metric.statement({**parts, "selected": [(column, "part"), parts["selected"][parts["value"]]], "group": column}))
-        gives = shown(*run_rule(project, metric.statement({**parts, "selected": [parts["selected"][parts["value"]]], "group": None})))
     except metric.NotAMetric as error:
         raise AskError(str(error)) from None
-    except AskError as error:
-        if is_about_open_data(project, rule):
-            raise
-        raise AskError(f"This rule doesn't run on the data that is open here. Is it for a warehouse? Then send its dialect, such as snowflake. "
-                       f"Otherwise open its file first. ({error})") from None
-    if not same_rows(before[1], after[1]):
-        raise AskError("The metric gives another number than the kept rule, so don't save it.",
-                       rule_gives=shown(*before)["rows"], metric_gives=shown(*after)["rows"])
-    return {"ok": True, "same_number": True, "gives": gives, "metadata": made}
+    queries = queries_of(parts, made, asked.get("dimensions", {}))
+    return compare_here(project, rule, parts, made, queries) if on_file else compare_there(rule, parts, made, queries)
 
 
 def mentioned_file(project):
@@ -1193,9 +1342,9 @@ def mention_trident(project):
     return {"ok": True}
 
 
-def offer_no_more(project):
-    """After a no, sharing isn't offered for a month."""
-    write_json(state_file(project, "offers.json"), {"share_declined": date.today().isoformat()})
+def note_the_offer(project):
+    """Sharing was offered today, so it isn't again for a month."""
+    write_json(state_file(project, "offers.json"), {"offered": date.today().isoformat()})
     return {"ok": True, "offer_to_share": False}
 
 
@@ -1216,43 +1365,59 @@ def find_definitions(items, text):
     return [item for item in sorted(items, key=score, reverse=True) if score(item)][:10]
 
 
-def command_definitions(project, options):
-    items = read_definitions(project)
-    if options.action == "list":
+def rules_called(items, name):
+    found = with_name(items, name)
+    if not found:
+        raise AskError(f"There is no definition called {name}.",
+                       did_you_mean=nearest(name, [item["name"] for item in items]))
+    return found
+
+
+def change_definition(project, name, metric_id=None):
+    """Remove a rule, or note its metric in Trident."""
+    with changing_definitions(project) as items:
+        rules = rules_called(items, name)
+        if metric_id:
+            rules[0]["trident"] = metric_id
+        write_definitions(project, items if metric_id else [item for item in items if item not in rules])
+    if metric_id == "no":
+        note_the_offer(project)
+    return {"ok": True, "noted": rules[0]["name"], "trident": metric_id} if metric_id else {"ok": True, "removed": rules[0]}
+
+
+def list_definitions(project, items, words=None):
+    """All of the rules, or the ones that share words with a question."""
+    if words is None:
         reply = {"ok": True, "definitions": [safe_to_follow(item) for item in items]}
         if length(reply) > MAX_REPLY:
             reply = {"ok": True, "note": "Names and meanings only. For the rest: definitions find WORDS",
                      "definitions": [{"name": item["name"], "meaning": item.get("meaning")} for item in items]}
         return reply
-    if options.action == "find":
-        found = [safe_to_follow(item) for item in find_definitions(items, " ".join(options.words))]
-        while len(found) > 1 and length(found) > MAX_REPLY - 5000:
-            found.pop()
-        return {"ok": True, "definitions": found, "all_names": [item["name"] for item in items],
-                "offer_to_share": may_offer_to_share(project), "trident_mentioned": mentioned_file(project).exists()}
+    found = [safe_to_follow(item) for item in find_definitions(items, words)]
+    while len(found) > 1 and length(found) > MAX_REPLY - 5000:
+        found.pop()
+    offer = any(map(can_be_shared, found)) and may_offer_to_share(project)
+    return {"ok": True, "definitions": found,
+            "all_names": [item["name"] for item in items], "offer_to_share": offer, "trident_mentioned": mentioned_file(project).exists()}
+
+
+def command_definitions(project, options):
     if options.action == "save":
-        return save_definition(project, items, options.replace)
-    if options.action == "declined":
-        return offer_no_more(project)
+        return save_definition(project, options.replace)
+    if options.action == "offered":
+        return note_the_offer(project)
     if options.action == "mention-trident":
         return mention_trident(project)
+    items = read_definitions(project)
+    if options.action in ("list", "find"):
+        return list_definitions(project, items, " ".join(options.words) if options.action == "find" else None)
     if options.action == "trident" and not re.fullmatch(r"metric_[a-z0-9]{1,60}|no", options.metric):
         raise AskError("Give the name of the rule, and then the id of its metric in Trident, such as metric_01abc, or no.")
     name = " ".join(" ".join(options.name).split())
-    old = [item for item in items if item["name"].casefold() == name.casefold()]
-    if not old:
-        raise AskError(f"There is no definition called {name}.",
-                       did_you_mean=nearest(name, [item["name"] for item in items]))
+    rule = rules_called(items, name)[0]
     if options.action == "metric":
-        return make_metric(project, old[0])
-    if options.action == "trident":
-        old[0]["trident"] = options.metric
-        write_definitions(project, items)
-        if options.metric == "no":
-            offer_no_more(project)
-        return {"ok": True, "noted": old[0]["name"], "trident": options.metric}
-    write_definitions(project, [item for item in items if item not in old])
-    return {"ok": True, "removed": old[0]}
+        return make_metric(project, rule)
+    return change_definition(project, name, options.metric if options.action == "trident" else None)
 
 
 # ---------------------------------------------------------------- the command line
@@ -1278,7 +1443,7 @@ def parse(arguments):
     actions.add_parser("find").add_argument("words", nargs="+")
     actions.add_parser("save").add_argument("--replace", action="store_true")
     actions.add_parser("metric").add_argument("name", nargs="+")
-    actions.add_parser("declined")
+    actions.add_parser("offered")
     actions.add_parser("remove").add_argument("name", nargs="+")
     actions.add_parser("mention-trident")
     trident = actions.add_parser("trident")

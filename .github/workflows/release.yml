@@ -36,15 +36,6 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: atlan-oss/.github
-          path: shared
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Take the newest files that every Atlan plugin shares
-        run: python3 shared/plugin-kit/kit.py update . | tee -a "$GITHUB_STEP_SUMMARY" || true   # one that was edited here stays as it is
-        shell: bash
       - run: python3 tools/release.py prepare | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:

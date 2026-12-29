@@ -10,7 +10,33 @@ import sys
 from package_words import IMPORTS
 
 
+def damaged():
+    """The first package with a file that isn't the one it was published with. Its own list holds a hash for each file."""
+    import base64
+    import csv
+    import hashlib
+    from importlib import metadata
+
+    for package in metadata.distributions():
+        # Read the list itself: since Python 3.12, package.files leaves out what is missing.
+        rows = [row for row in csv.reader((package.read_text("RECORD") or "").splitlines()) if len(row) == 3]
+        for name, listed, _ in rows:
+            if not listed.startswith("sha256=") or ".." in name.replace("\\", "/").split("/"):   # the installer writes the commands in bin itself
+                continue
+            try:
+                found = hashlib.sha256(package.locate_file(name).read_bytes()).digest()
+            except OSError:
+                found = b""
+            if "sha256=" + base64.urlsafe_b64encode(found).rstrip(b"=").decode() != listed:
+                # The name from the list: the file that says it can be the damaged one.
+                return next((row[0].split("-")[0].replace("_", "-") for row in rows if ".dist-info/" in row[0]), "")
+
+
 def main(features, *, verify=False):
+    broken = damaged() if verify else None
+    if broken is not None:
+        print(f"damaged {broken}")
+        return 1
     for feature in ("core", *features):
         try:
             for module in IMPORTS[feature]:

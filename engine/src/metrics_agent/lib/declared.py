@@ -772,13 +772,40 @@ def _columns(sql: str, dialect: str) -> set[tuple[str, str]]:
     return out
 
 
-def _in_source(target: str, source: str) -> bool:
-    """Whether a FROM clause already makes a join: a derived table by its name, a table by
-    its whole, fully qualified name (any case)."""
-    m = re.match(r"^\(.*\)\s+([A-Za-z_]\w*)$", target, re.S)
-    if m:
-        return re.search(rf"\)\s*(?:AS\s+)?{re.escape(m.group(1))}\b", source, re.I) is not None
-    return re.search(rf"(?<![\w.]){re.escape(target)}(?![\w])", source, re.I) is not None
+def _join_key(target: str, condition, dialect: str) -> tuple | None:
+    """What a join is, whatever its name: the table and the columns it matches. One with a condition of its own, such as
+    `AND customers.is_current`, is the same only when all of it is."""
+    table = _parse(target, dialect) if target else None
+    on = _parse(condition, dialect) if isinstance(condition, str) else condition
+    if not isinstance(table, exp.Column) or on is None:
+        return None
+    on = on.unnest()
+    pairs = set()
+    for part in on.flatten() if isinstance(on, exp.And) else (on,):
+        if not isinstance(part, exp.EQ) or not all(
+                isinstance(col, exp.Column) and col.table for col in (part.left, part.right)):
+            pairs.add(code_norm(part.sql(dialect=dialect)))
+            continue
+        pairs.add(tuple(sorted((code_norm(part.left.sql()), code_norm(part.right.sql())))))
+    return ".".join(part.name.casefold() for part in table.parts), frozenset(pairs)
+
+
+def _source_join_keys(source: str, dialect: str) -> set:
+    tree = _parse(f"SELECT * FROM {source}", dialect)
+    if not isinstance(tree, exp.Select):
+        return set()
+    keys = set()
+    for join in tree.args.get("joins") or []:
+        target = join.this
+        if isinstance(target, exp.Subquery):
+            inner = target.this.args.get("from_")
+            if not isinstance(inner, exp.From) or not isinstance(inner.this, exp.Table):
+                continue
+            target = inner.this
+        if isinstance(target, exp.Table):
+            name = ".".join(part.name for part in target.parts)
+            keys.add(_join_key(name, join.args.get("on"), dialect))
+    return keys - {None}
 
 
 def _targets(source: str) -> dict[str, str]:
@@ -825,15 +852,22 @@ def complete(card: dict, decl: dict, *, dialect: str) -> tuple[dict, Counter]:
     counts: Counter = Counter()
     src = a.setdefault("source", {})
 
-    # JOINS: every one the model declares, each once, under a name no author join holds.
     joins = a.get("joins") or []
     a["joins"] = joins
     names = {str(j.get("name")) for j in joins}
-    by_on = {_norm(j.get("sql")): j.get("name") for j in joins}
+    by_key = {}
+    for j in joins:
+        key = _join_key(str(j.get("to") or ""), j.get("sql"), dialect)
+        if key is not None:
+            by_key.setdefault(key, j)
+        j["cardinality"] = "unknown"
     renamed: dict[str, str] = {}
     for j in decl.get("joins") or []:
-        if _norm(j["sql"]) in by_on:
-            renamed[j["name"]] = by_on[_norm(j["sql"])]
+        key = _join_key(j["to"], j["sql"], dialect)
+        if key in by_key:
+            existing = by_key[key]
+            existing["cardinality"] = j["cardinality"]
+            renamed[j["name"]] = existing["name"]
             continue
         nm = j["name"]
         while nm in names:
@@ -897,18 +931,18 @@ def complete(card: dict, decl: dict, *, dialect: str) -> tuple[dict, Counter]:
             if said != d.get("description"):
                 d["description"] = said
 
-    # THE FROM CLAUSE makes every join: `joins[]` only describes one, and a dimension on a
-    # joined table is a cut nobody can run until its join is in the FROM clause. A join the
-    # model declares never fans out and a LEFT JOIN drops no row, so the number is unchanged.
     targets = _targets(decl.get("source") or "")
     base = str(src.get("sql") or "").strip() or str(src.get("entity") or decl["entity"])
     source = base
-    for j in joins:
+    present = _source_join_keys(source, dialect)
+    for j in decl.get("joins") or []:
         if j.get("cardinality") not in ("many_to_one", "one_to_one"):
             continue
-        target = targets.get(_norm(j.get("sql"))) or str(j.get("to") or "")
-        if target and not _in_source(target, source):
+        key = _join_key(j["to"], j["sql"], dialect)
+        target = targets.get(_norm(j["sql"])) or j["to"]
+        if key is not None and key not in present:
             source += f"\nLEFT JOIN {target}\n  ON {j['sql']}"
+            present.add(key)
             counts["source_joins"] += 1
     if source != base:
         src["sql"] = source
@@ -953,18 +987,21 @@ def complete(card: dict, decl: dict, *, dialect: str) -> tuple[dict, Counter]:
     return a, counts
 
 
-def unreachable(card: dict) -> list[str]:
-    """Dimensions whose join the card's FROM clause does not make: a cut nobody can run."""
+def unreachable(card: dict, *, dialect: str) -> list[str]:
+    """Dimensions whose join the card's FROM clause does not make."""
     joins = {j.get("name"): j for j in card.get("joins") or []}
     source = str((card.get("source") or {}).get("sql") or "")
+    present = _source_join_keys(source, dialect) if source else set()
     out = []
     for d in card.get("dimensions") or []:
         j = joins.get(d.get("required_join")) if isinstance(d, dict) else None
         if not j:
             continue
-        hit = (re.search(rf"\)\s*(?:AS\s+)?{re.escape(str(j['name']))}\b", source, re.I)
-               or _in_source(str(j.get("to") or ""), source))
-        if not hit:
-            out.append(f"dimension {d['name']!r} needs join {j['name']!r} ({j.get('to')}), "
-                       f"which the FROM clause does not make")
+        if j.get("cardinality") not in ("many_to_one", "one_to_one"):
+            why = "has no matching declared relationship that keeps the total"
+        elif _join_key(str(j.get("to") or ""), j.get("sql"), dialect) not in present:
+            why = "is missing from the FROM clause"
+        else:
+            continue
+        out.append(f"dimension {d['name']!r} needs join {j['name']!r} ({j.get('to')}), which {why}")
     return out

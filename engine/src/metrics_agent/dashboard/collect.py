@@ -18,13 +18,15 @@ LOOKS_AROUND = re.compile(r"\b(?:TOTAL[YQMW]TD|DATES[YQMW]TD|DATESINPERIOD|DATES
 
 
 QUOTED = r"""'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]"""
-NOTES = re.compile(QUOTED + r"|((?:\n[ \t]*)?(?:--[^\n]*|/\*.*?(?:\*/|\Z)))", re.S)
+DOLLAR_QUOTED = r"(?<![\w$])(?P<dollar>\$(?:[A-Za-z_]\w*)?\$).*?(?P=dollar)"
+NOTES = re.compile(QUOTED + "|" + DOLLAR_QUOTED
+                   + r"|(?P<comment>(?:\n[ \t]*)?(?:--[^\n]*|/\*.*?(?:\*/|\Z)))", re.S)
 
 
 def without_notes(sql):
     """The query without the notes that someone wrote in it. One with a quote or a semicolon in it could end a text for one tool and not for
     another, so the query would not be sent."""
-    return NOTES.sub(lambda found: " " if found[1] else found[0], sql)
+    return NOTES.sub(lambda found: " " if found["comment"] else found[0], sql)
 
 
 def why_not(text):
@@ -73,34 +75,56 @@ def title_of(facts, units):
 def dates_of(sql, formula, unit, facts, dialect):
     """The date that a number goes by, as its query calls it, so that someone can later ask for last month. First the one that the model links
     to its calendar, or else every date in the table: then a person has to say which."""
-    tables = [table for table in facts["tables"] if table["name"] in unit["warehouse_tables"]]
-    known = {str(column.get("source_column") or column["name"]).casefold() for table in tables for column in table["columns"]
-             if str(column.get("data_type")).lower() in ("date", "datetime", "datetime2", "timestamp")}
-    links = [link for link in unit.get("join_graph") or [] if link["is_active"] and link["from_table"] == (unit["warehouse_tables"] or [None])[0]]
-    linked = {link["from_column"].casefold() for link in links} & known
-    if re.search("USERELATIONSHIP", formula or "", re.I):   # it goes by another date than the one that is linked
-        linked = set()
     query = sqlglot.parse_one(sql, read=dialect)
-    source = query.find(sqlglot.exp.From)
-    if source is None or source.parent is not query or not unit["warehouse_tables"]:
+    source = query.args.get("from_")
+    if source is None or not unit["warehouse_tables"]:
         return []
+    home = unit["warehouse_tables"][0]
+    dates = {table["name"].casefold(): {
+        str(column.get("source_column") or column["name"]).casefold()
+        for column in table["columns"]
+        if str(column.get("data_type")).lower() in ("date", "datetime", "datetime2", "timestamp")
+    } for table in facts["tables"] if table["name"] in unit["warehouse_tables"]}
+    known = dates.get(home.casefold(), set())
+    linked = {link["from_column"].casefold() for link in unit.get("join_graph") or []
+              if link["is_active"] and link["from_table"] == home} & known
+    says_which = len(linked) == 1 and not re.search("USERELATIONSHIP", formula or "", re.I)
+    if says_which:
+        known = linked
+
     source = source.this
     if isinstance(source, sqlglot.exp.Subquery):
-        there = {name.casefold(): name for name in source.this.named_selects}
+        found = {name.casefold(): name for name in source.this.named_selects}
+    elif isinstance(source, sqlglot.exp.Table) and table_name(source) == home.casefold():
+        found = {name: name for name in known}
     else:
-        there = {name: name for name in known} if source.sql(dialect=dialect).split(" ")[0].casefold() == unit["warehouse_tables"][0].casefold() else {}
-    found = [there[name] for name in sorted(linked if len(linked) == 1 else known) if name in there]
-    return [f"{source.alias_or_name}.{name}" for name in found]
+        found = {}
+    result = [f"{source.alias_or_name}.{found[name]}" for name in sorted(known & found.keys())]
+    for join in [] if says_which and result else query.args.get("joins") or []:
+        if isinstance(join.this, sqlglot.exp.Table):
+            result.extend(f"{join.this.alias_or_name}.{name}"
+                          for name in sorted(dates.get(table_name(join.this), ())))
+    return result
 
 
-def looks_around(name, formulas, seen=()):
-    """Whether a number is worked out from other rows than its own, by itself or through a formula that it uses."""
-    formula = str(formulas.get(name, {}).get("formula") or "")
-    return bool(LOOKS_AROUND.search(formula)) or any(looks_around(other, formulas, (*seen, name)) for other in re.findall(r"\[([^\]]+)\]", formula)
-                                                     if other in formulas and other not in (*seen, name))
+def table_name(table):
+    return ".".join(part.name for part in table.parts).casefold()
 
 
-def collect(folder, asked, translated, refused):
+def looks_around(name, formulas):
+    """Whether a number is worked out from other rows than its own, directly or through a formula it uses."""
+    pending, seen = {name}, set()
+    while pending:
+        other = pending.pop()
+        seen.add(other)
+        formula = str(formulas.get(other, {}).get("formula") or "")
+        if LOOKS_AROUND.search(formula):
+            return True
+        pending.update(set(re.findall(r"\[([^\]]+)\]", formula)) & formulas.keys() - seen)
+    return False
+
+
+def collect(folder, asked, translated, refused, labels):
     dialect = read(folder / "config.yml")["dialect"]
     facts, units = read(folder / "bi_facts.json"), {each["unit_id"]: each for each in read(folder / "question_units.json")["units"]}
     formulas = {each["name"]: each for each in facts["measures"]}
@@ -110,7 +134,7 @@ def collect(folder, asked, translated, refused):
     for count, (unit_id, each) in enumerate(asked.items(), 1):
         known = {**columns.get(each["name"], {}), **{key: value for key, value in formulas.get(each["name"], {}).items() if value}}
         shown = next((one for one in units.get(unit_id, {}).get("measures", [])), {})
-        number = {"id": f"n{count}", "name": each["name"], "formula": known.get("formula") or shown.get("formula"),
+        number = {"id": f"n{count}", "name": labels.get(each["name"], each["name"]), "formula": known.get("formula") or shown.get("formula"),
                   "description" if each["filters"] else "meaning": (known.get("description") or "").strip(), "format": known.get("format_string") or known.get("default_format"),
                   "filters": [{key: one.get(key) for key in ("column", "table", "op", "value", "negated") if one.get(key) is not None}
                               | ({"op": "one"} if opens_for_one(one) else {}) for one in each["filters"]],
@@ -124,7 +148,7 @@ def collect(folder, asked, translated, refused):
         numbers.append({key: value for key, value in number.items() if value not in ("", None)})
         for tile in each["tiles"]:
             by_tile.setdefault(tile, []).append(number["id"])
-    names = {each["id"]: each["name"] for each in numbers}
+    names = {number["id"]: each["name"] for number, each in zip(numbers, asked.values())}
     tiles = [{"id": f"t{count}", "page": tile["container"], "title": tile["title"], "by": tile["columns"], "numbers": by_tile[tile["unit_id"]],
               **({"by_tables": tile["column_tables"]} if tile.get("column_tables") else {}), **({"some_parts": True} if shows_some(tile) else {}),
               **outcome(tile["unit_id"], {number: names[number] for number in by_tile[tile["unit_id"]]}, translated, refused, dialect)}

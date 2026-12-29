@@ -71,7 +71,10 @@ def download_size(packages):
     python, sizes = f"cp3{sys.version_info[1]}", {}
     for package in packages:
         for wheel in package.get("wheels", []):
-            made_for, abi, where = wheel["url"].rsplit("/", 1)[1].removesuffix(".whl").split("-")[-3:]
+            url = wheel.get("url")
+            if not url:
+                continue
+            made_for, abi, where = url.rsplit("/", 1)[1].removesuffix(".whl").split("-")[-3:]
             if (where == "any" or system in where and any(name in where for name in machine)) and (
                     made_for.startswith("py") or abi in (python, "abi3")):
                 sizes[package["name"]] = max(wheel.get("size", RELEASED), sizes.get(package["name"], 0))

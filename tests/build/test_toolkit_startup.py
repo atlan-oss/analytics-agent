@@ -158,7 +158,8 @@ class ToolkitStartup(unittest.TestCase):
 
     def test_stock_mac_and_uv_managed_python_with_no_other_interpreter_on_path(self):
         self.use_stock_mac_with_uv()
-        found = subprocess.run(["uv", "python", "find", "--managed-python", "--no-project",
+        # Without --system it takes the environment that these tests run in for one that uv installed.
+        found = subprocess.run(["uv", "python", "find", "--managed-python", "--system", "--no-project",
                                 "--no-config", "--offline", "--no-python-downloads", ">=3.11,<3.14"],
                                env=self.env, capture_output=True)
         if found.returncode:

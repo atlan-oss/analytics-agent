@@ -11,7 +11,7 @@ from metrics_agent.plugs.readers import bicompile
 
 
 RULES = rules.load(READER_DATA / "bi_compiler_rules.yml")
-TYPED = ("postgres", "redshift", "tsql", "sqlite", "trino", "presto")
+TYPED = ("postgres", "redshift", "tsql", "sqlite", "trino", "presto", "snowflake", "databricks")
 
 
 def statement(formula, language, dialect):
@@ -160,7 +160,7 @@ class FractionalArithmetic(unittest.TestCase):
                     self.assert_fractional(div, dialect)
 
     def test_weekday_does_not_depend_on_the_warehouse_week_start(self):
-        for dialect in TYPED + ("duckdb", "snowflake", "databricks", "bigquery", "oracle"):
+        for dialect in TYPED + ("duckdb", "bigquery", "oracle"):
             with self.subTest(dialect=dialect):
                 sql = statement('WEEKDAY(MAX(Orders[day]),3)', "dax", dialect)
                 self.assertIsNotNone(sqlglot.parse_one(sql, read=dialect))
@@ -182,14 +182,14 @@ class FractionalArithmetic(unittest.TestCase):
                 self.assertIn(native, result.sql, result.reason)
 
     def test_average_casts_its_input(self):
-        for dialect in ("tsql", "redshift", "trino", "presto"):
+        for dialect in ("tsql", "redshift", "trino", "presto", "snowflake", "databricks"):
             with self.subTest(dialect=dialect):
                 sql = statement("AVERAGE(Orders[a])", "dax", dialect)
                 avg = sqlglot.parse_one(sql, read=dialect).find(exp.Avg)
                 self.assertIsInstance(avg.this, exp.Cast)
 
     def test_exact_dialects_keep_their_division(self):
-        for dialect in ("snowflake", "bigquery", "databricks", "duckdb"):
+        for dialect in ("bigquery", "duckdb"):
             with self.subTest(dialect=dialect):
                 sql = statement("DIVIDE(SUM(Orders[a]), SUM(Orders[b]))", "dax", dialect)
                 self.assertEqual(sql, "SELECT SUM(t.a) / NULLIF(SUM(t.b), 0) AS answer\nFROM   orders t")

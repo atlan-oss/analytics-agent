@@ -855,7 +855,7 @@
       "top_n": null,
       "join_graph": []
     },
-    "expect_sql": "SELECT t.channel,\n       (CASE WHEN SUM(t.amount) IS NULL THEN NULL WHEN COALESCE(SUM(t.qty), 0) = 0 THEN CAST(CASE WHEN SUM(t.amount) > 0 THEN 'Infinity' WHEN SUM(t.amount) < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE) ELSE SUM(t.amount) / SUM(t.qty) END) AS per_unit\nFROM   retail.fct_sales t\nGROUP BY t.channel",
+    "expect_sql": "SELECT t.channel,\n       (CASE WHEN SUM(t.amount) IS NULL THEN NULL WHEN COALESCE(SUM(t.qty), 0) = 0 THEN CAST(CASE WHEN SUM(t.amount) > 0 THEN 'Infinity' WHEN SUM(t.amount) < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE) ELSE CAST(SUM(t.amount) AS DOUBLE) / (SUM(t.qty)) END) AS per_unit\nFROM   retail.fct_sales t\nGROUP BY t.channel",
     "expect_coverage": "translated",
     "rules_used": [
       "dax.divide_operator",

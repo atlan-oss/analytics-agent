@@ -1952,7 +1952,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                    or nse_emit.get("template"))
             sql = _grain_statement(select, [_gcol(g, i) for i, g in
                                             enumerate(unit.get("group_by") or [])],
-                                   grain, src, alias, joins, dim_preds, lod_sub, nse)
+                                   grain, src, alias, joins, dim_preds, lod_sub, nse, dialect)
         except CompileError as exc:
             res.coverage = REFUSED
             res.reason = f"an aggregate over a level-of-detail expression: {exc}"

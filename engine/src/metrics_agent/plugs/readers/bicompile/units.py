@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 from metrics_agent.lib import declared as _declared
+from metrics_agent.plugs.readers.numeric_sql import aggregate
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
 
 from .common import (  # noqa: F401
@@ -1981,7 +1982,7 @@ def _lod_parts(lods: list[dict], src: str, alias: str, rules, dialect: str,
 
 def _grain_statement(select: list[str], groups: list[str], grain: list[dict], src: str,
                      alias: str, joins: list[str], where: list[str],
-                     lod_sub: dict[str, str], nse: str | None = None) -> str:
+                     lod_sub: dict[str, str], nse: str | None = None, dialect: str | None = None) -> str:
     """The statement for aggregates over FIXED / INCLUDE levels of detail: the view's rows at
     the grain of its own dimensions and every such level of detail's (`g`), then aggregated
     to the view. A plain SUM / COUNT / MIN / MAX beside it is computed at that grain and
@@ -2012,6 +2013,9 @@ def _grain_statement(select: list[str], groups: list[str], grain: list[dict], sr
                 # An expression of the level of detail, evaluated at the grain (`g`) and
                 # aggregated by the aggregate around it.
                 expr = expr.replace(_LOD_MARK["grain"].format(n=r["n"]), f"g.x{r['n']}")
+                continue
+            if r["outer"] == "AVG":
+                expr = expr.replace(_LOD_MARK["grain"].format(n=r["n"]), aggregate("AVG", f"g.x{r['n']}", dialect))
                 continue
             fn = _LOD_OUTER[r["outer"]]
             close = ")" if "(" in fn else ""

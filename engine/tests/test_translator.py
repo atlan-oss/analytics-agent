@@ -57,7 +57,7 @@ def test_a_shelf_field_that_cannot_stand_bare_is_quoted(rules):
         {"name": "units_sold", "aggregation": "sum", "formula": None, "formula_language": None},
     ]), rules, "snowflake", columns=COLS)
     assert r.coverage == sockets.TRANSLATED, r.reason
-    assert 'AVG(t."Unit Price")' in r.sql and "SUM(t.units_sold)" in r.sql
+    assert 'AVG(CAST(t."Unit Price" AS DOUBLE))' in r.sql and "SUM(t.units_sold)" in r.sql
     sqlglot.parse_one(r.sql, read="snowflake")
 
 

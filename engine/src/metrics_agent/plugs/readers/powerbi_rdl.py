@@ -67,6 +67,7 @@ from xml.parsers import expat
 
 from metrics_agent.plugs.readers import mquery as _mquery
 from metrics_agent.plugs.readers.bicompile import FormulaCompiler, _ident
+from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
 
 NAMESPACES = (
     "http://schemas.microsoft.com/sqlserver/reporting/2008/01/reportdefinition",
@@ -202,10 +203,11 @@ class _Expr:
     """A small, exact translator: aggregates of field arithmetic, and arithmetic of those.
     Anything else raises `_Untranslatable` with the construct named."""
 
-    def __init__(self, expr: str, column_of: dict[str, str]):
+    def __init__(self, expr: str, column_of: dict[str, str], dialect: str | None = None):
         self.toks = _tokens(expr)
         self.i = 0
         self.column_of = column_of
+        self.dialect = dialect
         self.in_agg = False
         self.aggs: list[tuple[str, str | None]] = []
 
@@ -234,7 +236,8 @@ class _Expr:
     def term(self) -> str:
         out = self.factor()
         while self.peek() in (("op", "*"), ("op", "/")):
-            out = f"{out} {self.take()[1]} {self.factor()}"
+            sign, right = self.take()[1], self.factor()
+            out = quotient(out, right, self.dialect) if sign == "/" else f"{out} * {right}"
         return out
 
     def factor(self) -> str:
@@ -283,17 +286,17 @@ class _Expr:
         self.aggs.append((fn, inner))
         if fn.lower() == "countdistinct":
             return f"COUNT(DISTINCT {inner})"
-        return f"{agg}({inner})"
+        return aggregate(agg, inner, self.dialect)
 
 
-def translate(expr: str, column_of: dict[str, str]) -> tuple[str, list] | None:
+def translate(expr: str, column_of: dict[str, str], dialect: str | None = None) -> tuple[str, list] | None:
     """`=Sum(Fields!X.Value)` -> (`SUM(x)`, its aggregates), None when the expression holds no
     aggregate (a label, a detail field); raises `_Untranslatable` naming what it cannot do."""
     text = (expr or "").strip()
     if not text.startswith("="):
         return None
     body = text[1:].strip()
-    p = _Expr(body, column_of)
+    p = _Expr(body, column_of, dialect)
     has_agg = any(k == "ident" and v.lower() in _AGG and i + 1 < len(p.toks)
                   and p.toks[i + 1] == ("op", "(") for i, (k, v) in enumerate(p.toks))
     if has_agg:
@@ -593,14 +596,14 @@ def _tablix_cells(tablix: ET.Element) -> list[tuple[int, int, ET.Element]]:
 
 
 def _measures_of_tablix(tablix: ET.Element, column_of: dict[str, str],
-                        problems: list[str]) -> list[dict]:
+                        problems: list[str], dialect: str | None) -> list[dict]:
     cells = _tablix_cells(tablix)
     labels = {(r, c): _textbox_value(tb) for r, c, tb in cells}
     out = []
     for r, c, tb in cells:
         expr = _textbox_value(tb)
         try:
-            got = translate(expr, column_of)
+            got = translate(expr, column_of, dialect)
         except _Untranslatable as exc:
             problems.append(f"{tb.get('Name') or 'a cell'}: {exc}")
             continue
@@ -617,7 +620,7 @@ def _measures_of_tablix(tablix: ET.Element, column_of: dict[str, str],
 
 
 def _measures_of_chart(chart: ET.Element, column_of: dict[str, str],
-                       problems: list[str]) -> list[dict]:
+                       problems: list[str], dialect: str | None) -> list[dict]:
     out = []
     all_series = _all(chart, "ChartSeries")
     # The label a reader SEES for each series: the series hierarchy's static members, in
@@ -630,7 +633,7 @@ def _measures_of_chart(chart: ET.Element, column_of: dict[str, str],
         for y in _all(series, "Y"):
             expr = (y.text or "").strip()
             try:
-                got = translate(expr, column_of)
+                got = translate(expr, column_of, dialect)
             except _Untranslatable as exc:
                 problems.append(f"{series.get('Name') or 'a series'}: {exc}")
                 continue
@@ -646,7 +649,7 @@ def _measures_of_chart(chart: ET.Element, column_of: dict[str, str],
     return out
 
 
-def parse(path: pathlib.Path) -> dict[str, Any]:
+def parse(path: pathlib.Path, dialect: str | None = None) -> dict[str, Any]:
     from metrics_agent.sockets import ReaderRefused  # noqa: PLC0415
 
     path = pathlib.Path(path)
@@ -694,8 +697,8 @@ def parse(path: pathlib.Path) -> dict[str, Any]:
             cols = _groups(el, ds["field_of"])
             filters, top_n = _filters(_kid(el, "Filters"), ds["field_of"], defaults, "visual")
             problems: list[str] = []
-            found = (_measures_of_tablix(el, ds["column_of"], problems) if kind == "tablix"
-                     else _measures_of_chart(el, ds["column_of"], problems))
+            found = (_measures_of_tablix(el, ds["column_of"], problems, dialect) if kind == "tablix"
+                     else _measures_of_chart(el, ds["column_of"], problems, dialect))
         except _Untranslatable as exc:
             skipped.append(f"{rname} ({exc})")
             continue
@@ -797,7 +800,7 @@ class PowerBIPaginatedReader(FormulaCompiler):
             return []
         return sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() == ".rdl")
 
-    def parse(self, path: pathlib.Path, **_opts: Any) -> dict[str, Any]:
+    def parse(self, path: pathlib.Path, **opts: Any) -> dict[str, Any]:
         path = pathlib.Path(path)
         if path.is_dir():
             found = self.models(path)
@@ -807,4 +810,4 @@ class PowerBIPaginatedReader(FormulaCompiler):
                 raise ReaderRefused(f"{path.name} holds {len(found)} .rdl file(s); each is "
                                     "read on its own")
             path = found[0]
-        return parse(path)
+        return parse(path, opts.get("dialect"))

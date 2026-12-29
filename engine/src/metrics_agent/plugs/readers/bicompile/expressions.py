@@ -510,6 +510,8 @@ def _emit_for(rule: dict, dialect: str | None) -> dict:
             template = template.replace("{0} / " + divisor, quotient("{0}", divisor, dialect))
         return template.replace("AVG({0})", aggregate("AVG", "{0}", dialect))
     out = {**emit, "template": numeric(template)}
+    if emit.get("divided"):
+        out["divided"] = emit["divided"].get(str(dialect or "").lower())
     by_arity = (emit.get("dialect_by_arity") or {}).get(str(dialect or "").lower()) or emit.get("by_arity")
     if by_arity:
         out["by_arity"] = {n: numeric(t) for n, t in by_arity.items()}
@@ -595,6 +597,9 @@ def _apply(emit: dict, args: list[str], name: str) -> str:
         # truly inert says so with `extra_args_ok`.
         raise CompileError(f"{name.upper()} given {len(args)} argument(s); the rule places "
                            f"{need}, and the rest would be silently dropped")
+    # What a division gives, in floating-point numbers, where the rule wants a decimal. By `/` it may be infinite, and stays as it is.
+    if emit.get("divided") and "AS DOUBLE)" in args[0] and "'Infinity'" not in args[0]:
+        args = [emit["divided"].replace("{0}", args[0]), *args[1:]]
     out = template
     for idx, a in enumerate(args):
         word, upper = ("{" + str(idx) + form + "}" for form in ("!word", "!upper"))

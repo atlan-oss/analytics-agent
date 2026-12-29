@@ -254,6 +254,10 @@ def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
         group = decode_utf8(result.stdout or "", errors="replace").strip()
         if group == "libpq":
             raise ValueError(LIBPQ_HELP)
+        broken = re.fullmatch(r"damaged ([A-Za-z0-9._-]+)", group)
+        if broken:
+            raise ValueError(f"A package on this computer is damaged: {broken[1]}. To repair it, run uv cache clean {broken[1]}. "
+                             f"{words.SETUP_ACTION}")
         if group in EXTRAS | {"core"}:
             task = FEATURES.get(group, CORE)
             packages = " ".join(words.REPAIR[group])

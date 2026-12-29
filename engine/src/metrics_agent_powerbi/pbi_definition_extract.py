@@ -80,6 +80,7 @@ import json
 import os
 import re
 import secrets
+import socketserver
 import sys
 import threading
 import time
@@ -469,10 +470,11 @@ def token_auth_code(tenant: str, client_id: str, scope: str, *,
     verifier nor the token is printed or written (the caller caches the token, 0600)."""
     verifier, challenge = pkce_pair()
     state = _b64url(secrets.token_bytes(24))
-    server = http.server.HTTPServer(("127.0.0.1", 0), _Redirect)
+    # Not HTTPServer: it asks the network for this computer's name first, which can take many seconds.
+    server = socketserver.TCPServer(("127.0.0.1", 0), _Redirect)
     server.answer = None  # type: ignore[attr-defined]
     server.timeout = 1
-    redirect = f"http://localhost:{server.server_port}/"
+    redirect = f"http://localhost:{server.server_address[1]}/"
     url = f"{LOGIN_HOST}/{tenant}/oauth2/v2.0/authorize?" + urllib.parse.urlencode({
         "client_id": client_id, "response_type": "code", "redirect_uri": redirect,
         "response_mode": "query", "scope": scope + " offline_access", "state": state,

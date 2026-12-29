@@ -174,7 +174,7 @@ def test_the_warehouse_and_role_survive_redaction():
     history, and redacting them would cost a real correlation to hide non-secrets."""
     m = 'Snowflake.Databases("acct.snowflakecomputing.com","COMPUTE_WH",[Role="ANALYST"])'
     out = scrub_m(m)
-    assert "COMPUTE_WH" in out and "ANALYST" in out and "acct.snowflakecomputing.com" in out
+    assert "COMPUTE_WH" in out and "ANALYST" in out and out.count("acct.snowflakecomputing.com")
 
 
 def test_the_recorded_expression_is_scrubbed_but_never_truncated():

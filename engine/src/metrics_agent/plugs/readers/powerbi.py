@@ -726,7 +726,7 @@ def model_tags(files: list[pathlib.Path], tables: list[dict], measures: list[dic
 
 
 _BLANK_ROW = re.compile(
-    r'^\s*ROW\s*\((?:\s*"[^"]*"\s*,\s*BLANK\s*\(\s*\)\s*,?)+\s*\)\s*$', re.I)
+    r'^\s*ROW\s*\(\s*"[^"]*"\s*,\s*BLANK\s*\(\s*\)(?:\s*,\s*"[^"]*"\s*,\s*BLANK\s*\(\s*\))*\s*\)\s*$', re.I)
 
 
 def measure_tables(tables: list[dict], measures: list[dict],

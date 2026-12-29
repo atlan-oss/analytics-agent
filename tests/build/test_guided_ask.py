@@ -32,6 +32,7 @@ class GuidedAsk(unittest.TestCase):
         return self.command([sys.executable, str(script), *map(str, args)], data, env, status)
 
     def command(self, args, data=None, env=None, status=0):
+        args = [sys.executable if args[0] == 'python3' else args[0], *args[1:]]
         done = subprocess.run(args, cwd=self.root, text=True, capture_output=True,
                               input=json.dumps(data) if data is not None else '', env={
                                   **os.environ, 'BROWSER': 'true', 'DO_NOT_TRACK': '1', **(env or {})}, encoding='utf-8')
@@ -80,6 +81,19 @@ class GuidedAsk(unittest.TestCase):
         self.assertIn('SUM(amount)', entry['sql'])
         answer = self.command(entry['next']['argv'], entry['next']['input'])
         self.assertEqual(checked['rows'], answer['rows'])
+
+    def test_the_next_command_starts_as_the_person_allows_it(self):
+        # The full path of this Python asks again although they allowed `python3`: the demo's first answer stopped there (29 December 2026).
+        self.build()
+        tools = self.root / 'bin'
+        tools.mkdir()
+        (tools / 'python3').write_text('#!/bin/sh\n', encoding='utf-8')
+        (tools / 'python3').chmod(0o755)
+        def first(**env):
+            return self.command([sys.executable, str(ASK), 'definitions', 'find', 'sales'], env=env)['definitions'][0]['next']['argv'][0]
+        self.assertEqual(sys.executable if os.name == 'nt' else 'python3', first(PATH=str(tools), UV_RUN_RECURSION_DEPTH=''))
+        self.assertEqual(sys.executable, first(PATH=str(self.root)), 'no python3 there')
+        self.assertEqual(sys.executable, first(PATH=str(tools), UV_RUN_RECURSION_DEPTH='1'), "uv's own python3 is not the person's")
 
     def test_ask_needs_no_packages_for_a_built_metric_with_an_or(self):
         # One such metric ended the lookup for every metric in the project (third review, 2026-12-29).

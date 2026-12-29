@@ -2,12 +2,20 @@
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
 import sys
 from functools import lru_cache
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[3]
 PROJECT = PLUGIN / "skills/build/scripts/project.py"
+
+
+def python():
+    """`python3` where the person's own shell has it: a command with the full path asks them again although they allowed `python3`."""
+    own = os.name != "nt" and not os.environ.get("UV_RUN_RECURSION_DEPTH") and shutil.which("python3")
+    return "python3" if own else sys.executable
 
 
 def read(path, kind):
@@ -111,11 +119,11 @@ def definitions(project, only_reads):
                 elif untested:
                     command = "check-metric" if kind == "metric" else "check-query"
                     yield {**item, "check": "not run", "next": {
-                        "argv": [sys.executable, str(PROJECT), "--run-dir", str(run), command, "-"],
+                        "argv": [python(), str(PROJECT), "--run-dir", str(run), command, "-"],
                         "input": {"name": name, **({"example_index": 0} if kind == "metric" and definition.get("examples") else {})}}}
                 else:
                     yield {**item, "check": "passed", "next": {
-                        "argv": [sys.executable, str(PROJECT), "--run-dir", str(run), "built-answer", "-"],
+                        "argv": [python(), str(PROJECT), "--run-dir", str(run), "built-answer", "-"],
                         "input": {"key": key, "definition_hash": digest}}}
             for name, reason in held.items():
                 yield {"name": name, "kind": kind, "build": run.name, "check": "held", "reason": reason}

@@ -341,8 +341,9 @@ file in their place. Suggest the numbers and let the person say how each one is 
    that change a number ("Test orders are left out. They add up to more than all paid orders."). Ask once: "Is this how you count them? Tell me what to change."
 4. Save each one they agreed to with `ASK definitions save`, `came_from` "tables". For a SQLite, CSV or Excel file it runs the rule before it keeps it. `not_run` in the
    reply means that it didn't: then the number you showed from step 3 is the test, and say which ones ran that way. Then Ask answers from them in
-   this folder, and its "Share it" step says when to offer them to the team.
-5. End with what they have and one question it answers. When an export of past queries or a dashboard turns up later, build from that.
+   this folder.
+5. Say what they have. When the reply to a save had `offer_to_share` true, do Ask's "Share it" step once for all of them, and end with its question. Otherwise end with
+   one question that their metrics answer. When an export of past queries or a dashboard turns up later, build from that.
 
 ## Record what the person chose
 

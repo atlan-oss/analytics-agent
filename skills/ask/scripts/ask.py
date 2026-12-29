@@ -1121,6 +1121,14 @@ def may_offer_to_share(project):
     return not any(state_file(project, name).exists() for name in ("offers.json", "trident-mentioned"))
 
 
+def sharing(project, rules):
+    """What a reply says about the offer. It names the step too: the guide may have been read several answers ago."""
+    if not (any(map(can_be_shared, rules)) and may_offer_to_share(project)):
+        return {"offer_to_share": False}
+    return {"offer_to_share": True, "then": 'Once the person has their answer, run `definitions offered` and end with the one question from "Share it" in '
+                                            "the ask skill's SKILL.md. Once for all rules saved now."}
+
+
 def can_be_shared(rule):
     """Whether Trident could take this rule: one number, with its SQL, that isn't there yet and that nobody said no to."""
     return "sql" in rule and not rule.get("by") and "trident" not in rule
@@ -1232,7 +1240,7 @@ def save_definition(project, replace):
         write_definitions(project, [item for item in items if item not in old] + [new])
     reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run,
              "replaced": old and old[0], "gave": gave if old == before else None, "note": " ".join(notes)}
-    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": can_be_shared(new) and may_offer_to_share(project)}
+    return {**{field: value for field, value in reply.items() if value}, **sharing(project, [new])}
 
 
 METRIC_REQUEST = {"workspace_id": str, "dialect": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
@@ -1397,9 +1405,7 @@ def list_definitions(project, items, words=None):
                                  {"passed": 2, "not run": 1, "held": 0}))
     while len(found) > 1 and length(found) > MAX_REPLY - 5000:
         found.pop()
-    offer = any(map(can_be_shared, found)) and may_offer_to_share(project)
-    return {"ok": True, "definitions": found,
-            "all_names": [item["name"] for item in items], "offer_to_share": offer}
+    return {"ok": True, "definitions": found, "all_names": [item["name"] for item in items], **sharing(project, found)}
 
 
 def command_definitions(project, options):

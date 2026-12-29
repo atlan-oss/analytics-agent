@@ -1031,6 +1031,15 @@ class DefinitionsTest(AskCase):
         self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
         self.assertIs(False, self.good("definitions", "save", send={**self.ACTIVE, "name": "Other"})["offer_to_share"])
 
+    def test_a_reply_that_makes_the_offer_due_says_what_to_do_now(self):
+        # Codex had read the guide one answer earlier, saw only `true` here, and ended without the question.
+        for reply in (self.good("definitions", "save", send=self.ACTIVE), self.good("definitions", "find", "active")):
+            self.assertIn("Share it", reply["then"])
+            self.assertIn("definitions offered", reply["then"])
+        self.good("definitions", "offered")
+        for reply in (self.good("definitions", "save", "--replace", send=self.ACTIVE), self.good("definitions", "find", "active")):
+            self.assertNotIn("then", reply)
+
     def test_who_kept_a_rule_before_and_never_heard_the_offer_gets_it_with_the_next_answer(self):
         self.good("definitions", "save", send=self.ACTIVE)
         self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])

@@ -21,8 +21,10 @@ usage events, so that we can see whether it works for people, and you can [turn 
 - **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
   count people, your warehouse compares user names, and only the count comes back. The text comes as it was written, so it
   can hold a name or email that someone typed or a dashboard tool added.
-- **Atlan Trident, only if you sign in and agree:** in Claude, the plugin brings a connection to it. Claude may check that address when
-  it starts, which sends nothing about you or your work. Until you sign in, nothing else happens.
+- **Atlan Trident:** in Claude, the plugin brings a connection to Atlan Trident, at `api.atlan.com`. **Claude can contact that address each time it starts,** also when
+  you never share anything and when the usage events are off. These are normal web requests: they carry your IP address, and the name and
+  version of your Claude app. Once you signed in, they carry your sign-in too. They hold no prompt, file or result. To stop them in a project, type
+  `/mcp` in Claude Code and disable `atlan-trident`. Nothing else happens until you ask to use Atlan Trident and sign in yourself.
   A search sends the name of what you want to measure, such as "on-time delivery rate", or the title of an answer you want to share, to
   your organization's Trident.
   When you choose to share a rule with your team, it sends that rule: its name and other names for it, its meaning, its SQL with the

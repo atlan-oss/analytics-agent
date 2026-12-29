@@ -1,0 +1,24 @@
+# Use what was built here
+
+Run `ASK definitions find "<measure>"` from the project folder before asking for a source the build already uses.
+It reads builds kept here or saved to Atlan Trident, including runs kept by the earlier plugin.
+Look at what each result counts. Choose the newest matching build whose check passed and name it in the answer.
+When a kept rule and a built definition, or two builds, measure the same thing with different rules, explain the
+difference and ask which counts. If a matching definition was held back, failed or has no current check, say
+why. Ask before using another rule for that measure. A correction needs a fresh check before it can answer.
+
+For a passing definition, run the exact `next.argv` command with `next.input` as JSON on stdin. Supply any named parameter values separately in `parameters`. For a changed window or breakdown, keep the formula, joins, grain and mandatory filters.
+Use the same run's read-only `PROJECT execute -` locally or `PROJECT warehouse-sql -` for the warehouse.
+Use the connection that checked the build. A warehouse plan needs a fresh result through the recorded tool.
+
+Apply Ask's answer checks and use its usual card and text. Use `saved` as the card's rule source.
+Under **Based on**, say "<metric or saved query>, built here in <build name>."
+When the person asks for the team's released definition, use [released retrieval](../../analytics-build/references/retrieval.md#released-answers).
+Do not append the build's ready question or offer to keep the rule again.
+
+## When asked
+
+- **Make a dashboard from these answers.** Follow [the build's dashboard guide](../../analytics-build/references/dashboard.md) with the definitions and results used.
+- **Fix this built metric.** Use [Edit](../../metrics-generation/SKILL.md) to change its rule, check it again, and answer from the corrected definition once the check passes.
+- **Fix a Trident metric someone else owns.** Follow [Propose](../../metrics-generation/references/propose.md). Nothing changes until its owners accept it.
+- **Move a whole dashboard.** Say once, "BI Migration, a separate Atlan plugin, moves all of a dashboard's numbers and checks each one." They can carry on here. [BI Migration](https://github.com/atlan-oss/bi-migration)

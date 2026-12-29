@@ -613,7 +613,7 @@
   },
   "demo.check.score_workspace": {
    "header": "Workspace",
-   "question": "Sharing sends every run of this check (column names only, with metrics and all retests) to Atlan Trident. It includes questions, tags, scores, run details and any recorded answers, generated SQL, timing, context IDs and versions. Only a hash of the trusted SQL is sent. Which workspace should receive the results, or should I keep them here?",
+   "question": "Sharing sends every run of this check (column names only, with metrics and all retests) to Atlan Trident. It includes questions, tags, scores, run details and any recorded answers, generated SQL, timing, context IDs and versions. Only a hash of the trusted SQL is sent. You can name another workspace. Which workspace should receive the results, or should I keep them here?",
    "options_from": "given",
    "composed_from": "registry__list_workspaces, then accuracy-check's CHECK workspaces --from - with that list on stdin (its options)",
    "options": [

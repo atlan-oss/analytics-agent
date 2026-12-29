@@ -2,39 +2,23 @@
 
 ## Which run is selected
 
-A run is selected when the caller passed its directory, or when the person refers to their
-setup. It is also selected without being named when all of these hold: the working folder has
-exactly one run (the `existing` list of `PROJECT location --workspace "<working-directory>"`), `PROJECT journey
-status` shows it was kept on this machine or saved to Atlan Trident, and one of its metrics or
-queries measures the question. A run saved to Atlan Trident still answers from the released
-definitions, as below; selecting it gives the answer its card and its next question. Check this before writing any SQL of your own: the same question must not get one
-number from the run and another from a fresh guess. With several runs, or none that measures
-the question, continue with released context and say "None of the metrics kept on this machine
-measures this, so I looked in Atlan Trident."
-
-An answer from a selected run, given to the person, ends on the run's next question instead of a
-`Next:` line, as the setup's [ready step 3](setup/ready.md)
-says: `PROJECT question next`, asked as it is given, so the accuracy check and the dashboard stay
-one pick away. A helper answering for an accuracy check ends with its JSON instead.
+For a person asking about the current folder or a named build, use [Ask's built definitions](../../ask/references/built-definitions.md).
+A build or accuracy check can also pass a run explicitly. Keep its selected connection, local data or warehouse.
+For an accuracy-check helper, use the context variant it was given, execute fresh SQL and return the requested JSON.
+The columns-only variant must not discover project definitions. The helper may read the selected run's checked definitions
+when its variant gives it those definitions.
 
 ## Explicit local exploration
 
-When the person selected Keep local and asks about that prepared local dataset, answer as
-local exploration. Read the selected run's saved definitions, source evidence and execution
-binding. Use its read-only `PROJECT execute -` with a JSON request on stdin (a heredoc, no request
-file) containing `sql`, separate `parameters` and `limit`, and `answer` on the query that answers, as the
-Ask skill's step 4 says. Preserve the local definition's formula and filters, run fresh SQL,
-and apply [explanation checks](answer-checks.md). When the run has no local database and its
-checks ran on a warehouse, run the definition through the recorded warehouse query tool
-instead. Label the answer "Sample data on this machine" for a local database, or "Local definition,
-not yet saved to Atlan Trident" for a warehouse, and cite the local definition and check limitations. No sign-in or publication is needed.
-Do not record an Atlan Trident receipt, claim team availability or call a local draft a released
-definition. This explicit local route is never a fallback for a missing, withdrawn, rejected
-or changed release. Requests for managed/team answers still follow the release path below.
+Use the run's saved definitions and its read-only `PROJECT execute -` with a JSON request containing `sql`, separate parameters,
+`limit` and `"answer": {"question": "<the question>", "metrics": ["<definition name>"]}` when called from a build step
+that asks for its own card. Preserve the formula, grain and filters, execute fresh SQL on the recorded connection, and apply
+[explanation checks](answer-checks.md). For a person asking through Ask, show Ask's card in step 6.
+Say when the run uses sample data on this machine. For a team answer, follow the released route below.
 
 ## Released answers
 
-The current harness owns authenticated Atlan calls. Every answer searches and reads fresh
+The current harness owns authenticated Atlan calls. Every team answer searches and reads fresh
 released definitions; local drafts, search snippets and remembered setup answers are not
 the definition source. No new agent or eval is required.
 
@@ -90,7 +74,5 @@ also support this case without a receipt; callers must supply actual fresh MCP r
 They do not contact or authenticate to Atlan themselves.
 
 Lead with the result and cite each metric or saved query under **Based on**, by its display name. Use the page URL when the connected tool provides a verified one. Retain executed SQL and bounded results; show SQL when asked.
-Never claim success from a query plan or failed execution. If no relevant release exists,
-say "Nothing saved for your setup measures this." and end with "Next: I can add a metric for it
-to your setup. Say yes to start." Setup follow-ups do not silently fall back to an unmanaged
-answer.
+Never claim success from a query plan or failed execution. If no relevant release exists, say
+"Nothing saved for your setup measures this." Follow Ask's next steps for what the person requests.

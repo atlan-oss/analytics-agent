@@ -836,15 +836,25 @@ def _beside_dashboard(metrics, where, need_look=0):
     tiles = [m for m in metrics if m.get('tile')]
     differ = [m for m in tiles if not m['tile']['same']]
     if len(differ) == 1:
-        sub = '%s differs from its tile\'s formula, which gives %s.' % (differ[0]['name'], _minus(differ[0]['tile']['value']))
+        tile = differ[0]['tile']
+        formula = "its tile's formula" if tile['name'] else "the dashboard's own formula"
+        sub = '%s differs from %s, which gives %s.' % (differ[0]['name'], formula, _minus(tile['value']))
     elif differ:
         sub = '%d metrics differ from their tiles\' formulas: %s.' % (len(differ), _words([m['name'] for m in differ]))
     elif len(tiles) == 1:
-        sub = '%s matches its %s tile\'s formula.' % (tiles[0]['name'], tiles[0]['tile']['name'])
+        name = tiles[0]['tile']['name']
+        formula = "its %s tile's formula" % name if name else "the dashboard's own formula"
+        sub = '%s matches %s.' % (tiles[0]['name'], formula)
     else:
         sub = '%d metrics match the dashboard\'s own formulas.' % len(tiles) if tiles else ''
-    note = lambda t: ('Same as the %s tile\'s formula' if t['same'] else 'The %s tile\'s formula gives %s') % (
-        (t['name'],) if t['same'] else (t['name'], _minus(t['value'])))
+
+    def note(tile):
+        name = tile['name']
+        if tile['same']:
+            return "Same as the %s tile's formula" % name if name else "Same total as the dashboard's own formula"
+        formula = "The %s tile's formula" % name if name else "The dashboard's own formula"
+        return '%s gives %s' % (formula, _minus(tile['value']))
+
     rows = [[m['name'], _minus(m['value']) if m['ok'] else 'needs your review'] + ([note(m['tile'])] if m.get('tile') else [])
             for m in metrics]
     # Once something needs a review, what each state means: "returned a number" is then not true of every metric.

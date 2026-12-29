@@ -883,7 +883,11 @@ def cmd_check(a) -> dict:
         record = local_checks.get(kind + ':' + str(body.get('name')), {})
         revision = hashlib.sha256(json.dumps(body.get('definition'), sort_keys=True, ensure_ascii=False,
                                             allow_nan=False, separators=(',', ':')).encode()).hexdigest()
-        if record.get('definition_hash') == revision and any(
+        if record.get('definition_hash') != revision:
+            return []
+        if record.get('dashboard_total', {}).get('status') == 'different':
+            return ['The total differs from the dashboard\'s own formula. Correct and recheck it before publishing.']
+        if any(
                 sample.get('status') == 'failed' for sample in record.get('samples', {}).values()):
             return ['A current parameter sample failed execution; correct and recheck it before publishing.']
         return []

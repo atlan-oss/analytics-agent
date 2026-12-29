@@ -24,6 +24,10 @@ queries. You can make test questions, check answers and open the dashboard from 
 For example, a build can use them to read sources and write the metrics. The chat says so
 before the first one starts. The shared usage hook counts the public skill and page names.
 
+When you ask from the same folder later, Ask can use the checked metrics and saved queries you built there.
+For metrics built from a dashboard, the build compares available totals with the dashboard's own formulas
+on the same data and holds back differences.
+
 You can review and save a checked build to one Atlan Trident workspace. The save reports
 what was saved, what was refused and what still needs checking. If a reply is lost, open
 the same build to check its progress and continue.
@@ -147,8 +151,8 @@ folder, it offers this at most once in 30 days. Only what goes through Atlan Tri
 | Runs | Small Python scripts that come with the plugin: two read your files, one draws the answer card, one counts anonymous usage, one sends a file of rules to Atlan Trident when you ask it to. They need Python 3.9 or later and install nothing. In apps that run plugin hooks, such as Claude Code and Cowork, a small hook helps with that count. It runs in every session, after Claude loads a skill, reads a file or runs a command, when you type a slash command and when the session ends. It looks only for this plugin's own skill, files and steps, and stops when there are none. `curl` sends the count. Nothing else runs in the background |
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. Past queries only after you agree: their text, how often they ran and by how many people. It doesn't look up who, though the text can contain names |
 | Changes | Nothing in your data. It writes working copies and your confirmed rules to `.atlan-analytics/` in your project. When you ask it to share a rule or an answer, it saves that to the Atlan Trident workspace you choose |
-| Connects | To Atlan Trident, at `api.atlan.com`, once you sign in. Before that, Claude may only check that address when it starts, and its terminal can say once that a server needs authentication. You can ignore it |
-| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". They never hold your questions, data or answers. To Atlan Trident, only what you choose to look up, share or ask through it. [PRIVACY.md](PRIVACY.md) lists every field, what goes to Trident, and how to turn the events off |
+| Connects | In Claude, the plugin brings a connection to Atlan Trident, at `api.atlan.com`. **Claude can contact that address each time it starts,** also when usage events are off. The request carries your IP address, the name and version of your Claude app, and your sign-in if you have signed in. It holds no prompt, file or result |
+| Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". They never hold your questions, data or answers. Your requests and shared results go to Atlan Trident when you choose to look up, share or ask through it. [PRIVACY.md](PRIVACY.md) lists every field, what goes to Trident, and how to turn the events off |
 
 It only sends SELECT statements. Your connector may be able to do more, so use a read-only role if you want that enforced.
 

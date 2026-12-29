@@ -28,7 +28,7 @@ except ImportError:
 from urllib.parse import urlsplit
 import http.client
 
-from run_facts import RunFacts, clip, count, first_question, number, read_json, same_figure, sentence
+from run_facts import RunFacts, clip, count, first_question, number, read_json, sentence
 
 PAGE = Path(__file__).with_name('side_page.html')
 NEVER_RAN = "It wasn't tested."
@@ -155,7 +155,8 @@ def _verdicts(f):
             comp = entry.get('composition') if isinstance(entry.get('composition'), dict) else {}
             ok = (not entry.get('errors') and entry.get('status') in ('executed', 'example_executed')
                   and comp.get('status', 'executed') == 'executed')
-            out[key] = {'ok': ok, 'rows': comp.get('rows') if isinstance(comp.get('rows'), list) else [],
+            out[key] = {'ok': ok, 'dashboard_total': entry.get('dashboard_total') or {},
+                        'rows': comp.get('rows') if isinstance(comp.get('rows'), list) else [],
                         'why': _cut((entry.get('errors') or [''])[0], 200)}
     return out, bool(checks)
 
@@ -499,12 +500,10 @@ def details(f):
         unit = RunFacts.unit_of(ctx) if ctx else str(m.get('unit') or '')
         v = verdicts.get('metric:' + str(ctx.get('name') or m['name']))
         value = _checked_value(v, unit)
-        # Beside the dashboard's own figure: the number its tile's query returned, when it returned one.
-        derived = (d.get('provenance') or {}).get('derived_from') if isinstance(d.get('provenance'), dict) else []
-        tile = next((f.tile_figures[x] for x in derived or [] if x in f.tile_figures), None) if value else None
-        raw = v['rows'][0] if v and v['ok'] and len(v['rows']) == 1 else None
+        total = v['dashboard_total'] if v else {}
+        raw = v['rows'][0] if v and len(v['rows']) == 1 else None
         raw = raw[0] if isinstance(raw, list) and raw else raw
-        tile = {'name': tile[0], 'value': number(tile[1], unit), 'same': same_figure(raw, tile[1], unit)} if tile else None
+        tile = f.tile_comparison(d, total, raw, unit, fallback=bool(value))
         description = ctx.get('description') or card.get('description')
         metrics.append({k: x for k, x in (
             ('name', sentence(ctx.get('display_name') or card.get('display_name') or m['name'])),
@@ -520,7 +519,7 @@ def details(f):
             ('from', _merged_from(sources, drafts, m['name'])),
             ('status', ('checked' if v['ok'] else 'look') if v else 'look' if over and ctx else waiting if checking
              else 'final' if ruled or description else 'merged'),
-            ('value', value), ('tile', tile),
+            ('value', value), ('tile', tile), ('dashboard_reason', total.get('reason')),
             ('why', v['why'] if v and not v['ok'] else NEVER_RAN if over and ctx and not v else None),
             # Where the metric is in its life, apart from its check: the page's badge.
             ('stage', 'final' if ruled or description else 'merged'),

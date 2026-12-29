@@ -41,13 +41,13 @@ def run(args):
         require(args.operation in SCHEMAS, "Unknown dashboard operation.")
         return {"name": args.operation, "description": DESCRIPTIONS[args.operation], "inputSchema": SCHEMAS[args.operation]}
     if args.command == "registry-inspect":
-        return {'status': 'read_in_host', 'remote_writes': False, 'workspace_id': args.target,
-                'calls': [
-                    {'name': 'registry__list_workspaces', 'arguments': {'limit': 500, 'select': [
-                        'personal_workspace_id', 'items[].id', 'items[].display_name',
-                        'items[].can_manage', 'items[].visibility']}},
-                    {'name': 'registry__list_artifacts', 'arguments': {
-                        'workspace_id': args.target, 'kind': 'metric', 'limit': 500}}]}
+        calls = [{'name': 'registry__list_workspaces', 'arguments': {'limit': 500, 'select': [
+            'personal_workspace_id', 'items[].id', 'items[].display_name',
+            'items[].can_manage', 'items[].visibility']}}]
+        if args.target:
+            calls.append({'name': 'registry__list_artifacts', 'arguments': {
+                'workspace_id': args.target, 'kind': 'metric', 'limit': 500}})
+        return {'status': 'read_in_host', 'remote_writes': False, 'workspace_id': args.target, 'calls': calls}
     service = Service(args.workspace)
     if args.command == "call":
         payload = load(args.request)
@@ -89,8 +89,8 @@ def main():
     call.add_argument("operation", choices=SCHEMAS)
     call.add_argument("--request", required=True)
     inspect = commands.add_parser("registry-inspect")
-    inspect.add_argument("--target", required=True)
-    inspect.add_argument("--output", required=True)
+    inspect.add_argument("--target")
+    inspect.add_argument("--output")
     for name in ("registry-plan", "registry-next", "registry-ack", "registry-recover"):
         sub = commands.add_parser(name)
         sub.add_argument("--context")

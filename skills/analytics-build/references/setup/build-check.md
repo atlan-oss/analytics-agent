@@ -72,7 +72,11 @@ and `{"name": "<metric>", "example_index": 0, "parameters": {}}`.
 For a metric with no dimensions, the check looks for a second row and holds the metric if it
 finds one. For a trusted reference for the same filters and period, include `expected_value`
 and, if needed, `expected_tolerance` in the check request. For a warehouse check request at
-least two rows and keep the reference with the recorded result.
+least two rows and keep the reference with the recorded result. The expected value can be
+a shown number such as `1.2M`, `63.4%` or `1.234,50 €`.
+
+When the build includes a dashboard, complete [the formula comparison](dashboard-flow.md)
+after the ordinary checks and before the save review.
 
 Both types of checks
 are bound to definition hashes. On a warehouse the same commands answer `run_on_warehouse` with

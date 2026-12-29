@@ -244,7 +244,15 @@ a skip they did not choose, and never say "as you asked" about anything they did
   through that tool, then runs the same command again with `"result"`, the rows it returned or
   why it failed, so the side page shows each one tested. A failed statement is a result too,
   never a reason to stop checking. A helper whose statement the host refuses says so and goes on
-  with the rest of its share.
+  with the rest of its share. When the checks return, run `PROJECT check-dashboard -` with `{}` on stdin.
+  Run each numbered statement through the same read-only tool. A statement returns the metric and
+  dashboard totals together. Send the reply's `plan_id` and the tool's `results` to the same command, for
+  example `{"plan_id":"…","results":{"1":{"rows":[…]},"2":{"error":"…"}}}`. Follow `next` until it says
+  the check is done. A failed statement with several pairs is retried in smaller groups. To resume,
+  run the command with `{}` again and use the current plan.
+  On local data, `check-all` runs the pairs itself. A different total holds the metric back until its
+  definition is corrected and rechecked. If a comparison is unavailable, the side page's details give
+  the reason and the checks can finish. Comparing formulas here is separate from [checking the actual dashboard](../../../metrics-generation/references/dashboard-agent.md).
 - **Skip**: item 7 reads "skipped, as you chose"; go straight on.
 
 The build's card comes before this question, as the build's last moment, after the chips of the

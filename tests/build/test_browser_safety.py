@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import tests
@@ -33,3 +34,27 @@ with tempfile.TemporaryDirectory() as temp:
                 child = subprocess.run([sys.executable, '-c', probe, start], capture_output=True, text=True,
                                        cwd=Path(tests.__file__).resolve().parents[1], env=os.environ, timeout=30)
                 self.assertEqual(child.returncode, 0, child.stderr)
+
+    def test_a_build_from_a_desktop_test_session_leaves_no_page_server(self):
+        probe = """
+import os
+import sys
+import unittest
+
+import tests
+from tests.build.test_guided_ask import GuidedAsk
+
+assert not os.environ.get('CLAUDE_CODE_ENTRYPOINT'), 'The test environment retained the desktop host.'
+class DesktopBuild(GuidedAsk):
+    def tearDown(self):
+        for name in ('server.json', 'starting.json', 'start-failed.json'):
+            self.assertEqual([], list(self.root.rglob(name)))
+
+result = unittest.TextTestRunner().run(DesktopBuild('test_a_fresh_ask_reaches_the_checked_number'))
+sys.exit(not result.wasSuccessful())
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            child = subprocess.run([sys.executable, '-c', probe], capture_output=True, text=True,
+                                   cwd=Path(tests.__file__).resolve().parents[1], timeout=30,
+                                   env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop', 'TMPDIR': folder})
+            self.assertEqual(child.returncode, 0, child.stderr)

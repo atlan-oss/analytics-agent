@@ -2,8 +2,10 @@
 
 Use [connect to Atlan Trident](../../../ask/references/connect.md) to sign in and choose a workspace.
 Check access with `registry__list_workspaces` on the selected connection. For a dashboard
-save, `DASH registry-inspect` gives the host reads. Confirm access in the workspace reply
-before reading its metrics. Fetch complete definitions on the same connection for reconciliation.
+save, `DASH registry-inspect` gives the workspace list call. Propose the remembered workspace if listed,
+offer the personal workspace and those with `can_manage`, and say they can name another. Once they choose, run
+`DASH registry-inspect --target "<workspace id>"` to read its metrics. If it refuses the save, name the workspace
+and offer another. Fetch complete definitions on the same connection for reconciliation.
 
 Use for questions about a setup's destination, access to it, or creating a new workspace.
 Answer the question before resuming setup. An explanation-only request needs no source

@@ -127,8 +127,10 @@ def _checks(f, c, where):
     said = ['What I checked:', 'each one runs on %s and returns an answer' % where]
     tiles = [m for m in c['metrics'] if m.get('tile')]
     if tiles:
-        said.append('the dashboard metric gives the same number as its tile\'s formula' if len(tiles) == 1 else
+        same = _compared(c)[0]
+        said.append(('the dashboard metric gives the same number as its tile\'s formula' if len(tiles) == 1 else
                      'the %d dashboard metrics give the same number as their tiles\' formulas' % len(tiles))
+                    + ('' if same == len(tiles) else ' (%d of %d %s)' % (same, len(tiles), 'does' if len(tiles) == 1 else 'do')))
     gates = {}
     for x in f.engine_file('verify_report.json').get('checks') or []:
         if isinstance(x, dict) and x.get('object'):
@@ -219,6 +221,7 @@ def save(run, widget=False, data=None, engine_dir=None):
         return _dashboard_save(run, f, widget, data, engine_dir)
     demo = _demo(run, data)
     c = f.context
+    _require_dashboard_check(f, c)
     # A warehouse's checks run with its own tool, each verdict recorded as it returns: until every one is, the agent adds
     # the line of results it holds.
     by_tool = bool(c) and not f.checks_here and not f.checks_over
@@ -243,12 +246,18 @@ def save(run, widget=False, data=None, engine_dir=None):
             'shown': [] if widget else ['build', 'context'], 'results': by_tool}
 
 
+def _require_dashboard_check(f, c):
+    if c and c['metrics_checked'] + c['queries_checked'] == c['total'] and f.dashboard_check_due:
+        raise ValueError('Run `PROJECT check-dashboard -` before asking where to save.')
+
+
 def _dashboard_save(run, f, widget, data, engine_dir):
     """The dashboard branch's save question: what was built, what each check was and its result, what was kept back and why,
     and the tiles that could not be built, one line each. The side page holds every detail."""
     import side_page
     c = f.context
     skipped = f.interaction.get('checks') == 'skip'
+    _require_dashboard_check(f, c)
     by_tool = bool(c) and not f.checks_here and not f.checks_over
     if not (skipped or by_tool or f.checks_over):
         raise ValueError('Ask where the context lives once the checks have run, or once the person chose to skip them '

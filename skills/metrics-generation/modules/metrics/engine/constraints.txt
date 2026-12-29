@@ -37,7 +37,7 @@ annotated-types==0.8.0
 anyio==4.15.1
 apsw==3.53.4.0
 asn1crypto==1.5.1
-atlan-analytics-engine==1.1.0
+atlan-analytics-engine==1.0.0
 attrs==26.1.0
 authlib==1.9.1
 azure-identity==1.27.0

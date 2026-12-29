@@ -163,13 +163,16 @@ class ExportHoldTests(unittest.TestCase):
             (run / name).write_text(json.dumps(value))
         receipt = {'commit': 'synthetic', 'outputs': {name: hashlib.sha256((run / name).read_bytes()).hexdigest()
                    for name in documents if name != 'run_inputs.json'}}
+        from metrics_agent.lib import required_filters
+
         agent = types.ModuleType('metrics_agent')
         agent.sockets = types.SimpleNamespace(Bundle=lambda *args: None)
         lib = types.ModuleType('metrics_agent.lib')
         lib.card_sql = types.SimpleNamespace(canonical_statement=lambda card: '', aggregation_problems=lambda *args: [])
         lib.artifacts = types.SimpleNamespace(read=lambda path, name: json.loads((path / name).read_text()))
         checked = types.SimpleNamespace(validation=lambda *args: {})
-        with mock.patch.dict(sys.modules, {'metrics_agent': agent, 'metrics_agent.lib': lib, 'validation': checked}), \
+        with mock.patch.dict(sys.modules, {'metrics_agent': agent, 'metrics_agent.lib': lib, 'validation': checked,
+                                            'metrics_agent.lib.required_filters': required_filters}), \
              mock.patch.object(exporter, 'project', return_value=(metrics, saved, links)), \
              mock.patch.object(context_contracts, 'check_metric', side_effect=metric_check or (lambda body: ([], []))), \
              mock.patch.object(context_contracts, 'check_query', return_value=([], [])):

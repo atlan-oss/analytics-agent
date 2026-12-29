@@ -49,16 +49,11 @@ Local-only completion needs no speculative authentication diagnosis or sign-in d
 
 ## 6. Choose the destination, reconcile and publish
 
-Reuse an explicit existing destination or ask once by accessible workspace name, with Keep
-local as an alternative. List the person's own workspace (`personal_workspace_id`) first and mark it
-recommended: only they see it, and it cannot clash with a colleague saving the same
-metrics. Shared workspaces follow, by name, for team reuse. Explain it as where the team finds and reuses definitions. Never
-offer or attempt API/CLI workspace creation. If none is accessible, retain the sample and
-run, then explain how to request access. Only an explicit new-workspace request gets the
-UI/admin route; refresh the list after the person resolves it. An explanation-only request
-gets one short paragraph: the unavailable creation capability, preserved local drafts, and
-the UI/admin action followed by refreshing accessible workspaces. Do not narrate a full
-publication workflow, speculate about CLI endpoints, or add an alternative destination menu.
+Use the destination the person named. Otherwise propose the remembered workspace from `.atlan/share.json` if it
+appears in the list. Offer the personal workspace and shared workspaces with `can_manage`, and say the person can
+name another workspace. Members can often save there. Say who can open the definitions and offer Keep local.
+When a save is refused, name the workspace and offer another. An explicit request to create a workspace follows
+[workspace access](workspace-access.md).
 Fetch live kind schemas and existing definitions, then
 run `CONTEXT check` with that destination. Only now show actual create/revise/reuse/held counts.
 If reconciliation changes a candidate, show the changed preview. Follow [publication](../../../metrics-generation/references/metrics/publish.md)

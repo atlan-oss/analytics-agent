@@ -562,6 +562,16 @@ class RunFacts:
                 out[o.get('vq_id')] = (sentence(str(bi['visual'])), value)
         return out
 
+    def tile_comparison(self, definition, total, raw, unit, *, fallback):
+        derived = (definition.get('provenance') or {}).get('derived_from') if isinstance(definition.get('provenance'), dict) else []
+        tile = next((self.tile_figures[x] for x in derived or [] if x in self.tile_figures), None)
+        if total.get('status') in ('same', 'different'):
+            return {'name': tile[0] if tile else None, 'value': number(total.get('dashboard', raw), unit),
+                    'same': total['status'] == 'same'}
+        if tile and fallback:
+            return {'name': tile[0], 'value': number(tile[1], unit), 'same': same_figure(raw, tile[1], unit)}
+        return None
+
     @cached_property
     def context(self):
         """The context as checked: each metric's value, and how many items ran cleanly. Empty before the checks."""
@@ -586,11 +596,10 @@ class RunFacts:
                          'origin': 'tile' if any(from_dashboard(x) for x in derived or []) else 'queries',
                          'value': 'not run' if not ok else number(values[0][0] if values and values[0] else None, unit)
                          if len(values) == 1 else count(len(values), 'row')})
-            # Beside the dashboard's own figure, when the metric came from a tile whose query returned one number.
-            tile = next((self.tile_figures[x] for x in derived or [] if x in self.tile_figures), None)
-            if ok and tile and len(values) == 1:
-                shown = number(tile[1], unit)
-                rows[-1]['tile'] = {'name': tile[0], 'value': shown, 'same': same_figure(values[0][0], tile[1], unit)}
+            tile = self.tile_comparison(d, entry.get('dashboard_total') or {}, values[0][0] if values[0] else None,
+                                        unit, fallback=ok and len(values) == 1)
+            if tile:
+                rows[-1]['tile'] = tile
         rows.sort(key=lambda r: r['origin'] != 'tile')
         metrics_ran = sum(r['ok'] for r in rows)
         queries_ran = sum(_passed(checks.get('sql_query:' + q['name']) or {}) for q in queries)
@@ -604,18 +613,28 @@ class RunFacts:
                 'need_look': total - passed, 'failed': metrics_checked + queries_checked - passed}
 
     @property
+    def past_checks(self):
+        return self.file('progress.json').get('stage') in ('preview', 'publish', 'ready')
+
+    @property
+    def dashboard_check_due(self):
+        from dashboard_totals import from_dashboard, waiting
+
+        if self.past_checks or self.interaction.get('checks') == 'skip':
+            return False
+        return from_dashboard(self.engine) and any(
+            waiting(check) for key, check in self.file('context', 'candidate-checks.json').items()
+            if key.startswith('metric:') and isinstance(check, dict))
+
+    @property
     def checks_over(self):
-        """Whether the checks are over: every item has its verdict, or, on local data, the flow has moved on to the
-        preview or later (an item left without one then needs a look). Never while they still run: the structural check
-        records the check stage complete before any sample has run. A warehouse run's verdicts reach its files only as
-        each tool result is recorded, so one left without a verdict is not counted as needing a look."""
+        """Whether every item has its verdict or a local run moved on and the remaining items need a look."""
         c = self.context
-        if not c:
+        if not c or self.dashboard_check_due:
             return False
         if c['metrics_checked'] + c['queries_checked'] == c['total']:
             return True
-        return (self.checks_here and not self.checks_skipped
-                and self.file('progress.json').get('stage') in ('preview', 'publish', 'ready'))
+        return self.checks_here and not self.checks_skipped and self.past_checks
 
     @property
     def checks_skipped(self):

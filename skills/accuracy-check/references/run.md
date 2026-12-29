@@ -345,7 +345,7 @@ demo) asks that instead, as its flow says.
 Only **Review sharing in Atlan Trident** or an explicit request to share this check starts
 workspace selection. Do not check the connection or list workspaces to prepare the offer.
 Ask before opening sign-in. Pass the `registry__list_workspaces` result on stdin to
-`CHECK workspaces --from -`. Ask its full question and options unchanged, including **Keep it
+`CHECK workspaces --project "<project>" --from -`. Ask its full question and options unchanged, including **Keep it
 on this machine**. In the demo use `demo.check.score_workspace` with that result. Without a
 question tool, show the same text and options and wait.
 
@@ -356,7 +356,8 @@ On decline or an unavailable workspace, keep the check here. With no clear answe
 In all these cases skip `EVAL init`, `EVAL publish` and all writes. A changed destination, new
 run or changed set needs a fresh choice.
 
-After approval, use the matching ID in `workspaces` in the original option order. The local
+After approval, use the matching ID in `workspaces` in the original option order. If they name another listed
+workspace, use its ID. Members can often save there. If a workspace refuses the save, name it and offer another. The local
 option has no ID. Keep the same Atlan connection. If the check already has a different
 publication destination or any `publish` step names another workspace, stop before sending.
 Do not register an agent. Without an existing agent, skip the per-question

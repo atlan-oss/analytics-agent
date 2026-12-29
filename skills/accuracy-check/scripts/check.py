@@ -899,22 +899,31 @@ def cmd_workspaces(a) -> dict:
         raise Blocked(f"Pass the workspace list as the tool returned it, as JSON: {e}")
     items = got.get("items") if isinstance(got, dict) else got
     items = [w for w in items or [] if isinstance(w, dict) and w.get("id") and w.get("workspace_status", "active") == "active"]
-    own = [w for w in items if w.get("kind") == "user_default"][:1]
-    # Leave room for the local choice even on a four-option host.
-    shared = [w for w in items if w.get("kind") != "user_default" and w.get("can_manage")][:3 - len(own)]
-    if not own + shared:
-        raise Blocked("The check stays here. Choose a personal workspace or one you manage to share it.")
-    options = [{"label": "Your personal workspace", "description": "Send these results for only you to see."} for _ in own]
-    for w in shared:
+    personal = got.get("personal_workspace_id") if isinstance(got, dict) else None
+    project = pathlib.Path(getattr(a, "project", ".")).resolve()
+    share = project / ".atlan" / "share.json"
+    preference = load(share, {}) if not layout.linked(share) else {}
+    remembered = preference.get("workspace_id") if isinstance(preference, dict) else None
+    preferred = [w for w in items if w["id"] == remembered][:1]
+    own = [w for w in items if w.get("kind") == "user_default" or w["id"] == personal][:1]
+    choices = preferred + [w for w in own if w not in preferred]
+    choices += [w for w in items if w.get("can_manage") and w not in choices][:3 - len(choices)]
+    if not choices and not items:
+        raise Blocked("The check stays here. Name another workspace if you want to share it.")
+    options = []
+    for w in choices:
         name = w.get("display_name") or w.get("name") or w["id"]
-        options.append({"label": f"Share with {name}", "description": "Everyone with access to this workspace can see these results."})
+        if w in own:
+            options.append({"label": "Your personal workspace", "description": "Send these results for only you to see."})
+        else:
+            options.append({"label": f"Share with {name}", "description": "Everyone with access to this workspace can see these results."})
     options.append({"label": "Keep it on this machine", "description": "Send nothing to Atlan Trident."})
     question = ("Sharing sends every run of this check (column names only, with metrics and all retests) to Atlan Trident. "
                 "It includes questions, tags, scores, run details and any recorded answers, generated SQL, timing, "
                 "context IDs and versions. Only a hash of the trusted SQL is sent. "
-                "Which workspace should receive the results, or should I keep them here?")
+                "You can name another workspace. Which workspace should receive the results, or should I keep them here?")
     return {"status": "ok", "question": question, "options": options,
-            "workspaces": [w["id"] for w in own + shared]}
+            "workspaces": [w["id"] for w in choices]}
 
 
 def cmd_link(a) -> dict:
@@ -985,6 +994,7 @@ def main(argv=None) -> int:
     c = s.add_parser("workspaces", help="ask whether and where to share this check, from the workspace list")
     c.add_argument("--from", dest="source", required=True,
                    help="registry__list_workspaces's result as JSON: a file, or - for stdin")
+    c.add_argument("--project", default=".")
     c.set_defaults(func=cmd_workspaces)
     c = s.add_parser("link", help="the Atlan pages of a check saved to Trident")
     c.add_argument("--evals", required=True)

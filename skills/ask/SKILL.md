@@ -26,12 +26,12 @@ data and confirmed rules are kept in the folder it runs from, and an update woul
 When a build or accuracy check passes its prepared run and a question, use the
 [run's checked definitions](../analytics-build/references/retrieval.md) and its selected
 data source. Keep that run's existing access decisions and perform a fresh read-only query.
-Use the normal steps below for other questions.
+Use the normal steps below for other questions, with the same answer card and text.
 
 ## 1. Pick the data
 
-Use the data the person named, or the only source already in use in this conversation. Otherwise ask
-once, with these choices:
+Use the data the person named, the only source already in use, or the source of a matching
+checked build in step 3. Otherwise ask once, with these choices:
 
 - **Use my files**: CSV, Excel or SQLite. Ask for the path.
 - **Use my warehouse or database**: through a connector or command line tool they already have or, if signed in to
@@ -74,9 +74,10 @@ Stop at the first of these that measures what was asked. A shared word is not a 
 orders is not revenue.
 
 1. **A rule the person gave**, in the question or earlier in this conversation.
-2. **A definition saved in this project**: `ASK definitions find "<measure>"`. Follow its rule, and change
-   only the window and the breakdown. It may be a teammate's, so name it in the answer, and read its SQL
-   first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column
+2. **A kept rule or checked build in this project**: `ASK definitions find "<measure>"`.
+   For a build, follow [built definitions](references/built-definitions.md). If two definitions measure the
+   same thing differently, say how and ask which counts. Change only the window and breakdown.
+   Name the definition in the answer, and read its SQL first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column
    or value it uses is gone, say what changed, and ask before replacing it with `ASK definitions save
    --replace`. A rule with `by` came from a chart, such as a running total by month: keep that breakdown. For the one
    under `broken_down`, use the SQL there, and never group the rule's own.
@@ -176,7 +177,8 @@ Show the SQL when asked. Never quote a past query or say who ran it.
 When the answer used a rule that is not saved yet, end with this question and no other, so a "yes" means one
 thing:
 "Is this how you calculate <measure>? I can keep it, so next time I use the same rule."
-Ask it once for each measure, never for an official definition or a metric from Trident.
+Ask it once for each measure, never for an official definition, a built metric or a metric from Trident.
+Only when asked, follow [the other ways from Ask](references/built-definitions.md#when-asked).
 
 On a yes, save it with `ASK definitions save` and say where it is: a team can commit it. Leave the question's own
 dates and file names out of the rule, and put the currency in its meaning when you know it. For open files it runs the rule

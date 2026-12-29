@@ -21,6 +21,7 @@ def copies(root):
     if (root / 'skills/setup/scripts').is_dir():
         paths.update((name, Path(name)) for name in RUNTIME)
         paths['prepare.py'] = Path('skills/setup/scripts/prepare.py')
+        paths['shown.py'] = Path('skills/analytics-build/scripts/shown.py')
     return paths
 
 

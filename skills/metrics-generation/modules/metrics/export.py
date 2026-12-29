@@ -12,7 +12,6 @@ from driver import ordinary, write
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from modules.metrics import holds as publication_holds
-from modules.metrics.required_filters import required_filter_holds
 
 JOIN = ('name', 'to', 'sql', 'cardinality', 'origin')
 DIMENSION = ('name', 'kind', 'sql', 'datatype', 'values', 'values_truncated', 'value_map',
@@ -188,6 +187,8 @@ def export_context(run, context, receipt, parity=None):
         if 'question_units.json' not in receipt['outputs']:
             raise ValueError('Advance the completed run to bind its required-filter evidence before export.')
         units = artifacts.read(run, 'question_units.json')
+    from metrics_agent.lib.required_filters import required_filter_holds
+
     for query_id, decision in required_filter_holds(queries, units).items():
         review.setdefault(query_id, decision)
 

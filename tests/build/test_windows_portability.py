@@ -60,7 +60,7 @@ class WindowsPortabilityTests(unittest.TestCase):
             ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'skills/*.py', 'engine/src/*.py', 'locked_runtime.py', 'runtime_check.py'],
             cwd=ROOT, encoding='utf-8').split('\0')
         found = []
-        for path in dict.fromkeys(item for item in tracked if item and not item.startswith("skills/ask/")):
+        for path in dict.fromkeys(item for item in tracked if item and not item.startswith("skills/ask/") and (ROOT / item).is_file()):
             for node in ast.walk(ast.parse((ROOT / path).read_text(encoding='utf-8'), filename=path)):
                 if isinstance(node, ast.Call) and ast.unparse(node.func).startswith('subprocess.'):
                     given = {k.arg: ast.unparse(k.value) for k in node.keywords}
@@ -99,7 +99,7 @@ class WindowsPortabilityTests(unittest.TestCase):
             ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'skills/*.py', f'{engine}/*.py', 'locked_runtime.py', 'runtime_check.py'],
             cwd=ROOT, encoding='utf-8').split('\0')
         problems = []
-        for path in dict.fromkeys(item for item in tracked if item and not item.startswith("skills/ask/")):
+        for path in dict.fromkeys(item for item in tracked if item and not item.startswith("skills/ask/") and (ROOT / item).is_file()):
             tree = ast.parse((ROOT / path).read_text(encoding='utf-8'), filename=path)
             for call in ast.walk(tree):
                 if not isinstance(call, ast.Call):

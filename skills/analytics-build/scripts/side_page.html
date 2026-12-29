@@ -589,7 +589,8 @@ function source(S, s, key) {
 // The number the metric's dashboard tile shows, beside its own: proof a first-time reader can check for themselves.
 function besideTile(m) {
   const t = obj(m.tile);
-  if (stateOf(m) !== 'checked' || !t || !txt(t.name)) return '';
+  if (!t || (stateOf(m) !== 'checked' && !(m.status === 'look' && t.same === false))) return '';
+  if (!txt(t.name)) return t.same ? "Same total as the dashboard's own formula" : `The dashboard's own formula gives ${fixMinus(txt(t.value))}`;
   return t.same ? `Same as the dashboard’s formula for its ${t.name} tile` : `The dashboard’s formula for its ${t.name} tile gives ${fixMinus(txt(t.value))}`;
 }
 function metricView(S, UI, name) {
@@ -621,7 +622,8 @@ function metricView(S, UI, name) {
   const why = txt(m.reasoning) && from.length > 1 ? `<button type="button" class="fold" data-tog="${esc(wk)}" data-k="t:${esc(wk)}" aria-expanded="${wopen}">${ic('chev', 'xs')}${wopen ? 'Hide why' : 'Why these became one metric'}</button>${wopen ? `<div class="sub">${esc(m.reasoning)}</div>` : ''}` : '';
   const details = pkv('table', 'Name', `<code class="psc">${esc(snake(m.name))}</code> <button type="button" class="lnk" data-act="copy" data-v="${esc(snake(m.name))}" data-k="copy:${esc(m.name)}">Copy</button>`)
     + pkv('unit', 'Kept', esc(saved ? 'Saved to Atlan Trident' + (txt(saved.workspace) ? ' · ' + txt(saved.workspace) : '') : 'On this machine'))
-    + pkv('grid', 'Data', esc(whereData(S)));
+    + pkv('grid', 'Data', esc(whereData(S)))
+    + pkv('tile', 'Dashboard comparison', esc(txt(m.dashboard_reason)));
   const rel = arr(m.related).filter(r => Array.isArray(r) && r.length > 1);
   return `<div class="prof">${crumb('Metrics', m.name)}<h1 class="ptitle">${esc(m.name)}</h1>${pmeta(S, ['Metric', kindWords(m)])}${strip}`
     + (txt(m.description) ? `<p class="pdsc">${esc(m.description)}</p>` : (s === 'draft' ? '<p class="pdsc sub">Defined next.</p>' : ''))

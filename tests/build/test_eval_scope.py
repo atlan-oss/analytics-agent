@@ -1426,7 +1426,10 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(card["options"][-1]["label"], "Keep it on this machine")
             self.assertIn("Send nothing", card["options"][-1]["description"])
         listing.write_text(json.dumps(unavailable))
-        self.assertEqual(self.check("workspaces", "--from", str(listing))["status"], "BLOCKED")
+        card = self.check("workspaces", "--from", str(listing))
+        self.assertEqual(card["workspaces"], [])
+        self.assertIn("name another workspace", card["question"])
+        self.assertEqual([option["label"] for option in card["options"]], ["Keep it on this machine"])
 
     def test_a_set_line_without_sql_is_refused(self) -> None:
         bad = self.tmp / "bad.jsonl"

@@ -1,0 +1,109 @@
+"""Read checked definitions in this project without starting the build runtime."""
+import hashlib
+import importlib.util
+import json
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[3]
+PROJECT = PLUGIN / "skills/analytics-build/scripts/project.py"
+PASSED = {"executed", "example_executed"}
+
+
+def read(path, kind):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4_000_000:
+            return kind()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, kind) else kind()
+    except (OSError, ValueError, RecursionError):
+        return kind()
+
+
+def revision(definition):
+    return hashlib.sha256(json.dumps(definition, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+
+
+@lru_cache(maxsize=1)
+def card_statement():
+    spec = importlib.util.spec_from_file_location(
+        "card_sql", PLUGIN / "skills/metrics-generation/modules/metrics/host/card_sql.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.canonical_statement
+
+
+def definitions(project, only_reads):
+    runs = []
+    for folder in (project / ".atlan-analytics", project / ".atlan-metrics"):
+        try:
+            children = list(folder.iterdir()) if not folder.is_symlink() and folder.is_dir() else []
+        except OSError:
+            continue
+        for run in children:
+            try:
+                if run.is_symlink() or not run.is_dir() or (run / "context").is_symlink():
+                    continue
+            except OSError:
+                continue
+            record = read(run / "run.json", dict)
+            if record.get("entrypoint") != "project":
+                continue
+            interaction = read(run / "interaction.json", dict)
+            receipt = record.get("publication")
+            local = interaction.get("mode") == "local"
+            if local or (isinstance(receipt, dict) and receipt.get("workspace_id") and receipt.get("artifacts")):
+                saved = {(a.get("kind"), a.get("name"), a.get("definition_hash"))
+                         for a in (receipt or {}).get("artifacts", []) if isinstance(a, dict)}
+                try:
+                    stamp = (run / "run.json").stat().st_mtime_ns
+                except OSError:
+                    continue
+                runs.append((stamp, run, local, saved))
+    for _, run, local, saved in sorted(runs, key=lambda row: row[:2], reverse=True):
+        context = run / "context"
+        checks = read(context / "candidate-checks.json", dict)
+        holds = read(context / "publication-holds.json", dict)
+        for kind, group in (("metric", "metrics"), ("sql_query", "queries")):
+            entries = [entry for entry in read(context / (group + ".json"), list)
+                       if isinstance(entry, dict) and isinstance(entry.get("name"), str)]
+            held = {entry.get("name"): str(entry.get("detail") or entry.get("reason") or "Held for review.")
+                    for entry in holds.get(group) or [] if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
+            for entry in entries:
+                name = entry["name"]
+                key = kind + ":" + name
+                definition = entry.get("definition")
+                if not isinstance(definition, dict):
+                    continue
+                check = checks.get(key)
+                try:
+                    digest = revision(definition)
+                    sql = card_statement()(definition) if kind == "metric" else definition.get("sql", "")
+                except (ValueError, TypeError, AttributeError, RecursionError):
+                    continue
+                item = {"name": entry.get("display_name") or name, "kind": kind, "build": run.name,
+                        "meaning": entry.get("description") or definition.get("question") or name}
+                issue = held.pop(name, None)
+                if not isinstance(check, dict) or check.get("definition_hash") != digest:
+                    issue = issue or "This version has no recorded check."
+                elif (check.get("status") not in PASSED or check.get("errors")
+                      or (check.get("composition") or {}).get("status", "executed") != "executed"):
+                    issue = issue or "; ".join(map(str, check.get("errors") or [])) or "The check did not pass."
+                elif not local and (kind, name, digest) not in saved:
+                    issue = issue or "This checked definition was not saved in this build's Trident workspace."
+                if definition.get("review_status") == "rejected":
+                    issue = issue or "The saved query was rejected in review."
+                if not isinstance(sql, str) or not sql or not only_reads(sql):
+                    issue = issue or "The checked definition does not supply one read-only statement."
+                else:
+                    item["sql"] = sql
+                if issue:
+                    yield {**item, "check": "held", "reason": issue}
+                else:
+                    yield {**item, "check": "passed", "next": {
+                        "argv": [sys.executable, str(PROJECT), "--run-dir", str(run), "built-answer", "-"],
+                        "input": {"key": key, "definition_hash": digest}}}
+            for name, reason in held.items():
+                yield {"name": name, "kind": kind, "build": run.name, "check": "held", "reason": reason}

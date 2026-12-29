@@ -1406,6 +1406,9 @@ def list_definitions(project, items, words=None):
                      "definitions": [{"name": item["name"], "meaning": item.get("meaning")} for item in items]}
         return reply
     found = [safe_to_follow(item) for item in find_definitions(items, words)]
+    import built
+    matches = find_definitions(built.definitions(project, metric.only_reads), words)
+    found.extend(sorted(matches, key=lambda item: item["check"] != "passed"))
     while len(found) > 1 and length(found) > MAX_REPLY - 5000:
         found.pop()
     offer = any(map(can_be_shared, found)) and may_offer_to_share(project)

@@ -579,7 +579,7 @@ class RequiredFilterAcceptance(unittest.TestCase):
                                 'provenance': {'lane': 'bi', 'bi': {'unit_id': 'source-unit'}}}],
                     'dialect': 'duckdb'}
         program = ("import json,sys; sys.path.insert(0, sys.argv[1]); "
-                   "from modules.metrics.required_filters import required_filter_holds; "
+                   "from metrics_agent.lib.required_filters import required_filter_holds; "
                    "q,u=json.load(sys.stdin); print(json.dumps(required_filter_holds(q,u)))")
         proc = run_probe(program, str(ROOT / 'skills/metrics-generation'),
                          input=json.dumps([evidence, {'units': [unit]}]), text=True)
@@ -628,7 +628,7 @@ class RequiredFilterAcceptance(unittest.TestCase):
         self.assertIn('query-1', self.check(sql, variant=True, group=['member_key'], parameters=both))
 
     def test_a_per_member_variant_over_a_native_query_proves_its_member(self):
-        from modules.metrics.required_filters import required_filter_holds
+        from metrics_agent.lib.required_filters import required_filter_holds
         native = 'SELECT account_name AS "Account Name", score FROM db.m.snapshot'
         unit = {'unit_id': 'drill::each', 'variant_of': 'drill', 'warehouse_tables': ['db.m.snapshot'],
                 'group_by': ['Account Name'], 'filters': [],

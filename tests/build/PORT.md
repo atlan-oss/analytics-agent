@@ -51,22 +51,28 @@ Replace `HASH_PLACEHOLDER` with the released wheel's verified SHA-256. Re-resolv
 
 ## Old ask handoffs
 
-These are source line numbers at the pinned commit. Skill calls now name `ask`. Previous links to the dashboard, retrieval, answer checks and definition labels now point to the build guides. The existing `ask` skill follows the checked run when an explicit guided handoff provides one.
+Source line numbers refer to the retired plugin at `e9526f4f`.
 
-- accuracy-check/SKILL.md, source lines 26.
-- accuracy-check/references/run.md, source lines 59, 85, 385.
-- analytics-build/SKILL.md, source lines 10, 95, 96, 120, 132, 133.
-- analytics-build/references/project.md, source lines 225, 229.
-- analytics-build/references/setup/build-check.md, source lines 84.
-- analytics-build/references/setup/checklist.md, source lines 40.
-- analytics-build/references/setup/dashboard-flow.md, source lines 68.
-- analytics-build/references/setup/preview-publish.md, source lines 44, 113.
-- analytics-build/references/setup/ready.md, source lines 54, 86, 99, 111, 122.
-- analytics-build/references/setup/save.md, source lines 102.
-- analytics-build/references/setup/workbench.md, source lines 72.
-- analytics-demo/flow.json, source lines 289, 294, 309, 331, 397, 659.
-- metrics-generation/SKILL.md, source lines 3, 11.
-- metrics-generation/references/dashboard.md, source lines 18.
+| Old handoff | Current path |
+| --- | --- |
+| `analytics-ask/SKILL.md`, frame the question and find the definition | `ask/SKILL.md` steps 1 to 3, and `ask/references/shared-metrics.md` for released team metrics and saved queries. |
+| `analytics-ask/SKILL.md`, warehouse, SQL and explanation checks | `ask/SKILL.md` steps 4 and 5, `ask/references/warehouses.md`, and the build's `references/answer-checks.md`. |
+| `analytics-ask/SKILL.md`, proof links and answer card | `ask/SKILL.md` step 6. The build retrieval guide keeps verified links and exact release readbacks for team answers. |
+| `retrieval.md`, select a run or use a kept build | `ask.py definitions find` discovers this project's finished builds. `ask/references/built-definitions.md` chooses among checked results and keeps the recorded connection. |
+| `retrieval.md`, local exploration and released metrics and queries | `PROJECT built-answer` runs the checked definition. `analytics-build/references/retrieval.md` retains the fresh release, warehouse and local execution paths. |
+| `retrieval.md`, structured answer for an accuracy-check helper | `accuracy-check/references/run.md`. The helper answers from its assigned context variant. |
+| `retrieval.md`, next question after a setup answer | The normal Ask answer keeps the single keep-rule question when it applies. Build and accuracy options remain in their own guides. |
+| `next-steps.md`, dashboard from answers | `ask/references/built-definitions.md` links to the build's dashboard guide on request. |
+| `next-steps.md`, no definition or published fit | `ask/SKILL.md` continues through the ordered sources and keeps the rule with approval. A missing release for an explicitly managed answer is still reported. |
+| `next-steps.md`, wrong rule or corrected team metric | `ask/references/built-definitions.md` hands off to Edit or Propose on request. |
+| `next-steps.md`, share an answer | `ask/references/shared-metrics.md` uses `publish_output`, the selected workspace and a lookup after an unclear reply. |
+| `accuracy-check/SKILL.md` 26 and `accuracy-check/references/run.md` 59, 85, 385 | Accuracy answers call `ask` with the selected context. The accuracy guide owns sharing and continuation. |
+| `analytics-build/SKILL.md` 10, 95, 96, 120, 132, 133 and `analytics-build/references/project.md` 225, 229 | Build passes its selected run to `ask`. The project guide links to retrieval for fresh execution and released context. |
+| `analytics-build/references/setup/build-check.md` 84, `checklist.md` 40, `dashboard-flow.md` 68 | The build guides use the answer checks and send the person's question to `ask`. |
+| `analytics-build/references/setup/preview-publish.md` 44, 113 and `ready.md` 54, 86, 99, 111, 122 | Keep-local and Ready hand off to `ask` through the retrieval guide. |
+| `analytics-build/references/setup/save.md` 102 and `workbench.md` 72 | The saved build and workbench pass their selected definitions to `ask`. |
+| `analytics-demo/flow.json` 289, 294, 309, 331, 397, 659 | The demo calls `ask` with the prepared run and owns the demo's follow-up choices. |
+| `metrics-generation/SKILL.md` 3, 11 and `metrics-generation/references/dashboard.md` 18 | Questions go to `ask`. Edits and the comparison with the actual dashboard stay in metrics generation. |
 
 ## Step 2 sources
 
@@ -108,6 +114,29 @@ before removing their temporary runs.
 
 The full `tests` suite ran 1,820 tests and the `tests/build` suite ran 1,376. Each
 had 8 skips, no failures, and no side-page server left running.
+
+## Guided Ask verification
+
+Some tests need a local web server or the home folder, so they fail in a sandbox that refuses those. Outside of one, the
+whole suite passes and leaves no page server running.
+
+## How guided Ask behaves
+
+Written expected values use the precision they show. An ambiguous result records a reason without holding the metric.
+Accuracy grading keeps the labels returned by both queries.
+
+Dashboard comparisons feed the existing tile totals and save counts. Local checks still run one pair at a time. Warehouse
+checks group up to 25 pairs in one statement, checkpoint the plan in the run, and retry failed groups in smaller parts.
+The recorded warehouse test starts 30 pairs in two statements, resumes in a fresh command, and compares 29 pairs
+when one fails. A missing comparison does not block an older finished build. A structural check keeps the comparison
+and any mismatch for the same definition.
+
+The published Ask sharing wording is back. An unreadable build folder is skipped. The shared test setup removes the
+desktop host from test commands, and the browser safety test checks for page startup records before cleaning up the run.
+
+On five synthetic builds with 200 metrics each, the median of seven `definitions find` calls was 69.0 ms before
+and 69.3 ms after. SQL composition accounted for about 4 ms of the profiled run, so lookup still composes each
+candidate's SQL and can match words in it.
 
 ## Still open
 

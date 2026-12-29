@@ -1,8 +1,8 @@
 # Analytics Agent
 
-Ask a question about your data in plain English, and see how the number was calculated. Build your team's metrics from the
-dashboards and queries you already have, and test how well your agent answers. A plugin by Atlan for the AI tool you already
-use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code and others.
+Ask questions about your data in plain English, and see how each number is calculated. Build a dashboard, or your team's
+metrics and KPIs from the dashboards and queries you already have, and test how well your agent answers. A plugin by Atlan for
+the AI tool you already use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code and others.
 
 ```text
 You    What's our on-time delivery rate?

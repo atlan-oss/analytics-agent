@@ -25,9 +25,10 @@ STYLE = (':root{--bg:#fff;--fg:#1f2328;--muted:#5b616b;--card:#f6f7f9;--line:#e3
          '.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px}'
          '.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}'
          '.tile h3{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px}.tile a{color:inherit}.value{font-size:24px;font-weight:650}'
-         'p,dd,small,summary,footer{font-size:13px;color:var(--muted);margin:4px 0 0}.tile p{margin:8px 0 0}.tile>small{display:block}'
-         '.status{display:table;border:1px solid var(--line);border-radius:6px;padding:1px 6px}'
+         'p,dd,small,summary,footer{font-size:13px;color:var(--muted);margin:4px 0 0}.tile p{margin:8px 0 0}'
+         '.status{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 6px}'
          '.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:12px;margin-top:12px}'
+         '.charts>section:last-child:nth-child(odd){grid-column:1/-1}'
          'section{border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0;container-type:inline-size}'
          '.wide{display:none}@container (min-width:420px){.wide{display:block}.narrow{display:none}}.chart{margin:14px 0 10px}'
          '.row{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:10px;align-items:center;font-size:13px;margin:7px 0}'
@@ -39,6 +40,7 @@ STYLE = (':root{--bg:#fff;--fg:#1f2328;--muted:#5b616b;--card:#f6f7f9;--line:#e3
          '.thin{display:flex;gap:1px}.thin>div{flex:1;min-width:0}.thin b{width:100%;border-radius:0}'
          'svg{display:block;width:100%;height:180px;overflow:visible}polyline{fill:none;stroke:var(--bar);stroke-width:2;vector-effect:non-scaling-stroke}'
          '.zero{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}.dot{stroke:var(--bar);stroke-width:7;stroke-linecap:round;vector-effect:non-scaling-stroke}'
+         '.names{display:flex;font-size:11px;text-align:center;margin-top:6px}.names>div{flex:1;min-width:0}.names .num{margin:0}.names .lab,.names small{display:block}.names small{font-size:11px}'
          '.ends{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted);margin-top:6px}.ends span:last-child{text-align:right}'
          'summary{cursor:pointer}table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}'
          'nav{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}nav a{color:var(--bar)}.page{margin-top:28px}.page>h2{font-size:20px;margin:0 0 12px}'
@@ -108,14 +110,16 @@ def _peaks(parts):
     return '<p>Highest: %s, %s. Lowest: %s, %s.</p>' % (escape(high.get('name')), escape(high.get('text')), escape(low.get('name')), escape(low.get('text')))
 
 
-def _line(parts):
+def _line(parts, named=False):
+    """`named`: each point stands above its own name and number, in the middle of its part of the width."""
     low, span = _scale(parts)
+    across = (lambda i: 100 * (i + .5) / len(parts)) if named else (lambda i: 100 * i / (len(parts) - 1))
     pieces, now = [], []
     for i, p in enumerate(parts):
         if p.get('value') is None:
             pieces, now = pieces + [now], []
         else:
-            now.append((100 * i / (len(parts) - 1), 100 - 100 * (p['value'] - low) / span))
+            now.append((across(i), 100 - 100 * (p['value'] - low) / span))
     drawn = []
     for piece in filter(None, pieces + [now]):
         points = ' '.join('%.2f,%.2f' % xy for xy in piece)
@@ -124,7 +128,9 @@ def _line(parts):
             drawn.extend('<line class="dot" x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f"/>' % (x, y, x, y) for x, y in piece)
     zero = 100 + 100 * low / span
     return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line class="zero" x1="0" y1="%.2f" x2="100" y2="%.2f"/>%s</svg>%s' % (
-        zero, zero, ''.join(drawn), _ends(parts) + _peaks(parts))
+        zero, zero, ''.join(drawn), '<div class="names">%s</div>' % ''.join(
+            '<div><span class="lab">%s</span><span class="num">%s</span>%s</div>' % (
+                escape(p.get('name')), escape(p.get('text')), '<small>%s</small>' % escape(p['note']) if p.get('note') else '') for p in parts) if named else _ends(parts) + _peaks(parts))
 
 
 def _table(chart):
@@ -144,7 +150,8 @@ def _chart(chart):
         table = '<details><summary>As a table</summary>%s</details>' % _table(chart)
         widest = max(max(len(str(p.get('text') or '')), *(len(w) for w in re.split(r'\s+', '%s %s' % (p.get('name') or '', p.get('note') or '')))) for p in parts)
         if kind == 'line' and len(parts) > 1:
-            picture = _line(parts)
+            named, plain = len(parts) * widest <= WIDE and _line(parts, named=True), _line(parts)
+            picture = plain if not named else named if len(parts) * widest <= FITS else '<div class="wide">%s</div><div class="narrow">%s</div>' % (named, plain)
         elif kind == 'column' and (len(parts) * widest <= FITS or len(parts) > FIRST):
             picture = _columns(parts, thin=len(parts) > FIRST)
         elif kind == 'column' and len(parts) * widest <= WIDE:

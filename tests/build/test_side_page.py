@@ -268,6 +268,15 @@ class Page(unittest.TestCase):
         self.assertNotIn(key, ' '.join(map(str, spawn.call_args[0][0])), 'any account on the machine can read argv')
         self.assertEqual(spawn.call_args[0][1], key, 'it travels on standard input instead')
 
+    def test_the_page_never_waits_for_this_computers_name(self):
+        # Python's own server asks the network for it. On GitHub's Macs, and behind some VPNs, the answer takes so long that no page came up.
+        run = make_run(self.root)
+        with mock.patch('socket.getfqdn', side_effect=AssertionError('it asked')):
+            server = side_page._Server(run)
+        self.addCleanup(server.server_close)
+        self.assertEqual((server.server_name, server.server_port), ('127.0.0.1', server.port))
+
+    @unittest.skipUnless(hasattr(os, 'posix_spawn'), 'Windows starts it another way')
     def test_the_page_starts_on_a_python_whose_posix_spawn_has_no_setsid(self):
         # The Pythons uv, mise and rye install refuse setsid, and `visual next` exited 1 on them.
         run = make_run(self.root)

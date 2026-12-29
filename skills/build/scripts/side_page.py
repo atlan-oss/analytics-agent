@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 import json
 import os
 from pathlib import Path
@@ -845,6 +846,11 @@ class _Server(ThreadingHTTPServer):
         self.started = self.touched = time.time()
         self.watchers, self.stopping = 0, False
         self.lock = threading.Lock()
+
+    def server_bind(self):
+        # Without HTTPServer's own step: it asks the network for this computer's name, which can take longer than a page may.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):

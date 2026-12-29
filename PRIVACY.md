@@ -7,7 +7,7 @@ usage events, so that we can see whether it works for people, and you can [turn 
 
 - **Your files:** opened on your computer, read only. It looks in your project folder and beside your data for a
   dashboard, dbt or LookML model, SQL or notes file that may say how the number is calculated, and opens it.
-- **What it keeps:** working copies, and the rules you confirm, are kept with your project in a folder called
+- **What it keeps:** working copies, also of the tables inside a Power BI file that you ask about, and the rules you confirm, are kept with your project in a folder called
   `.atlan-analytics/`. When it offers to share a rule, it notes the day there, so that it doesn't offer again in that project. It also
   notes there if you said no for a rule, and which metric in Atlan Trident a rule belongs to.
   If you ask it to remember where you share things, it writes the workspace to `.atlan/share.json`.

@@ -72,7 +72,7 @@ questions without knowing the answers. It says so before the first one starts.
 |---|---|
 | **Snowflake and Databricks** | Through the connector or command line tool you already use, or one your company connected in Atlan Trident, past queries included |
 | **BigQuery, Redshift, PostgreSQL and other warehouses and databases** | Any that your AI tool can already query. Past queries too, where the database keeps a history that you can read |
-| **Files** | Excel (`.xlsx` and `.xlsm`), CSV and SQLite, opened on your computer |
+| **Files** | Excel (`.xlsx` and `.xlsm`), CSV and SQLite, opened on your computer. DuckDB, and Power BI files with their data inside (`.pbix`), with a package that it downloads after you agree |
 
 | Where it finds the rule | |
 |---|---|
@@ -148,6 +148,7 @@ Windows, install it from [python.org](https://www.python.org/downloads/). Questi
 - "What were ticket sales in July, calculated like in the dashboard in this folder?"
 - "Show me what Analytics Agent can do, with sample data."
 - "Build metrics from the dashboard in this folder."
+- "Build me a dashboard from these files."
 
 **The first time, ask for it by name**, such as "use Analytics Agent to open sales.xlsx", or type `/analytics-agent:ask` in
 Claude Code. If you have many plugins, your tool may not show the model what a new one does until you have used it.
@@ -166,7 +167,7 @@ folder, it offers this once: when you keep your first rule. Only what goes throu
 |---|---|
 | Runs | Small Python scripts that come with the plugin: two read your files, one draws the answer card, one counts anonymous usage, one sends a file of rules to Atlan Trident when you ask it to. They need Python 3.9 or later and install nothing. Building, checking and the demo run more scripts, with the packages you agreed to, and show the results in a page that only this computer can open. In apps that run plugin hooks, such as Claude Code and Cowork, a small hook helps with that count. It runs in every session, after Claude loads a skill, reads a file or runs a command, when you type a slash command and when the session ends. It looks only for this plugin's own skill, files and steps, and stops when there are none. `curl` sends the count. Nothing else runs in the background |
 | Reads | The files you name, a dashboard, dbt or LookML model, SQL or notes file in your project that may say how the number is calculated, and the warehouse or database you choose. A local script counts past queries in the folder or file you select. Your AI tool sees their text only after you agree |
-| Changes | Nothing in your data. It writes working copies, your confirmed rules, and the metrics and test questions you build to `.atlan-analytics/` in your project. When you ask it to share a rule, an answer or a build, it saves that to the Atlan Trident workspace you choose |
+| Changes | Nothing in your data. It writes working copies, your confirmed rules, and the metrics and test questions you build to `.atlan-analytics/` in your project, and a dashboard you ask for as a page in your project folder. When you ask it to share a rule, an answer or a build, it saves that to the Atlan Trident workspace you choose |
 | Connects | In Claude, the plugin brings a connection to Atlan Trident, at `api.atlan.com`. **Claude can contact that address each time it starts,** also when usage events are off. The request carries your IP address, the name and version of your Claude app, and your sign-in if you have signed in. It holds no prompt, file or result. When you agree to the packages for a build, they come from PyPI and GitHub |
 | Sends | Anonymous usage events to Atlan, such as "answered a question from past queries". They never hold your questions, data or answers. Your requests and shared results go to Atlan Trident when you choose to look up, share or ask through it. [PRIVACY.md](PRIVACY.md) lists every field, what goes to Trident, and how to turn the events off |
 

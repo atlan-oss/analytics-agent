@@ -219,7 +219,7 @@ def sqlite_worker(request):
         raise DataError('Use a simple schema name for the SQLite file.')
     con = sqlite3.connect(':memory:', uri=True)
     try:
-        con.execute('ATTACH ? AS "' + schema + '"', ('file:' + str(path) + '?mode=ro',))
+        con.execute('ATTACH ? AS "' + schema + '"', (path.absolute().as_uri() + '?mode=ro',))
         rows = con.execute('SELECT name FROM "' + schema + '".sqlite_master WHERE type = \'table\' '
                            'AND name NOT LIKE \'sqlite_%\' ORDER BY name').fetchall()
         columns = [{'catalog': None, 'schema': schema, 'table': t, 'column': c[1], 'type': c[2] or 'ANY'}

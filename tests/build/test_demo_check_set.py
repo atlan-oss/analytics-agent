@@ -77,6 +77,7 @@ class ShippedSets(unittest.TestCase):
                         continue
                     self.assertEqual(len(got), 1, f"{r['id']}: one answer row")
                     self.assertEqual(len(got[0]), 1, f"{r['id']}: one answer value")
+                db.close()   # Windows can't remove the folder before that
 
     def test_each_hard_question_uses_a_house_word_the_build_cannot_read(self):
         # The owner, 2026-12-05: a hard question misses on the recommended build (dashboard and past queries) because

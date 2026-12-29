@@ -1,4 +1,5 @@
 """Create a new DuckDB or SQLite database from explicitly selected, surveyed CSVs. No repository code."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -114,7 +115,7 @@ def sqlite_worker(payload):
         return 'TEXT'
 
     output = []
-    with sqlite3.connect(payload['database']) as con:
+    with closing(sqlite3.connect(payload['database'])) as con, con:
         for item in payload['tables']:
             if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*\.[A-Za-z_][A-Za-z_0-9]*', item['table']):
                 raise DataError('Use simple schema.table names from source evidence.')

@@ -1,9 +1,11 @@
 """Project setup, source preservation and real read-only DuckDB query contracts."""
+from contextlib import closing
 import copy
 import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -501,7 +503,6 @@ class SQLiteFlow(unittest.TestCase):
     def setUp(self):
         LocalProject.setUp(self)
         import sqlite3
-        from contextlib import closing
         self.database = self.estate / 'site.sqlite'
         # A connection's own `with` commits but never closes: each test left one open (a ResourceWarning apiece).
         with closing(sqlite3.connect(self.database)) as con, con:
@@ -513,6 +514,18 @@ class SQLiteFlow(unittest.TestCase):
             con.execute('CREATE VIEW hidden AS SELECT * FROM other')
         self.run.survey(self.estate)
         self.run.bind(self.database, ['site.work'], 'site')
+
+    def test_a_folder_name_with_signs_that_mean_something_in_an_address(self):
+        for name in ('Jobs #2', '100%25 done', 'why?'):
+            if sys.platform == 'win32' and '?' in name:
+                continue   # not a name there
+            with self.subTest(folder=name):
+                folder = self.root / name
+                folder.mkdir()
+                database = folder / 'site.sqlite'
+                shutil.copyfile(self.database, database)
+                found = local_data.sqlite_worker({'operation': 'inspect', 'binding': {'path': str(database)}})
+                self.assertEqual(found['tables'], ['site.other', 'site.work'])
 
     def test_a_csv_saved_by_excel_is_read_and_another_encoding_is_named(self):
         request = self.preparation()
@@ -589,7 +602,7 @@ class SQLiteFlow(unittest.TestCase):
         result = restarted.answer(request)
         self.assertEqual(result['rows'], [[14.75]])
         self.assertIn(':kind', result['sql'])
-        with sqlite3.connect(self.database) as con:
+        with closing(sqlite3.connect(self.database)) as con, con:
             con.execute("INSERT INTO work VALUES ('rework', 10, '2026-01-04')")
         self.assertEqual(restarted.answer(request)['rows'], [[24.75]])
 
@@ -630,7 +643,7 @@ class SQLiteFlow(unittest.TestCase):
 
     def test_schema_change_and_missing_database_do_not_create_or_rebuild(self):
         import sqlite3
-        with sqlite3.connect(self.database) as con:
+        with closing(sqlite3.connect(self.database)) as con, con:
             con.execute('ALTER TABLE work ADD COLUMN extra INTEGER')
         with self.assertRaisesRegex(local_data.DataError, 'schema changed'):
             self.run.execute({'sql': 'SELECT COUNT(*) FROM site.work'})

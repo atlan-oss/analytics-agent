@@ -15,6 +15,7 @@ from .common import (  # noqa: F401
     CompileError,
     Result,
     Text,
+    capitals,
     _calls_table_calc,
 )
 
@@ -501,7 +502,7 @@ def _selected_native(ctx, role, column, dialect):
             values = [values]
         if not values or any(not isinstance(v, str) or not v for v in values):
             raise CompileError("disconnected selector needs nonempty text members")
-        literals = ", ".join(_quote(v.upper(), dialect) for v in values)
+        literals = ", ".join(_quote(capitals(v, dialect), dialect) for v in values)
         where.append(f"{key} IN ({literals})")
     predicate = "\nWHERE " + " AND ".join(where) if where else ""
     source = src["sql"].strip().rstrip(";")

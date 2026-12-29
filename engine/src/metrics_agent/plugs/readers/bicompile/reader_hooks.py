@@ -22,6 +22,9 @@ from .common import (  # noqa: F401
     RULES,
     Result,
     Text,
+    TOO_DEEP,
+    TOO_LONG,
+    capitals,
 )
 
 # --------------------------------------------------------------------------- the reader hooks
@@ -1544,7 +1547,7 @@ def _due_selection(table, day, filters, dialect):
         members = f['value'] if isinstance(f.get('value'), list) else [f.get('value')]
         if not members or not all(isinstance(v, str) and v.strip() for v in members):
             return None
-        choices = ', '.join(_quote(v.upper(), dialect) for v in members)
+        choices = ', '.join(_quote(capitals(v, dialect), dialect) for v in members)
         predicates.append(f"{_Parser._text_key('d.' + _ident(source_col))} IN ({choices})")
     where = ' WHERE ' + ' AND '.join(predicates) if predicates else ''
     source = lineage['native_sql'].strip().rstrip(';')
@@ -1653,6 +1656,28 @@ def _compile_next_due(unit, model, dialect):
     if unit.get('totals'):
         result.totals = [{'kind': 'grand_total', 'group_by': [], 'sql': statement([]), 'reason': None}]
     return result
+
+
+_ACCENTS = ("SQLite tells an accented small letter from its capital (é and É), and Power BI doesn't: two names that differ only in that "
+            "stay two here.")
+
+
+def _too_deep(sql: str, dialect: str) -> bool:
+    """Whether a statement has more brackets and CASE expressions inside one another than the engine's own reader of SQL
+    takes. It takes about forty, so a statement with up to 25 isn't tried."""
+    depth = deepest = 0
+    for mark in re.findall(r"'[^']*'|[()]|\bCASE\b|\bEND\b", sql):
+        depth += {"(": 1, "CASE": 1, ")": -1, "END": -1}.get(mark, 0)
+        deepest = max(deepest, depth)
+    if deepest > 25:
+        import sqlglot  # noqa: PLC0415
+        try:
+            sqlglot.parse_one(sql, read=dialect)
+        except RecursionError:
+            return True
+        except sqlglot.errors.SqlglotError:
+            return False
+    return False
 
 
 class FormulaCompiler:
@@ -1829,13 +1854,19 @@ class FormulaCompiler:
                      table_of: dict[str, str] | None = None,
                      types: dict[tuple[str, str], str] | None = None) -> Compiled:
         qualified = model.get("qualified_measures", frozenset()) if model else frozenset()
-        if qualified == _QUALIFIED_MEASURES.get():
-            return self._compile_model_unit(unit, rules, dialect, model, columns, logical, table_of, types)
         token = _QUALIFIED_MEASURES.set(qualified)
         try:
-            return self._compile_model_unit(unit, rules, dialect, model, columns, logical, table_of, types)
+            made = self._compile_model_unit(unit, rules, dialect, model, columns, logical, table_of, types)
+            too_deep = _too_deep(made.sql, dialect)
+        except RecursionError:
+            too_deep = True
         finally:
             _QUALIFIED_MEASURES.reset(token)
+        if too_deep:
+            return Compiled(reason=f"measure {', '.join(repr(m['name']) for m in unit.get('measures') or [])}: {TOO_DEEP}")
+        if dialect == "sqlite" and "UPPER(RTRIM(" in made.sql and _ACCENTS not in made.gotchas:
+            made.gotchas.append(_ACCENTS)
+        return made
 
     def _compile_model_unit(self, unit, rules, dialect, model, columns, logical, table_of, types):
         """The shapes this package knows, then DAX's own rules (context.py) for what those refuse. The rules go first
@@ -1847,7 +1878,7 @@ class FormulaCompiler:
         options = dict(model=model, columns=columns, logical=logical, table_of=table_of, types=types)
         for m in unit.get("measures") or [] if model else []:
             if m.get("formula") and too_long(m["formula"], m.get("formula_language"), model["measures"], model["lengths"]):
-                return Compiled(reason=f"measure {m['name']!r}: the compiled expression is too large to run; split the formula into smaller measures")
+                return Compiled(reason=f"measure {m['name']!r}: the compiled expression is too large to run, {TOO_LONG}")
         unit = typed_unit(unit, types or model and model["types"])
         if not model or not dax_unit(unit):
             return self._pattern_unit(unit, rules, dialect, **options)

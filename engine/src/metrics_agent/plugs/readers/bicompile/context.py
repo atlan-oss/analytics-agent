@@ -9,7 +9,7 @@ import re
 
 from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day as sql_day, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
-from .common import CompileError
+from .common import TOO_DEEP, CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit, source_words
 from .context_values import SCALAR_VALUES, blank_as_lowest, direction, lookup_value, percentile, rank_window, require, scalar_value, top_rows
 from .units import _date_set_range, _date_step, _kept_rows, without_booleans
@@ -1610,6 +1610,6 @@ def compile_in_context(unit, model, rules, dialect):
             plan.used.extend(part.used)
         return without_booleans(Compiled(sql=sql, coverage=TRANSLATED, totals=totals, rules_used=list(dict.fromkeys(plan.used))), dialect)
     except (CompileError, KeyError, IndexError, RecursionError) as error:
-        return Compiled(reason=str(error) or "Unresolved DAX expression")
+        return Compiled(reason=TOO_DEEP if isinstance(error, RecursionError) else str(error) or "Unresolved DAX expression")
     finally:
         _DIALECT.reset(token)

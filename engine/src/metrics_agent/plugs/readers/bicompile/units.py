@@ -12,6 +12,7 @@ from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
 from .common import (  # noqa: F401
     CompileError,
     Result,
+    capitals,
 )
 
 _BOUND = re.compile(r"\(SELECT (MIN|MAX)\(cs\.[^)]+\) FROM ([^\s)]+) cs\)")
@@ -363,7 +364,7 @@ def _bridge_filter_card(unit, kw, rules, dialect):
         where = " WHERE " + " AND ".join(predicates) if predicates else ""
         # DISTINCT preserves one BLANK row. COUNT(*) distinguishes that singleton
         # from an empty set, and includes it when mixed with a nonblank member.
-        query = (f"SELECT CASE WHEN COUNT(*) = 1 THEN MIN(choice) ELSE {_quote(value.upper(), dialect)} END "
+        query = (f"SELECT CASE WHEN COUNT(*) = 1 THEN MIN(choice) ELSE {_quote(capitals(value, dialect), dialect)} END "
                  f"FROM (SELECT DISTINCT {member} AS choice FROM {tables[1]} opt{where}) choices")
         value = _SelectedBridgeText(query)
     filters.append({"stage": "dimension", "column": col, "table": tables[1],

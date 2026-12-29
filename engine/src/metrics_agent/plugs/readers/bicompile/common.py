@@ -49,8 +49,18 @@ TABLE_CALC_NAMES = re.compile(r"^(RUNNING_\w+|WINDOW_\w+|TOTAL|INDEX|FIRST|LAST|
 class Text(str):
     """A value of a text column, whatever it looks like: "001" is no number, and "2024-01-05" no date."""
 
-    def upper(self):
-        return Text(super().upper())
+
+TOO_LONG = ("counted with every measure that it names written out in its place. Splitting it into smaller measures doesn't change that. "
+            "Naming a measure fewer times does")
+TOO_DEEP = ("the formula has more steps inside one another than the engine can read, counted with every measure that it names written out in "
+            "its place. Splitting it into smaller measures doesn't change that. Working out the inner part in the source does")
+
+
+def capitals(text: str, dialect: str | None) -> str:
+    """A text that the dashboard picks, in capitals, as the database's own UPPER writes the column's. SQLite's knows the letters A to Z
+    only, and leaves an accented one as it is."""
+    made = re.sub("[a-z]+", lambda part: part[0].upper(), text) if dialect == "sqlite" else text.upper()
+    return Text(made) if isinstance(text, Text) else made
 
 
 def _constant_count(toks: list) -> int | None:

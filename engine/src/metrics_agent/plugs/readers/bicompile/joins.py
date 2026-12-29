@@ -13,6 +13,7 @@ from .common import (  # noqa: F401
     CompileError,
     Result,
     Text,
+    capitals,
 )
 
 # ------------------------------------------------------------------------------ the joins
@@ -1537,7 +1538,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
         if rule is None:
             return None, f"no operator rule for {_TEXT_OPS[op]}"
         res.rules_used.append(rule["id"])
-        lit = Text(value).upper() if text_key else Text(value)
+        lit = capitals(Text(value), dialect) if text_key else Text(value)
         col = _Parser._text_key(target) if text_key else target
         pred = _apply(_emit_for(rule, dialect), [col, _literal(lit, dialect)], op)
         # An empty cell holds no text: it fails the test, and passes its negation.
@@ -1554,7 +1555,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
         rest = [v for v in vals if v is not None]
         keyed = text_key and rest and all(_foldable(v) for v in rest)
         col = _Parser._text_key(target) if keyed else target
-        lits = _literal_list([v.upper() for v in rest] if keyed else rest, dialect)
+        lits = _literal_list([capitals(v, dialect) for v in rest] if keyed else rest, dialect)
         if op == "not_in":
             res.rules_used.append("engine.empty_member")
             if not rest:
@@ -1595,7 +1596,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
             res.rules_used.append(rule["id"])
             if text_key and op in ("eq", "neq") and _foldable(value):
                 pred = _apply(_emit_for(rule, dialect), [_Parser._text_key(target),
-                                                       _literal(value.upper(), dialect)], op)
+                                                       _literal(capitals(value, dialect), dialect)], op)
             else:
                 pred = _apply(_emit_for(rule, dialect), [target, _literal(value, dialect)], op)
         if passes:
@@ -1630,7 +1631,7 @@ def _tuple_pred(f: dict, rules, dialect: str | None, res: "Result", text_key: bo
                 parts.append(f"{tgt} IS NULL")
             elif text_key and _foldable(val):
                 parts.append(_apply(_emit_for(rule, dialect), [_Parser._text_key(tgt),
-                                                             _literal(val.upper(), dialect)],
+                                                             _literal(capitals(val, dialect), dialect)],
                                     "eq"))
             else:
                 parts.append(_apply(_emit_for(rule, dialect), [tgt, _literal(val, dialect)],
@@ -2115,7 +2116,7 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
             # Text as the model holds it (seen live: 'North' and 'north' are one value): the
             # column's key against each value's, upper-cased here so the value stays a
             # literal a reader of the statement can still see.
-            keyed = _literal_list([v.upper() for v in vals], dialect)
+            keyed = _literal_list([capitals(v, dialect) for v in vals], dialect)
             res.rules_used.append("engine.text_key_filter")
             key = _Parser._text_key(target)
             if str(f.get("op") or "").lower() == "not_in":

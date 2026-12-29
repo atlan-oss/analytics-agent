@@ -17,6 +17,8 @@ from .common import (  # noqa: F401
     _SortNeedsWindow,
     _TOKEN,
     _constant_count,
+    TOO_LONG,
+    capitals,
 )
 
 # --------------------------------------------------------------------------- expressions
@@ -492,8 +494,7 @@ class _Parser(_Dates):
             else:
                 left = self._dax_op(value, left, right)
             if len(left) > self._MAX_EXPRESSION_CHARS:
-                raise CompileError(f"the compiled expression is too large to run ({len(left)} "
-                                   f"characters); split the formula into smaller measures")
+                raise CompileError(f"the compiled expression is too large to run ({len(left)} characters), {TOO_LONG}")
 
     def _row_text_membership(self, column: str) -> str:
         """Strict membership in a constructor of text literals. A BLANK column never
@@ -508,7 +509,7 @@ class _Parser(_Dates):
             if kind != "str" or not value.startswith('"'):
                 raise CompileError("IN on a text column needs text literals of one type")
             text = value[1:-1].replace('""', '"')
-            items.append(_quote(text.upper() if fold else text, self.dialect))
+            items.append(_quote(capitals(text, self.dialect) if fold else text, self.dialect))
             if self.peek()[0] != "comma":
                 break
             self.take()
@@ -533,8 +534,7 @@ class _Parser(_Dates):
             self.take()
             left = self._dax_op("^", left, self._dax_unary_operand())
             if len(left) > self._MAX_EXPRESSION_CHARS:
-                raise CompileError(f"the compiled expression is too large to run ({len(left)} "
-                                   f"characters); split the formula into smaller measures")
+                raise CompileError(f"the compiled expression is too large to run ({len(left)} characters), {TOO_LONG}")
         return left
 
     def _dax_unary_operand(self) -> str:
@@ -1928,7 +1928,7 @@ class _Parser(_Dates):
                 # Text is compared as the model holds it (`_text_key`), so the literal is
                 # upper-cased here; its own spaces are kept.
                 text = v[1:-1].replace('""', '"')
-                return _quote(text.upper() if fold else text, self.dialect), text
+                return _quote(capitals(text, self.dialect) if fold else text, self.dialect), text
             if k == "num":
                 return v, float(v)
             if (k, v) == ("op", "-") and peek()[0] == "num":
@@ -4263,7 +4263,7 @@ class _Parser(_Dates):
             rest = [v for v in vals if v is not None]
             fold = self.ctx.text_key and rest and all(_foldable(v) for v in rest)
             x = f"UPPER(RTRIM(h.{c}))" if fold else f"h.{c}"
-            lits = _literal_list([v.upper() for v in rest] if fold else rest, self.dialect)
+            lits = _literal_list([capitals(v, self.dialect) for v in rest] if fold else rest, self.dialect)
             if op == "not_in":
                 pred = (f"(h.{c} IS NULL OR {x} NOT IN ({lits}))" if rest and None not in vals
                         else f"({x} NOT IN ({lits}))" if rest else f"h.{c} IS NOT NULL")

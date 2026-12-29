@@ -300,6 +300,21 @@ class Drafts(unittest.TestCase):
         for event, said in drafts.WAITED.items():
             self.assertNotRegex(said, r'`visual ', event)
 
+    def test_the_review_of_the_tiles_is_named_at_once_when_nobody_answers_it(self):
+        # A real build waited 3 of its 7 minutes here: the wait knew no such step, and no helper had been started (29 December 2026).
+        for name in ('x1_prompt.json', 'a3b_prompt.json'):
+            (self.engine / name).unlink(missing_ok=True)
+        self.run.write(self.engine / 'a3b_prompt.json', {'tasks': []})
+        self.run.write(self.engine / 'manifest.json', {'stages': [{'stage': 'a3b_emit', 'verdict': 'paused'}]})
+        first = self.wait(quiet=60, timeout=1)
+        self.assertEqual((first['event'], first['start']['gate']), ('review', 'a3b'))
+        self.assertTrue(first['start']['prompt'].endswith('a3b_prompt.json'))
+        self.assertIn('answer it yourself', first['next'])
+        self.assertEqual(self.wait(quiet=60, timeout=0.3)['event'], 'again', 'named once: a helper may be on it')
+        self.assertEqual(self.wait(quiet=0.1)['start']['gate'], 'a3b', 'a quiet spell names it again')
+        self.answer('a3b', 'a3b.json', {'findings': []})
+        self.assertNotEqual(self.wait(quiet=60, timeout=0.3)['event'], 'review')
+
     def test_a_quiet_spell_hands_over_the_step_and_its_count_once(self):
         # A session wrote its own line after a quiet spell ("Run split now."): the helper composes it from the list's count.
         import os, time

@@ -190,8 +190,7 @@ def _built(run, f, demo, widget, data, engine_dir, source):
         return [], []
     c = f.context
     spec = visuals.build_spec('build', run, data, engine_dir) or {}
-    took = spec.get('took')
-    head = ['Your %s is built%s.' % (agent_name(f, demo), ', in %d min' % took if took else ''),
+    head = ['Your %s is built.' % agent_name(f, demo),
             'It answers from %s and %s, built from %s.' % (count(len(c['metrics']), 'metric'),
                                                          count(c['queries'], 'saved query', 'saved queries'), source)]
     page = spec.get('page')

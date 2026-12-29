@@ -286,6 +286,15 @@ def _to_start(engine):
     return out
 
 
+def _review(engine):
+    """The review of the tiles' SQL, when its prompt is written and nothing has answered it. It saves no batches, so no count shows it."""
+    prompt = engine.dir / 'a3b_prompt.json'
+    stages = engine.json(engine.dir / 'manifest.json').get('stages') or []
+    if not prompt.is_file() or engine.answers('a3b') or any(isinstance(s, dict) and s.get('stage') == 'a3b_ingest' for s in stages):
+        return None
+    return {'gate': 'a3b', 'prompt': str(prompt)}
+
+
 # The step under way, as the line after a quiet spell names it.
 DOING = {'draft': 'Building your context', 'merge': 'Merging duplicate metrics', 'write': 'Adding detailed information'}
 
@@ -347,6 +356,9 @@ WAITED = {
             "--wait` again in that same message, whether or not a step started: never end the turn while the build runs.",
     'due': "Add no words of your own: something is ready to show, and no step has ended. Run `PROJECT visual next` with the "
            "flags of every `visual` call now and do what it says, then run `PROJECT drafts --wait` again.",
+    'review': "Add no words of your own beyond this step's start line. Nothing has answered the review of the tiles' SQL yet. When you started a helper for it "
+              "a moment ago, run `PROJECT drafts --wait` again. When you did not, answer it yourself now, which is quicker than a helper for a "
+              "small report: read the gate result's instructions and `start.prompt`, save the answer, run `ENGINE advance`, then `PROJECT drafts --wait`.",
     'ready': "Add no words of your own: every share of the definitions is back. Run `ENGINE advance` once, send each "
              "refused card to the subagent whose share holds its task number, then run `PROJECT drafts --wait` again.",
     'answered': "Add no words of your own: every answer this step asked for is saved, and the build waits on nobody "
@@ -502,6 +514,10 @@ def wait(root, engine_dir=None, timeout=540, quiet=180, interval=2.0, out=None, 
         if due:
             _save_record(engine, dict(record, told=sorted(set(record.get('told') or []) | set(due))))
             return say('due')
+        review = _review(engine)
+        if review and 'a3b' not in (record.get('started') or []):
+            _save_record(engine, dict(record, started=sorted(set(record.get('started') or []) | {'a3b'})))
+            return say('review', start=review)
         whole = _answered(engine)
         if whole and whole not in (record.get('answered') or []):
             _save_record(engine, dict(record, answered=sorted(set(record.get('answered') or []) | {whole})))
@@ -533,7 +549,7 @@ def wait(root, engine_dir=None, timeout=540, quiet=180, interval=2.0, out=None, 
                 line = None
             if line:
                 _save_record(engine, dict(record, said=line))
-            return say('quiet', say=line, start=_to_start(engine))
+            return say('quiet', say=line, start=_to_start(engine) or review)
         if time.monotonic() - start >= timeout:
             # A timeout while things still move is not a quiet spell: no line for the person.
             return say('again')

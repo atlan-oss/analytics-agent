@@ -327,7 +327,7 @@ def collect(kind, facts):
         saved = sum(1 for q in facts.file('context', 'queries.json', kind=list) if isinstance(q, dict) and q.get('name'))
         return {'funnel': dict(facts.funnel, metrics=len(kept)) if kept else facts.funnel,
                 'merged': kept or [m['name'] for m in facts.merged],
-                'evidence': [m for m in facts.merged if m['name'].lower() in names] if kept else facts.merged, 'took': _took(facts),
+                'evidence': [m for m in facts.merged if m['name'].lower() in names] if kept else facts.merged,
                 'saved_queries': saved, 'held': facts.held, 'report': facts.report,
                 **({'question': facts.interaction['question']} if facts.interaction.get('question') else {})}
     # The checks are over only when every item has its verdict: a chip before that would count unrun items as needing a look.
@@ -437,7 +437,7 @@ def metrics_end(kind, facts):
         return {'saved_queries': len(queries), 'executed_queries': ran}
     names = [sentence(c['name']) for c in cards if isinstance(c, dict) and c.get('name')]
     return {'metrics_only': True, 'funnel': dict(facts.funnel, metrics=len(names)), 'merged': names,
-            'evidence': facts.merged, 'saved_queries': len(queries), 'took': _took(facts)}
+            'evidence': facts.merged, 'saved_queries': len(queries)}
 
 
 def _checked(facts):
@@ -577,23 +577,6 @@ def _link(edges):
     parts += ['%s is part of %s' % (named(x['from']), named(x['to'])) for x in edges if x.get('relation') == 'restriction']
     found = ratios + parts + (uses if not (ratios or parts) else [])
     return next((x for x in found if len(x) <= LINK_EXAMPLE), min(found or uses, key=len))
-
-
-def _took(facts):
-    """How long the build took, from the engine's own record of its first and last stage, in whole minutes. It starts
-    where the build does, once the tile translations are reviewed: the readiness check before it is not the build
-    ("in 8 min" for a 6-minute build, walk 3)."""
-    from datetime import datetime
-    stages = [s for s in facts.engine_file('manifest.json').get('stages') or [] if isinstance(s, dict) and s.get('started_at')]
-    starts = [i for i, s in enumerate(stages) if s.get('stage') in ('a3b_ingest', 'h0_corpus')]
-    stages = stages[starts[0]:] if starts else stages
-    try:
-        first = datetime.fromisoformat(str(stages[0]['started_at']).replace('Z', '+00:00'))
-        last = datetime.fromisoformat(str(stages[-1]['started_at']).replace('Z', '+00:00'))
-    except (IndexError, ValueError):
-        return None
-    seconds = (last - first).total_seconds() + float(stages[-1].get('duration_s') or 0)
-    return max(1, round(seconds / 60)) if seconds > 0 else None
 
 
 def page_link(run, kind, spec):
@@ -1134,7 +1117,7 @@ def _parts(kind, s):
                 # How the person got here: a build started from their question says so first.
                 'pre': 'Built to answer: ' + s['question'] if s.get('question') else '',
                 'why': s.get('aside', ''),
-                'meta': 'in %d min' % s['took'] if s.get('took') else '',
+                'meta': '',
                 'value': count(f['metrics'], 'metric') + (
                     ' and ' + count(s['saved_queries'], 'saved query', 'saved queries') if s.get('saved_queries') else ''),
                 'line': _source_line(f, s.get('report') or ''),

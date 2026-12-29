@@ -61,3 +61,14 @@ class SkillGuides(unittest.TestCase):
                  for line in path.read_text(encoding='utf-8').splitlines()
                  if hides.search(line) and not line.lstrip().startswith('#')]
         self.assertEqual([], found)
+
+    def test_a_whole_dashboard_goes_to_bi_migration(self):
+        built = (SKILLS / 'ask/references/built-definitions.md').read_text(encoding='utf-8')
+        found = re.search(r'- \*\*Move a whole dashboard:\*\*.*?(?=\n- \*\*|\Z)', built, re.S)[0]
+        for words in ('move', 'migrate', 'replace', 'retire', 'leave', 'rebuild this dashboard', 'stop using Power BI', 'all the numbers on it',
+                      'bi-migration:migrate', 'https://github.com/atlan-oss/bi-migration', 'neither plugin draws the old dashboard again'):
+            self.assertIn(words, found)
+        build = (SKILLS / 'build/SKILL.md').read_text(encoding='utf-8')
+        self.assertRegex(build, r'description: .*replace or leave a dashboard')
+        self.assertIn('built-definitions.md#when-asked', build)
+        self.assertIn('atlan-oss/bi-migration', (ROOT / 'README.md').read_text(encoding='utf-8'))

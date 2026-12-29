@@ -53,6 +53,8 @@ finds it first, so the number matches the one your team uses, and shows it, so y
 3. **You look at them** in a page beside the chat: what each one counts, its SQL and the test.
 4. **You keep them** in your project, or save them to an Atlan Trident workspace for your team.
 
+To move a whole dashboard, with every number compared with what it shows, use [BI Migration](https://github.com/atlan-oss/bi-migration).
+
 When you ask a question in the same folder later, the answer comes from the metrics you built. To see how good the answers are, let it
 write test questions and run a check.
 

@@ -1,6 +1,6 @@
 ---
 name: build
-description: "Build your team's metrics from dashboards, tables or past queries, each tested on your data. Use when asked to build metrics, resume a build, see a metric's SQL or checks, or save them. Not for sample data (demo) or a question about data (ask)."
+description: "Build your team's metrics from dashboards, tables or past queries, each tested on your data. Use when asked to build or save metrics, replace or leave a dashboard, resume a build, or see a metric's SQL. Not for sample data (demo) or questions (ask)."
 ---
 
 # Analytics Agent on your own data: a guided build
@@ -36,7 +36,7 @@ concrete plan. Respect explicit draft or review requests.
    | They chose | Then |
    | --- | --- |
    | Suggest from your warehouse | `source-survey` `discover`, then "What should your agent answer?" over up to three use cases with their tables plus "Add a dashboard". After the build, one offer to add a dashboard |
-   | Start from a dashboard | One card for the dashboard: files the person selected as options, a link or path as free text. Then [the dashboard branch](references/setup/dashboard-flow.md), which replaces the steps below |
+   | Start from a dashboard | One card for the dashboard: files the person selected as options, a link or path as free text. Then [the dashboard branch](references/setup/dashboard-flow.md), which replaces the steps below. When they want to move, replace or leave the whole dashboard, follow **Move a whole dashboard** in [what was built](../ask/references/built-definitions.md#when-asked) instead |
    | Start from tables | One card asking for the use case and tables as free text, with a skip to discovery, then `source-survey` `access` on them |
 
 3. **The go-ahead.** Picking a use case, or naming tables that all read, starts the build, with

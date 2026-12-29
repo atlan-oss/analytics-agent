@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
 import duckdb
 
 from engine_steps import Runner

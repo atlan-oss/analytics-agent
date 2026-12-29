@@ -2,6 +2,7 @@
 import multiprocessing
 import unittest
 
+import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
 from metrics_agent.lib import sqlshape
 
 

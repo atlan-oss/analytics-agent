@@ -73,6 +73,7 @@ class SkillGuides(unittest.TestCase):
         build = (SKILLS / 'build/SKILL.md').read_text(encoding='utf-8')
         self.assertRegex(build, r'description: .*replace or leave a dashboard')
         self.assertIn('built-definitions.md#when-asked', build)
+        self.assertLess(build.index('built-definitions.md#when-asked'), build.index('references/setup.md'), 'before the first step of a build')
         self.assertIn('atlan-oss/bi-migration', (ROOT / 'README.md').read_text(encoding='utf-8'))
 
     def test_a_page_of_files_never_starts_with_setup(self):

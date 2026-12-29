@@ -6,6 +6,9 @@ description: "Build your team's metrics from dashboards, tables or past queries,
 # Analytics Agent on your own data: a guided build
 
 
+**They want to rebuild, replace, move or leave a whole dashboard,** such as "rebuild this dashboard, we want to stop using Power BI"? Don't open its file and don't
+start a build: follow **Move a whole dashboard** in [what was built](../ask/references/built-definitions.md#when-asked) now. "Build metrics from this dashboard" is a build.
+
 **Only a dashboard or page of the data files that lie there,** with no dashboard to start from and no metrics built in this project? That isn't a build and needs
 no setup and no packages: follow [a dashboard page](../ask/references/dashboard-page.md) of the `ask` skill, and stop reading here. When they ask for metrics, go on.
 

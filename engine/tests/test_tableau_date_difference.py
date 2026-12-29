@@ -100,6 +100,8 @@ class DateDifference(unittest.TestCase):
     def test_two_dates_without_a_time_keep_their_sql(self):
         for dialect in ("snowflake", "duckdb", "postgres", "redshift"):
             self.assertIn("MAX(t.due - t.started)", compiled("MAX([due] - [started])", dialect).sql)
+        # One date minus another is an interval there.
+        self.assertIn("TIMESTAMPDIFF(SECOND", compiled("MAX([due] - [started])", "databricks").sql)
 
     def test_each_database_has_a_form(self):
         for dialect in HAS:

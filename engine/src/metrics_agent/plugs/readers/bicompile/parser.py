@@ -112,7 +112,7 @@ _TEXT_FN = re.compile(r"(?i)^(UPPER|LOWER|TRIM|LTRIM|RTRIM|REPLACE|SUBSTR|SUBSTR
 
 # Where one date without a time minus another keeps the plain SQL: a whole number of days, by the database's own
 # documentation. With a time on either side it is an interval, not a number. Databricks documents an interval for both.
-_WHOLE_DAYS = frozenset({"snowflake", "duckdb", "postgres", "redshift", "databricks"})
+_WHOLE_DAYS = frozenset({"snowflake", "duckdb", "postgres", "redshift"})
 
 
 def _balanced(s: str) -> bool:

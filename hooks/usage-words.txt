@@ -1,7 +1,5 @@
-accuracy-check
+agent-checked
 analytics-agent
-analytics-build
-analytics-demo
 analytics-toolkit
 answer-checks
 answered
@@ -48,14 +46,17 @@ ask
 asked
 auth-recovery
 build
+build-started
 built-definitions
 check
 connect
 conventions
 dashboard
 dashboard-agent
+dashboard-made
 definition-links
 demo
+demo-started
 discovery
 eval-generation
 improve
@@ -63,6 +64,8 @@ inspect-scope
 metrics
 metrics-engine
 metrics-generation
+metrics-made
+metrics-shared
 not-opened-csv
 not-opened-excel
 not-opened-json
@@ -79,6 +82,7 @@ project-conventions
 propose
 propose-record
 publish
+questions-written
 retrieval
 rule-kept
 rule-not-shared

@@ -519,7 +519,8 @@ def details(f):
             ('from', _merged_from(sources, drafts, m['name'])),
             ('status', ('checked' if v['ok'] else 'look') if v else 'look' if over and ctx else waiting if checking
              else 'final' if ruled or description else 'merged'),
-            ('value', value), ('tile', tile), ('dashboard_reason', total.get('reason')),
+            ('value', value), ('tile', tile), # Only where no figure of the dashboard was compared: beside one that was, it reads as a contradiction.
+            ('dashboard_reason', None if tile else total.get('reason')),
             ('why', v['why'] if v and not v['ok'] else NEVER_RAN if over and ctx and not v else None),
             # Where the metric is in its life, apart from its check: the page's badge.
             ('stage', 'final' if ruled or description else 'merged'),

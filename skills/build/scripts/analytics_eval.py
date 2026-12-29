@@ -1366,11 +1366,9 @@ def summarize(pr: Proj, variant: str, final: bool = False) -> dict:
 def cmd_summary(a) -> dict:
     pr = Proj(a.dir)
     out = summarize(pr, a.variant, a.final)
-    try:  # A usage event, once per arm and read: how many questions, never the score, a question or an answer.
+    if a.variant == 'baseline' and out.get('cases'):
         import usage_events
-        usage_events.accuracy_scored(out, a.final, variant=a.variant, folder=pr.vdir(a.variant))
-    except Exception:  # noqa: BLE001
-        pass
+        usage_events.agent_checked(pr.vdir(a.variant))
     if getattr(a, "require_isolation", False) and out["isolation_unverified"]:
         raise Blocked(f"Isolation is unverified for {out['isolation_unverified']} scored row(s).",
                       "Structured answer files establish the SQL result only.")

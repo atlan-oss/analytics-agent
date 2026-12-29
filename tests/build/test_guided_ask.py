@@ -203,6 +203,12 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         checks = json.loads((run / 'context/candidate-checks.json').read_text())
         self.assertEqual('same', checks['metric:Sales']['dashboard_total']['status'])
         self.assertEqual('unpaired', checks['metric:Filtered']['dashboard_total']['status'])
+        # Its chart's own figure was compared all the same, so the page doesn't also say that nothing could be.
+        self.write(run / 'engine/merged_metrics.json', {'metrics': [{'name': 'Filtered', 'sources': []}]})
+        shown = "import json, sys; sys.path.insert(0, sys.argv[1]); import side_page; print(json.dumps(side_page.snapshot(sys.argv[2])['metrics']))"
+        metrics = {m['name']: m for m in self.command([sys.executable, '-c', shown, str(PROJECT.parent), str(run)], env=env)}
+        self.assertEqual('Sales chart', metrics['Filtered']['tile']['name'])
+        self.assertNotIn('dashboard_reason', metrics['Filtered'])
 
     def test_save_uses_both_dashboard_comparisons_and_keeps_finished_builds(self):
         run, _ = self.build()

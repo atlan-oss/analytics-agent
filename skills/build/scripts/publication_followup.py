@@ -290,6 +290,9 @@ def main():
                           'pending_slots': sum(x['pending'] for x in recorded), 'refused_inputs': refused}
         else:
             result = current(args.finalize)
+            if args.finalize and result['released_readbacks']:
+                import usage_events
+                usage_events.metrics_shared()
         print(json.dumps(result))
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError, Blocked) as error:

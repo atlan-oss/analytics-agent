@@ -56,14 +56,16 @@ Its side page runs on this computer and serves the selected local run on loopbac
 build definitions and test questions to Atlan Trident only when you choose to save them there
 and approve the checked plan. For a batch upload, the same temporary file procedure
 described above applies. The project keeps checked batches and save results so a later
-conversation can resume the save. The guided build has no separate usage sender.
+conversation can resume the save.
 
 ## Usage events
 
 The shared hook counts when Analytics Agent skills or listed reference pages are loaded, including the guided skills.
 Ask also counts when a question starts, a file is opened or can't be, an answer
 card is drawn, a rule is kept, sharing one comes up, it is saved to Atlan Trident or found there, you decline to share it, or the
-link to Trident is shown. Two small scripts do that:
+link to Trident is shown. A build, a demo or a check counts seven steps by name only: a build started, a demo started, metrics
+were made, a dashboard was made, test questions were written, an agent was checked, and metrics were saved to Trident. It never sends how many, or
+a score. In Cowork and in Claude Code's sandbox those seven aren't counted. Two small scripts do that:
 
 - **[One of the plugin's own scripts](skills/ask/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
   Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.

@@ -412,11 +412,10 @@ class InClaudeTest(UsageCase):
     def test_the_list_holds_every_name_that_may_leave_and_no_other(self):
         """Made again from the folder and from usage.py. Without a name on it, that page or step is never counted."""
         skills = sorted((ROOT / "skills").glob("*/SKILL.md"))
-        retired = {"analytics-build", "analytics-demo", "accuracy-check"}
         names = {json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["name"], "skill", *(path.parent.name for path in skills),
                  *(page.stem for path in skills for page in path.parent.glob("references/*.md")), *usage.STEPS,
                  *(usage.in_words("answered", data, rule) for data in (None, *usage.DATA) for rule in (None, *usage.RULES))}
-        self.assertEqual(sorted(names | retired), (ROOT / "hooks/usage-words.txt").read_text(encoding="utf-8").splitlines())
+        self.assertEqual(sorted(names), (ROOT / "hooks/usage-words.txt").read_text(encoding="utf-8").splitlines())
         for name in names:
             self.assertRegex(name, "^[a-z0-9][a-z0-9_-]{0,62}$")
 

@@ -13,6 +13,8 @@ import tempfile
 import unittest
 import zipfile
 
+import plain_pytest  # noqa: F401  this copy's engine, or a skip where its packages are missing
+from packages import environment
 from power_bi_project import compares, is_in, limit, measure, project, there, top, visual
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures'
@@ -98,7 +100,7 @@ class Dashboards(unittest.TestCase):
             request.write_text(json.dumps({'path': str(FIXTURES / 'powerbi/Sales.rdl'), 'tool': 'powerbi',
                                            'dialect': 'sqlite', 'folder': str(folder)}), encoding='utf-8')
             done = subprocess.run([sys.executable, '-m', 'metrics_agent.dashboard', str(request)],
-                                  capture_output=True, text=True, check=True)
+                                  capture_output=True, text=True, check=True, env=environment())
             self.assertEqual('', done.stderr)
             read = json.loads(done.stdout)['read']
             sale, = read['numbers']

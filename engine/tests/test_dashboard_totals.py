@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+import plain_pytest  # noqa: F401  this copy's engine, or a skip where its packages are missing
+from packages import environment
 from power_bi_project import project, visual
 
 
@@ -47,7 +49,7 @@ class DashboardTotals(unittest.TestCase):
             before = {p: p.read_bytes() for p in run.iterdir() if p.is_file()}
             planned = totals(run)
             done = subprocess.run([sys.executable, '-m', 'metrics_agent.dashboard', 'totals', '--run', str(run)],
-                                  capture_output=True, text=True, check=True)
+                                  capture_output=True, text=True, check=True, env=environment())
             self.assertEqual('', done.stderr)
             self.assertEqual(planned, json.loads(done.stdout))
             self.assertEqual(before, {p: p.read_bytes() for p in run.iterdir() if p.is_file()})

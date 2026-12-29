@@ -2209,7 +2209,7 @@ class _Parser(_Dates):
     def _text_key(sql: str) -> str:
         """A text column as the model compares it: case-insensitive, trailing spaces dropped
         (the model keeps one value for 'Retail', 'retail' and 'Retail '; a literal keeps its
-        own spaces, seen live)."""
+        own spaces, seen live). SQLite's UPPER knows the letters A to Z only, so 'é' and 'É' stay two there."""
         return f"UPPER(RTRIM({sql}))"
 
     def _bind(self, token: str, foreign: bool = False) -> tuple[str, str | None]:

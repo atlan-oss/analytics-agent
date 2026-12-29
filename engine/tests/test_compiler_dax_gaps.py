@@ -202,7 +202,7 @@ def test_var_return_substitutes_each_variable():
                  "VAR n = COUNTROWS ( 'sales' )\n"
                  "RETURN DIVIDE ( total, n )")
     assert r.coverage == sockets.TRANSLATED, r.reason
-    assert "(SUM(t.amount)) / NULLIF((NULLIF(COUNT(*), 0)), 0)" in r.sql
+    assert "CAST((SUM(t.amount)) AS DOUBLE) / (NULLIF((NULLIF(COUNT(*), 0)), 0))" in r.sql
 
 
 def test_a_later_variable_reads_an_earlier_one_and_names_are_case_insensitive():
@@ -237,8 +237,8 @@ def test_a_variable_defined_outside_calculate_is_not_gated_by_its_filter():
     r = _compile("VAR all_amount = SUM ( 'sales'[amount] )\n"
                  "RETURN DIVIDE ( CALCULATE ( SUM ( 'sales'[amount] ), "
                  "'sales'[region] = \"North\" ), all_amount )")
-    assert ("(SUM(CASE WHEN UPPER(RTRIM(t.region)) = 'NORTH' THEN t.amount END)) / "
-            "NULLIF((SUM(t.amount)), 0)" in r.sql)
+    assert ("CAST((SUM(CASE WHEN UPPER(RTRIM(t.region)) = 'NORTH' THEN t.amount END)) AS DOUBLE) / "
+            "(NULLIF((SUM(t.amount)), 0))" in r.sql)
 
 
 def test_an_undefined_return_keeps_failing_by_name():
@@ -250,7 +250,8 @@ def test_an_undefined_return_keeps_failing_by_name():
 def test_minx_over_a_table_constructor_skips_blanks():
     r = _compile("MINX ( { AVERAGE ( 'sales'[a] ), AVERAGE ( 'sales'[b] ) }, [Value] )")
     assert r.coverage == sockets.TRANSLATED, r.reason
-    assert ("LEAST(COALESCE(AVG(t.a), AVG(t.b)), COALESCE(AVG(t.b), AVG(t.a)))" in r.sql)
+    a, b = "AVG(CAST(t.a AS DOUBLE))", "AVG(CAST(t.b AS DOUBLE))"
+    assert f"LEAST(COALESCE({a}, {b}), COALESCE({b}, {a}))" in r.sql
 
 
 def test_maxx_over_a_table_constructor_is_greatest():

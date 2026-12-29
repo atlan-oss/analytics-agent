@@ -1,0 +1,140 @@
+"""Power BI and Tableau divide in floating-point numbers. Snowflake doesn't, unless it is asked to: a whole number or a decimal divided by
+another keeps six more decimals than its first number, and is rounded there. So 3 defects in 1,234,567 parts are 2.00 per million and not 2.43.
+
+The rounding is on docs.snowflake.com/en/sql-reference/operators-arithmetic (read 29 December 2026): the result has max(S1, min(S1 + 6, 12))
+decimals. AVG(x) keeps as many as SUM(x) / COUNT(x) (Snowflake's release notes of May 2019). Both are copied into DuckDB here, and the
+statements that the engine writes for Snowflake are run with them."""
+import unittest
+
+import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
+import duckdb
+import sqlglot
+from sqlglot import exp
+
+import shop
+import test_one_measure_asked_in_several_ways as ways
+from metrics_agent.lib import rules
+from metrics_agent.plugs.readers import bicompile
+
+RULES = rules.load(bicompile.RULES)
+COLUMNS = shop.physical("Quantity"), shop.physical("Amount")
+MACROS = ("CREATE MACRO decimals(type) AS COALESCE(TRY_CAST(regexp_extract(type, ',(\\d+)\\)', 1) AS INT), 0)",
+          "CREATE MACRO divided(a, b) AS CASE WHEN 'DOUBLE' IN (typeof(a), typeof(b)) THEN CAST(a AS DOUBLE) / b "
+          "ELSE ROUND(CAST(a AS DOUBLE) / b, GREATEST(decimals(typeof(a)), LEAST(decimals(typeof(a)) + 6, 12))) END")
+
+
+def in_floating_point(node):
+    return any(cast.args["to"].this in (exp.DataType.Type.DOUBLE, exp.DataType.Type.FLOAT) for cast in node.find_all(exp.Cast))
+
+
+def rounding(sql, decimals=0):
+    """A statement for Snowflake as DuckDB text that rounds as Snowflake does. `decimals`: how many the averaged column has."""
+    def step(node):
+        average = node.this if isinstance(node, exp.Window) else node
+        if isinstance(average, exp.Avg) and not isinstance(node.parent, exp.Window) and not in_floating_point(average):
+            return sqlglot.parse_one(f"ROUND({node.sql('duckdb')}, {decimals + 6})", read="duckdb")
+        return node
+    tree = sqlglot.parse_one(sql, read="snowflake").transform(step)
+    for each in reversed(list(tree.find_all(exp.Div))):
+        each.replace(exp.Anonymous(this="divided", expressions=[each.this, each.expression]))
+    return tree.sql("duckdb")
+
+
+def close(one, other):
+    return one is other or one is not None and other is not None and abs(float(one) - float(other)) <= 1e-9 * max(1e-6, abs(float(other)))
+
+
+class TheCopy(unittest.TestCase):
+    def test_it_rounds_as_the_page_says(self):
+        with duckdb.connect() as con:
+            for macro in MACROS:
+                con.execute(macro)
+            for sql, wanted in (("SELECT 10.1 / 2.1", 4.8095238), ("SELECT 3 / 1234567", 0.000002), ("SELECT CAST(3 AS DOUBLE) / 1234567", 3 / 1234567)):
+                self.assertAlmostEqual(con.execute(rounding(sql)).fetchone()[0], wanted, places=15)
+
+
+class PowerBI(unittest.TestCase):
+    DEFECTS, PARTS = "SUM(Orders[Quantity])", "SUM(Orders[Amount])"
+
+    def test_small_rates(self):
+        """On cards and in tables, on both routes, over whole numbers and over amounts with two decimals."""
+        rate = f"DIVIDE({self.DEFECTS},{self.PARTS})"
+        total = lambda rows: sum(q for q, _ in rows) / sum(a for _, a in rows)  # noqa: E731
+        formulas = {
+            "rate": (rate, total), "per million": (f"{rate}*1000000", lambda rows: total(rows) * 1e6), "by the sign": (f"{self.DEFECTS}/{self.PARTS}*1000000", lambda rows: total(rows) * 1e6),
+            "with another answer": (f"DIVIDE({self.DEFECTS},{self.PARTS},0)*1000000", lambda rows: total(rows) * 1e6), "of a measure": ("[rate]*1000000", lambda rows: total(rows) * 1e6),
+            "each row": ("SUMX(Orders,Orders[Quantity]/Orders[Amount])*1000000", lambda rows: sum(q / a for q, a in rows) * 1e6),
+            "average": ("AVERAGE(Orders[Quantity])*1000000", lambda rows: sum(q for q, _ in rows) / len(rows) * 1e6),
+            "average of rows": ("AVERAGEX(Orders,Orders[Quantity]/Orders[Amount])*1000000", lambda rows: sum(q / a for q, a in rows) / len(rows) * 1e6),
+            "change": (f"DIVIDE({self.DEFECTS}-{self.PARTS},{self.PARTS})", lambda rows: total(rows) - 1)}
+        tiles = [(f"{name}|{beside}|{kind}", [name, beside] if beside else name, by, [], kind) for name in formulas for beside in ("", ways.SECOND)
+                 for kind, by in (("card", None), ("tableEx", ways.CATEGORY))]
+        got = ways.translated({name: formula for name, (formula, _) in formulas.items()}, tiles, "snowflake")
+        orders = [("Bikes", 3, 1234567), ("Gear", 1, 999999), ("Gear", 2, 7), ("Tools", 1, 88888888), ("Bikes", 0, 11), ("Tools", 0, 13)]
+        product = {category: next(p[0] for p in shop.PRODUCTS if p[2] == category) for category, *_ in orders}
+        for kind, decimals in (("BIGINT", 0), ("DECIMAL(18, 2)", 2)):
+            with shop.database(duckdb) as con:
+                for macro in MACROS:
+                    con.execute(macro)
+                con.execute("DELETE FROM shop.sales.orders")
+                for column in COLUMNS:
+                    con.execute(f"ALTER TABLE shop.sales.orders ALTER {column} TYPE {kind}")
+                con.executemany(f"INSERT INTO shop.sales.orders (order_id, product_id, cust_no, {', '.join(COLUMNS)}) VALUES (?, ?, 1, ?, ?)", [(n, product[c], q, a) for n, (c, q, a) in enumerate(orders, 1)])
+                for title, statement in got.items():
+                    name, _, drawn = title.split("|")
+                    with self.subTest(title, kind=kind):
+                        self.assertIsInstance(statement, list, statement)
+                        names, rows = ways.ask(con, rounding(statement[0][1], decimals))
+                        for row in rows:
+                            value = row[names.index(name.replace(" ", "_"))]
+                            of = [(q, a) for c, q, a in orders if drawn == "card" or c in row]
+                            if of:
+                                self.assertTrue(close(value, formulas[name][1](of)), (value, formulas[name][1](of)))
+
+    def test_just_below_a_whole_number(self):
+        """19,999,999 of 10,000,000 is one whole, not two."""
+        part = f"DIVIDE({self.DEFECTS},{self.PARTS})"
+        formulas = {"int": f"INT({part})", "int of the sign": f"INT({self.DEFECTS}/{self.PARTS})",
+                    "is it whole": f"IF({part}>=2,2,1)"}
+        got = ways.translated(formulas, [(f"{name}|{beside}", [name, beside] if beside else name, None, []) for name in formulas for beside in ("", ways.SECOND)], "snowflake")
+        with shop.database(duckdb) as con:
+            for macro in MACROS:
+                con.execute(macro)
+            con.execute("DELETE FROM shop.sales.orders")
+            con.execute(f"INSERT INTO shop.sales.orders (order_id, {', '.join(COLUMNS)}) VALUES (1, 19999999, 10000000)")
+            for title, statement in got.items():
+                with self.subTest(title):
+                    self.assertIsInstance(statement, list, statement)
+                    names, rows = ways.ask(con, rounding(statement[0][1]))
+                    self.assertEqual(rows[0][names.index(title.split("|")[0].replace(" ", "_"))], 1)
+
+
+class Tableau(unittest.TestCase):
+    def test_small_rates_and_whole_parts(self):
+        rows = [("a", 3, 1234567), ("a", 0, 5), ("a", 1, 7), ("b", 1, 99999999), ("b", 1, 3), ("b", 0, 1), ("c", 19999999, 0)]
+        of = {g: [r[1] for r in rows if r[0] == g] for g in "abc"}
+        q, p, n = sum(r[1] for r in rows), sum(r[2] for r in rows), len(rows)
+        means = [sum(each) / len(each) for each in of.values()]
+        cases = {"SUM([q]) / SUM([p]) * 1000000": q / p * 1e6, "AVG([q]) * 1000000": q / n * 1e6, "SUM([q] / [p])": sum(r[1] / r[2] for r in rows if r[2]), "FLOOR(SUM([q]) / 10000004)": 1,
+                 "INT(SUM([q]) / 20000006.5)": 0, "SUM([q]) / COUNT([q]) * 1000000": q / n * 1e6, "AVG({FIXED [g] : AVG([q])})": sum(means) / 3, "SUM([q]) / SUM({FIXED : SUM([p])})": q / p}
+        over = {"SUM([q]) / TOTAL(SUM([q]))": [sum(each) / q for each in of.values()], "TOTAL(AVG([q]))": [q / n] * 3, "WINDOW_AVG(SUM([q]))": [q / 3] * 3,
+                "RUNNING_AVG(SUM([q]))": [4, 3, q / 3], "WINDOW_AVG(AVG([q]))": [sum(means) / 3] * 3}
+        for kind, decimals in (("BIGINT", 0), ("DECIMAL(18, 2)", 2)):
+            with duckdb.connect() as con:
+                for macro in MACROS:
+                    con.execute(macro)
+                con.execute(f"CREATE TABLE sales (g VARCHAR, q {kind}, p {kind})")
+                con.executemany("INSERT INTO sales VALUES (?, ?, ?)", rows)
+                for formula, wanted in {**cases, **over}.items():
+                    with self.subTest(formula, kind=kind):
+                        by = ["g"] if formula in over else []
+                        measure = {"name": "answer", "formula": formula, "formula_language": "tableau-calc", **({"table_calc": {"addressing": ["g"], "partitioning": []}} if by else {})}
+                        made = bicompile.compile_unit({"unit_id": "u", "warehouse_tables": ["sales"], "group_by": by, "measures": [measure], "filters": [], "top_n": None, "join_graph": []},
+                                                      RULES, "snowflake", columns={"sales": {"g", "q", "p"}}, types={("sales", "g"): "string", ("sales", "q"): "real", ("sales", "p"): "real"})
+                        self.assertTrue(made.sql, made.reason)
+                        for row in con.execute(rounding(made.sql, decimals)).fetchall():
+                            self.assertTrue(close(row[-1], wanted['abc'.index(row[0])] if by else wanted), (row, wanted))
+
+
+if __name__ == "__main__":
+    unittest.main()

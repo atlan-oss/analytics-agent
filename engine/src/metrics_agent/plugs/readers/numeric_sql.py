@@ -3,10 +3,12 @@
 """The arithmetic, text and dates that the BI readers write, in the form each database has."""
 
 _FLOAT = {"tsql": "FLOAT", "redshift": "DOUBLE PRECISION", "trino": "DOUBLE",
-          "presto": "DOUBLE", "sqlite": "REAL"}
+          "presto": "DOUBLE", "sqlite": "REAL", "snowflake": "DOUBLE"}
 
 
 def quotient(left, right, dialect, scaled=False):
+    """A division as Power BI and Tableau work it out, in floating-point numbers. The databases in `_FLOAT` cut a whole number, or round a
+    decimal after a few digits: on Snowflake 3 / 1234567 is 0.000002."""
     if dialect == "postgres":
         left = f"({left}) * 1.0"
     elif dialect in _FLOAT:
@@ -19,7 +21,7 @@ def quotient(left, right, dialect, scaled=False):
 
 
 def aggregate(name, value, dialect):
-    if name == "AVG" and dialect in ("tsql", "redshift", "trino", "presto"):
+    if name == "AVG" and dialect in _FLOAT and dialect != "sqlite":
         value = f"CAST({value} AS {_FLOAT[dialect]})"
     if dialect == "tsql":
         name = {"STDDEV_SAMP": "STDEV", "STDDEV_POP": "STDEVP", "VAR_SAMP": "VAR", "VAR_POP": "VARP"}.get(name, name)

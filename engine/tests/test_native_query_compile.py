@@ -107,7 +107,7 @@ def test_a_measure_reference_is_inlined_and_a_cycle_is_refused(rules):
     r = B.compile_unit(_unit(measures=[_m("Requests per Account", f)]), rules, "snowflake",
                        measures=MEASURES)
     # DISTINCTCOUNT counts a blank as one value (seen live).
-    assert ("(SUM(t.requests)) / NULLIF((NULLIF(COUNT(DISTINCT t.account_id) + MAX(CASE WHEN "
+    assert ("CAST((SUM(t.requests)) AS DOUBLE) / (NULLIF((NULLIF(COUNT(DISTINCT t.account_id) + MAX(CASE WHEN "
             "t.account_id IS NULL THEN 1") in r.sql
     loop = {"a": "[B] + 1", "b": "[A] + 1"}
     r = B.compile_unit(_unit(measures=[_m("A", loop["a"])]), rules, "snowflake", measures=loop)
@@ -123,7 +123,7 @@ def test_a_measure_with_no_formula_is_a_named_refusal_not_invalid_sql(rules):
 def test_round_has_a_rule(rules):
     r = B.compile_unit(_unit(measures=[_m("Avg", "ROUND ( AVERAGE ( 'customer_activity'"
                                                "[Requests] ), 1 )")]), rules, "snowflake")
-    assert "ROUND(AVG(t.requests), 1)" in r.sql
+    assert "ROUND(AVG(CAST(t.requests AS DOUBLE)), 1)" in r.sql
 
 
 def test_a_physical_table_compiles_exactly_as_before(rules):

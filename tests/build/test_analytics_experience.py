@@ -33,7 +33,7 @@ class AnalyticsExperience(unittest.TestCase):
 
     def files(self):
         return {str(p.relative_to(self.run.root)): hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in self.run.root.rglob('*') if p.is_file() and not p.is_symlink()}
+                for p in self.run.root.rglob('*') if p.is_file() and not p.is_symlink() and p.name != '.lock'}
 
     def candidate(self):
         body = {'name': 'shipped-units', 'display_name': 'Shipped units',

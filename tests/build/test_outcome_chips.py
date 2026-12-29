@@ -12,7 +12,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from analytics_run import ROOT, SCRIPTS, at, facts, make_run, stop_pages
+from analytics_run import ROOT, SCRIPTS, at, facts, make_run, stop_pages, write_checks
 
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / 'skills/metrics-generation'))
@@ -225,6 +225,7 @@ class Chips(unittest.TestCase):
         metrics = json.loads((run / 'context' / 'metrics.json').read_text())
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         write(run / 'context' / 'metrics.json', metrics)
+        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text()))
         bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [[figure]]}
         write(run / 'engine' / 'verified_queries.bi.json', bi)

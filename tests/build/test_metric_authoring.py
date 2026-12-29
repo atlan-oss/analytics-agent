@@ -167,11 +167,8 @@ class CardExecution(unittest.TestCase):
         result = self.run.check_metric({'name': 'cost', 'expected_value': 14.75})
         self.assertEqual(result['rows'], [[14.75]])
 
-        import metric_preview
-        item = metric_preview.candidates(self.run)[0]
-        result = self.run.record_warehouse_check(
-            item, 'metric', {'result': {'rows': [[4500000]], 'expected': 107000}}, [])
-        self.assertFalse(result['passed'])
-        result = self.run.record_warehouse_check(
-            item, 'metric', {'result': {'rows': [[107000]], 'expected': 107000}}, [])
-        self.assertTrue(result['passed'])
+        self.run.bind_warehouse('sqlite', 'test-query')
+        for number, passed in ((4500000, False), (107000, True)):
+            self.run.check_metric({'name': 'cost'})
+            result = self.run.check_metric({'name': 'cost', 'result': {'rows': [[number]], 'expected': 107000}})
+            self.assertEqual(result['passed'], passed)

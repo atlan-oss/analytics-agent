@@ -69,7 +69,7 @@ class ConversationChoices(unittest.TestCase):
         self.assertEqual(restarted.journey()['continuation']['action'], 'build')
         self.assertEqual(restarted.experience(format='json')['focus'], 'metric:shipped-units')
         after = self.fixture.files()
-        self.assertEqual(set(after) - set(before), {'.lock', 'interaction.json'})
+        self.assertEqual(set(after) - set(before), {'interaction.json'})
         self.assertEqual({k: after[k] for k in before}, before)
 
     def test_a_pause_says_where_the_work_is_and_how_to_pick_it_up(self):

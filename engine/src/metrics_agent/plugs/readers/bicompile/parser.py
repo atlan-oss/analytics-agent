@@ -847,10 +847,7 @@ class _Parser(_Dates):
             raise CompileError("a value joined to a text, of which it isn't known whether it is a number, is not compiled in this form")
         if kind != "num" or self._row_number_type(sql) in ("int64", "integer") or re.fullmatch(r"\(*(NULLIF\()?COUNT\([^()]*\)(, 0\))?\)*", sql):
             return as_text(sql, self.dialect)
-        text = number_as_text(sql, self.dialect, division_in(sql, self.divisions))
-        if text is None:
-            raise CompileError(f"a division joined to a text: Power BI writes fifteen digits of it, which has no form for {self.dialect}")
-        return text
+        return number_as_text(sql, self.dialect, division_in(sql, self.divisions))
 
     @classmethod
     def _nonzero(cls, sql: str) -> bool:

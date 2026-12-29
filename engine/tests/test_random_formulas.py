@@ -123,10 +123,16 @@ class WhatTheyFound(unittest.TestCase):
                     with self.subTest(formula, dialect=dialect):
                         sql, _ = bicompile.compile_expression(formula, "dax", RULES, "t", dialect)
                         self.assertEqual(con.execute(f"SELECT {sql}").fetchone()[0], wanted)
-        for dialect in ("snowflake", "databricks", "bigquery", "postgres", "redshift", "trino"):
-            for measure, there in (('"n: " & SUM(Sales[v])', True), ('"n: " & [Rate]', False), ('"n: " & DIVIDE([V],[W])', False), ('"n: " & COUNTROWS(Sales)', True)):
-                with self.subTest(measure, dialect=dialect):       # fifteen digits of a third have no form there
-                    self.assertEqual(division.made(measure, dialect, by=()).coverage == "translated", there)
+        for formula in ('"n: " & [Rate]', '"n: " & ROUND([Rate],2)'):
+            for dialect in ("duckdb", "sqlite"):
+                with self.subTest(formula, dialect=dialect):
+                    self.assertEqual(division.run(division.made(formula, dialect).sql, dialect)["a"], "n: 2.5")
+        for dialect in ("snowflake", "databricks", "postgres", "redshift", "trino"):
+            zeros = "RTRIM(RTRIM(" if dialect == "snowflake" else "TRIM(TRAILING '0'"
+            for measure, exact in (('"n: " & SUM(Sales[v])', True), ('"n: " & ROUND(DIVIDE([V],[W])*100,1) & "%"', True), ('"n: " & INT([V]/3)', True), ('"n: " & DIVIDE([V],[W])', False), ('"n: " & [Rate]', False)):
+                with self.subTest(measure, dialect=dialect):       # fifteen digits of a third have no form there, and it stays as the database writes it
+                    got = division.made(measure, dialect, by=())
+                    self.assertEqual((got.coverage, zeros in got.sql), ("translated", exact))
 
     def test_each(self):
         for cause, nodes in FOUND.items():

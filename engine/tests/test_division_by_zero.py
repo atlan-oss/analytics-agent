@@ -53,6 +53,10 @@ FORMULAS = {
     "CALCULATE([Rate])": over,
     "[V]/DIVIDE([W],2)": lambda v, w: times(over(v, w), 2),
     "[V]/ROUND([W],-1)": lambda v, w: over(v, w and (w + 5) // 10 * 10),
+    # A blank is no division by zero, whatever stands around it.
+    "1-INT([V]/[W])": lambda v, w: then(over(v, w), lambda r: 1 - (r if not math.isfinite(r) else math.floor(r))),
+    "1-ABS([V]/[W])": lambda v, w: then(over(v, w), lambda r: 1 - abs(r)),
+    "1-ROUND([V]/[W],0)": lambda v, w: then(over(v, w), lambda r: 1 - (r if not math.isfinite(r) else math.floor(r + 0.5))),
     "[V]/[W]/2": lambda v, w: times(over(v, w), 0.5),
     # What isn't reached doesn't count.
     "IF([W]=0,0,[V]/[W])": lambda v, w: over(v, w) if w else 0,
@@ -74,6 +78,8 @@ FORMULAS = {
     "MAXX(VALUES(Sales[g]),[Rate])": over,
 }
 MAY_BE_NOTHING = {      # finite, although Infinity is on the way
+    "1-[V]/[W]*[W]": lambda v, w: then(None if v is None or w is None else over(v, w) * w, lambda r: 1 - r),
+    "COALESCE(DIVIDE([V]/[W],[W]),-3)": lambda v, w: -3 if v is None or not w else over(v, w) / w,
     "DIVIDE(12,[Rate],99)": lambda v, w: 0 if v and not w else NAN if v == 0 and not w else then(over(v, w), lambda r: 12 / r if r else 99),
     "5+[Rate]*([W]*0)": lambda v, w: 5 if v is None or w is None else 5 + over(v, w) * w * 0}
 
@@ -125,7 +131,7 @@ class WithoutInfinityOrNaN(unittest.TestCase):
                         if gone:
                             self.assertIn(g, rows)              # Power BI lists the row
                             self.assertIsNone(rows[g], (g, rows))
-                        elif formula not in MAY_BE_NOTHING or rows.get(g) is not None:
+                        elif formula not in MAY_BE_NOTHING or rows.get(g) is not None or v is None or w:       # nothing only where something was divided by zero
                             self.assertTrue(ways.close(rows.get(g), wanted), (g, rows.get(g), wanted))
 
     def test_the_note(self):

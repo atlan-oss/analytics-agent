@@ -652,12 +652,6 @@ class Scalar(_Parser):
     def may_be_infinite(self, value):
         return self.dialect == "sqlite" and "Infinity" in division_in(value, self.divisions)
 
-    def of_infinity(self, value):
-        """What a function makes of Infinity may be NaN."""
-        if self.may_be_infinite(value):
-            self.divides_by_zero([f"({value}) IS NULL"])
-        return value
-
     def rows_divide_by_zero(self, conditions, source, binds, value=None):
         """One row without a value leaves its whole group without one. `value`: what is added up, where Infinity can meet minus Infinity."""
         if conditions:
@@ -1457,7 +1451,9 @@ class Scalar(_Parser):
             dtype = {"bigquery": "FLOAT64", "postgres": "DOUBLE PRECISION", "redshift": "DOUBLE PRECISION", "tsql": "FLOAT"}.get(self.dialect, "DOUBLE")
             return self.typed(f"CAST({val} AS {dtype})", "num")
         if up in SCALAR_VALUES:
-            return self.of_infinity(scalar_value(self, up, args, end))
+            value = scalar_value(self, up, args, end)
+            require(up != "MOD" or not self.may_be_infinite(value), "MOD of a division, which can be Infinity, has no form for SQLite.")
+            return value
         if up in ("RELATED", "EARLIER"):
             require(len(args) == 1 and self.rows, f"{up} needs row context")
             self.i = end + 1
@@ -1489,7 +1485,9 @@ class Scalar(_Parser):
                 out = self.typed(f"(CASE WHEN ABS({self.placed[0]}) = 9e999 THEN {self.placed[0]} ELSE {out} END)", "num")
             if up == "DIVIDE" and all(map(self.may_be_infinite, self.placed[:2])):
                 self.divides_by_zero([" AND ".join(f"ABS({each}) = 9e999" for each in self.placed[:2])])
-            return out if up in ("ROUND", "DIVIDE", "IFERROR", "ISERROR", "ISBLANK", "SWITCH", "ABS", "NOT", "AND", "OR") else self.of_infinity(out)
+            if up in ("LN", "LOG", "LOG10", "SQRT"):
+                self.divides_by_zero([f"ABS({each}) = 9e999" for each in self.placed if self.may_be_infinite(each)])
+            return out
         self.i = end + 1
         require(args, f"{name} needs an argument")
         require(self.dialect != "sqlite" or not up.startswith(("STDEV", "VAR")), "SQLite has no function for a standard deviation or a variance.")

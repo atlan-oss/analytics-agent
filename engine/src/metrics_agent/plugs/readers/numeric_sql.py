@@ -65,19 +65,30 @@ def as_text(value, dialect):
 
 def number_as_text(value, dialect, held):
     """A number joined to a text as Power BI writes it: 3 for 3.0 and 0.3 for 0.1 + 0.2 (seen live), so fifteen digits that count and no zeros
-    behind them. None where a database has no form for it. `held`: see `division_in`."""
-    if "Infinity" in held:
-        return None
+    behind them. Most databases have no form for the fifteen digits of a third, nor for Infinity: there it stays as they write it."""
     if dialect in ("duckdb", "sqlite"):
         return f"CASE WHEN {value} IS NOT NULL THEN PRINTF('%.15g', CAST({value} AS {'REAL' if dialect == 'sqlite' else 'DOUBLE'})) END"
     if dialect == "tsql":
         return f"FORMAT(CAST({value} AS FLOAT), 'G15', 'en-US')"
-    if held:
-        return None
-    if dialect == "bigquery":       # it writes no zeros
+    if dialect == "bigquery" or "Infinity" in held or " / " in held and not _rounded(value):
         return as_text(value, dialect)
     digits = as_text(f"CAST({value} AS DECIMAL(38, 10))", dialect)
     return f"RTRIM(RTRIM({digits}, '0'), '.')" if dialect == "snowflake" else f"TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM {digits}))"
+
+
+def _rounded(sql):
+    """Whether every division in it is inside a ROUND or a FLOOR, so that few decimals are left."""
+    out, depth, inside = [], 0, None
+    for part in re.findall(r"\b(?:ROUND|FLOOR)\(|.", sql, re.S):
+        depth += part.count("(")
+        if inside is None and len(part) > 1:
+            inside = depth
+        if inside is None:
+            out.append(part)
+        depth -= part == ")"
+        if inside is not None and depth < inside:
+            inside = None
+    return not any(sign in "".join(out) for sign in (" / ", "AVG("))
 
 
 def joined(left, right, dialect):

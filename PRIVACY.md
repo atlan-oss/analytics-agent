@@ -55,7 +55,8 @@ Package requests carry no questions, project paths or source data.
 The build stores its checked metrics, saved queries and test questions in the project.
 Its side page runs on this computer and serves the selected local run on loopback. It sends
 build definitions and test questions to Atlan Trident only when you choose to save them there
-and approve the checked plan. For a batch upload, the same temporary file procedure
+and approve the checked plan. A definition holds its name and meaning, its formula and SQL, the names of tables, columns, the dashboard
+and its charts, and the values that a rule or a breakdown names, such as "cancelled" or a region. It holds no rows of your data. For a batch upload, the same temporary file procedure
 described above applies. The project keeps checked batches and save results so a later
 conversation can resume the save.
 

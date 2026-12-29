@@ -80,6 +80,27 @@ class NativePublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'current metric before publishing'):
             batches.checked_documents(self.fixture.ctx)
 
+    def test_no_row_and_no_value_from_the_data_goes_along(self):
+        path, checks = self.fixture.ctx / 'queries.json', self.fixture.ctx / 'candidate-checks.json'
+        query, = json.loads(path.read_text())
+        query['definition']['extensions'] = {'metrics_agent': {'vq_id': 'q', 'evidence': {
+            'grain': 'one row per customer', 'witness': {'result': 'pass', 'rows': 2, 'sample': [['Zephyrine Quill', '5040.0']]},
+            'observed_values': {'by_column': {'customer_id': [{'value': 'QUILL-7', 'n_users': 4}]}, 'tokens': ['QUILL-7']}}}}
+        path.write_text(json.dumps([query]))
+        key = 'sql_query:' + query['name']
+        metrics = json.loads((self.fixture.ctx / 'metrics.json').read_text())
+        metrics[0]['definition']['examples'] = [{'source': 'authored', 'question': 'How much?', 'sql': 'SELECT 1', 'result': [['Quill', 5040]]}]
+        (self.fixture.ctx / 'metrics.json').write_text(json.dumps(metrics))
+        checks.write_text(json.dumps({'metric:' + metrics[0]['name']: {'status': 'executed',
+                                                                       'definition_hash': context_contracts.definition_hash(metrics[0])},
+                                      key: {'status': 'executed', 'definition_hash': context_contracts.definition_hash(query)}}))
+        context_contracts.cmd_check(SimpleNamespace(dir=str(self.fixture.ctx)))
+        sent = json.dumps(batches.checked_documents(self.fixture.ctx))
+        self.assertNotRegex(sent, '(?i)quill')
+        self.assertIn('one row per customer', sent)
+        body, = json.loads(path.read_text())
+        self.assertEqual(context_contracts.definition_hash(body), json.loads(checks.read_text())[key]['definition_hash'], 'its test still counts')
+
     def test_records_and_resumes_more_than_150_writes_and_reads(self):
         self.fixture.configure(150)
         self.prepare()

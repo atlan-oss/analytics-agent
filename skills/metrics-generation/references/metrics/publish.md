@@ -64,7 +64,7 @@ repeat them in a second list. Adapt this short question:
 
 > Your report produced 4 new metrics, 5 saved queries and 5 source links. No revisions.
 > All 9 passed. Revenue totals settled orders.
-> Members of Sales in Example Org can see definitions, sample values, questions and SQL.
+> Members of Sales in Example Org can see definitions, questions and SQL, not your data.
 > Changes release automatically. I'll read back each save to verify it.
 > Save this plan to Sales or keep it on this machine?
 
@@ -196,7 +196,8 @@ Run each command as written, the whole command in the call itself, never kept in
 - **Reuse:** nothing to write. Record the live id.
 - A `409` on create means the name is taken. Report it and hold the item: "<name> wasn't
   saved, because <workspace> already has one with that name. I held it back rather than rename
-  it." Never rename to get around it.
+  it." Never rename to get around it. When `registry__list_artifacts` shows none with that name, an archived one still holds it. Say that
+  instead: someone who looks after <workspace> can bring it back in Atlan.
 
 Never rename. Archive only to finish a requested move ([6. Move](#6-move-to-another-workspace)).
 

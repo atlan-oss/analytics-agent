@@ -776,6 +776,24 @@ def metric_executed(body, checks, binding=None):
     return check_record.passed(check_record.current(checks.get('metric:' + body['name']), definition_hash(body), binding))
 
 
+def leave_out_data(kind, body, checks):
+    """A saved query's evidence holds rows that it returned and values seen in past queries, and an example can hold its result. The page
+    reads them from the build's own files, and a colleague has no use for them, so they are never sent. The calculation is the same, so its
+    check still counts."""
+    definition = body.get('definition') or {}
+    evidence = ((definition.get('extensions') or {}).get('metrics_agent') or {}).get('evidence')
+    check, before = checks.get(kind + ':' + str(body.get('name'))), definition_hash(body)
+    for example in definition.get('examples') or []:
+        if isinstance(example, dict):
+            example.pop('result', None)
+    if isinstance(evidence, dict):
+        evidence.pop('observed_values', None)
+        if isinstance(evidence.get('witness'), dict):
+            evidence['witness'].pop('sample', None)
+    if isinstance(check, dict) and check.get('definition_hash') == before:
+        check['definition_hash'] = definition_hash(body)
+
+
 def reconciliation_hash(body):
     """Bind a local review to identity, prose and the complete definition, never just SQL."""
     value = {key: body.get(key) for key in ('name', 'display_name', 'description', 'source_id', 'definition')}
@@ -883,6 +901,9 @@ def cmd_check(a) -> dict:
     check_publication_holds(d, metrics, queries, links)
     existing = load_json(d / "existing.json", []) or []
     local_checks = load_json(d / "candidate-checks.json", {}) or {}
+    for kind, bodies in (('metric', metrics), ('sql_query', queries)):
+        for body in bodies:
+            leave_out_data(kind, body, local_checks)
     from reconciliation import Review
     review = Review(d, load_json, dump_json, reconciliation_hash, definition_hash)
     def held_execution(kind, body):

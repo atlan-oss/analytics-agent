@@ -81,7 +81,8 @@ For one rule, which the person confirmed and which is saved in the project. When
    - An error says what to change. A rule with steps (`WITH`) needs the same calculation as one plain SELECT, in `sql`.
 4. **Save** with `registry__create_artifact`: the kind `metric`, `"full": true`, and `metadata` exactly as printed. Compare `formula`,
    `source.sql` and `mandatory_filters` in the reply with what you sent. A `conflict` means that the workspace already has a metric with
-   this name: go back to step 2. When they want their own as well, keep the rule under another name first.
+   this name: go back to step 2. When they want their own as well, keep the rule under another name first. When none shows up there, one that was
+   archived still holds the name: say so. Someone who looks after the workspace can bring it back in Atlan, or keep the rule under another name.
    - **Refused with "You do not have permission to perform this action":** this has two possible causes, and the reply doesn't say which. Say:
      "Atlan refused to save it in <workspace>, so nothing was written, and your rule is still kept here. Either the Metric app isn't
      installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that

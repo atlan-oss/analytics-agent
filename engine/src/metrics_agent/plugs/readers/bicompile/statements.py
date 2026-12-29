@@ -2469,7 +2469,7 @@ def _detached_statement(unit: dict, plan: _JoinPlan, graph: list[dict], again,
     sql = ("SELECT " + ",\n       ".join(keys + [f"v.{x}" for x in lvals])
            + "\nFROM   " + "\nCROSS JOIN ".join(parts)
            + "\nCROSS JOIN (\n" + leaf.sql + "\n) v")
-    if lvals:
+    if lvals and unit.get("blank_rows") != "shown":
         sql += "\nWHERE  (" + "\n    OR ".join(f"v.{x} IS NOT NULL" for x in lvals) + ")"
     leaf.sql = sql
     leaf.rules_used = list(leaf.rules_used) + ["engine.detached_members"]
@@ -3503,19 +3503,7 @@ def _composite_statement(unit: dict, measures: dict[str, str], table_of: dict[st
              + ("\nWHERE  " + "\n    OR ".join(f"({e}) IS NOT NULL" for e in shown)
                 if shown else ""))
     r.rules_used.append("engine.dax_composite_measure")
-    # A total grain of the unit: the same split, each total's parts over its own rows.
     r.totals = []
-    for tot in unit.get("totals") or []:
-        tu = dict(unit, group_by=list(tot.get("group_by") or []), totals=[])
-        gbt = list(unit.get("group_by_tables") or [])
-        if gbt:
-            gb = list(unit.get("group_by") or [])
-            tu["group_by_tables"] = [gbt[gb.index(g)] for g in tu["group_by"]
-                                     if g in gb and gb.index(g) < len(gbt)]
-        tr = _composite_statement(tu, measures, table_of, graph, row_formulas, again, rules,
-                                  dialect, types=types) or again(tu)
-        r.totals.append({"kind": tot.get("kind"), "group_by": list(tot.get("group_by") or []),
-                         "sql": tr.sql or "", "reason": tr.reason or None})
     return r
 
 
@@ -3590,6 +3578,27 @@ def _counts_source_values(measure: dict, source: str, measures, table_of) -> boo
     return _bare((table_of or {}).get(name, name)) == _bare(source)
 
 
+def _has_its_row(r: Result, dialect: str) -> bool:
+    """Whether a card's statement gives its row in any case. One that leaves a blank out gives none, and a CROSS JOIN with
+    none loses the other numbers of the card."""
+    if r.sql.startswith("WITH ") and "engine.dax_filter_context" in r.rules_used:
+        return True                 # context.py starts a card from its one row
+    import sqlglot  # noqa: PLC0415 - loaded by A3 already
+    import sqlglot.expressions as E  # noqa: PLC0415
+    def sure(query):
+        if not isinstance(query, E.Select) or query.args.get("group") or query.args.get("having"):
+            return False
+        source = query.find(E.From)
+        if not source or any(a.find_ancestor(E.Select, E.Window) is query for p in query.expressions for a in p.find_all(E.AggFunc)):
+            return True
+        return not query.args.get("where") and sure(source.this.unnest()) and all(
+            join.side == "LEFT" or join.kind == "CROSS" and sure(join.this.unnest()) for join in query.args.get("joins") or [])
+    try:
+        return sure(sqlglot.parse_one(r.sql, read=dialect).unnest())
+    except sqlglot.errors.SqlglotError:
+        return False
+
+
 def _joined_statements(unit: dict, parts: list[tuple[dict, Result]], rules,
                        dialect: str) -> Result:
     """Measures that join the tables differently (USERELATIONSHIP, CROSSFILTER) are one
@@ -3611,6 +3620,7 @@ def _joined_statements(unit: dict, parts: list[tuple[dict, Result]], rules,
     names_of: dict[str, str] = {}
     key_names: list[str] = []
     froms, keyexprs = [], [[] for _ in gb]
+    loose = not gb and not all(_has_its_row(r, dialect) for _, r in parts if r.sql)
     for k, (sub, r) in enumerate(parts):
         if not r.sql:
             res.coverage = REFUSED
@@ -3622,13 +3632,14 @@ def _joined_statements(unit: dict, parts: list[tuple[dict, Result]], rules,
             names_of[v] = f"s{k}.{v}"
         if k == 0:
             key_names = groups
-            froms.append(f"(\n{r.sql}\n) s{k}")
+            froms.append(f"(SELECT 1 AS one) o\nLEFT JOIN (\n{r.sql}\n) s{k} ON 1 = 1" if loose else f"(\n{r.sql}\n) s{k}")
         else:
             on = " AND ".join(tmpl.format(f"s{k}.{groups[i]}",
                                           "COALESCE(" + ", ".join(keyexprs[i]) + ")"
                                           if len(keyexprs[i]) > 1 else keyexprs[i][0])
                               for i in range(len(gb)))
             froms.append(f"FULL OUTER JOIN (\n{r.sql}\n) s{k} ON {on}" if gb else
+                         f"LEFT JOIN (\n{r.sql}\n) s{k} ON 1 = 1" if loose else
                          f"CROSS JOIN (\n{r.sql}\n) s{k}")
         for i in range(len(gb)):
             keyexprs[i].append(f"s{k}.{groups[i]}")

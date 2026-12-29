@@ -55,6 +55,8 @@ HAS = {database: set(f"{EVERYWHERE} {WINDOWS} {own}".split()) for database, own 
     # www.sqlite.org/lang_corefunc.html, lang_mathfunc, lang_datefunc, lang_aggfunc
     "sqlite": "CEIL CHAR DATE DATETIME INSTR JULIANDAY LENGTH LN NTH_VALUE POWER PRINTF STRFTIME SUBSTR TIME UNICODE",
 }.items()}
+for database in HAS.keys() - {"tsql", "sqlite"}:
+    HAS[database].add("DATE '...'")          # a date or time written with its type in front, which those two can't read
 TYPES = {database: set(own.split()) for database, own in {
     "snowflake": "BIGINT DATE DECIMAL DOUBLE INTEGER TIME TIMESTAMP TIMESTAMP_NTZ VARCHAR",
     "databricks": "BIGINT DATE DECIMAL DOUBLE INT INTEGER STRING TIMESTAMP TIMESTAMP_NTZ",
@@ -159,6 +161,8 @@ FORMULAS = {
         'MAX(DATETIME([d]))',
     ],
 }
+SECOND_ROUTE = ["TIME(1,2,3)", "HOUR(TIME(1,2,3))", "SECOND(TIME(1,2,3))", 'LEFT("abc", 2)', 'RIGHT("abc", 2)', 'MID("abc", 2, 1)', 'LEN("abc")', "FLOOR(7.5, 2)",
+                "MEDIANX(Orders, Orders[Amount])", "STDEVX.P(Orders, Orders[Amount])", "VAR.S(Orders[Amount])", "SUMX(GENERATESERIES(1, 5), [Value])"]
 COLUMNS = {"orders": {"a", "d", "e", "txt", "iso"}}
 KINDS = {("orders", "a"): "int64", ("orders", "d"): "dateTime", ("orders", "e"): "dateTime", ("orders", "txt"): "string",
          ("orders", "iso"): "string"}
@@ -171,6 +175,8 @@ def names(sql):
     bare = re.sub(r"'(?:''|[^'])*'", "''", sql)
     types = {re.sub(r"\s*\(.*", "", t).strip().upper() for t in re.findall(r"\bAS ([A-Z][A-Z0-9_]*(?: PRECISION)?)(?=\s*[()\]]|$)", bare)}
     calls = {f.upper() for f in re.findall(r"(?<!\bAS )\b([A-Za-z_][A-Za-z_0-9]*)\s*\(", bare)}
+    if re.search(r"\b(DATE|TIME|TIMESTAMP|DATETIME)\s+''", bare):
+        calls.add("DATE '...'")
     # CONVERT(VARCHAR(10), x), and the type of a column.
     sized = {t.upper() for t in re.findall(r"\b([A-Za-z0-9_]+)\(\d+(?:, ?\d+)?\)", bare)} & set().union(*TYPES.values())
     return calls - SYNTAX - sized, types | sized
@@ -239,7 +245,7 @@ class NamesEachDatabaseHas(unittest.TestCase):
 
     def test_the_second_route(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(FormulaCompiler, "compile_unit", in_context):
-            root, forms = Path(tmp), {f"m{i}": f for i, f in enumerate([*ROUTE.values(), *FORMULAS["dax"][:3]])}
+            root, forms = Path(tmp), {f"m{i}": f for i, f in enumerate([*ROUTE.values(), *FORMULAS["dax"][:3], *SECOND_ROUTE])}
             forms = {m: f.replace("Orders[txt]", "MAX(Orders[Status])").replace("Orders[a]", "Orders[Amount]") for m, f in forms.items()}
             report = shop.write_report(root / "report", forms, [(m, m, ("Date", "Year"), []) for m in forms])
             for dialect in HAS:

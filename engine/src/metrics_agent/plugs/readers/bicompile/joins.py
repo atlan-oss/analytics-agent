@@ -853,6 +853,25 @@ def _expanded_tokens(formula: str, measures: dict[str, str] | None,
     return out
 
 
+_LONGEST = 50_000
+
+
+def too_long(formula: str, language: str, measures: dict[str, str], known: dict[str, int]) -> bool:
+    """Whether a formula with every measure written in place of its name is longer than any person's formula, counted without
+    writing it: measures that name each other twice double at each step. `known` keeps the lengths found so far."""
+    def length(text):
+        if text not in known:
+            known[text] = 1                    # a formula that names itself
+            try:
+                tokens = _tokens(text or "", language)
+            except CompileError:
+                return 1
+            named = [measures.get(_column_ref(v).lower()) if k == "col" else None for k, v in tokens]
+            known[text] = sum(length(inner) if inner else 1 for inner in named)
+        return known[text]
+    return length(formula) > _LONGEST
+
+
 def _edge_key(e: dict) -> tuple:
     return (_bare(e.get("from_table")), str(e.get("from_column") or "").lower(),
             _bare(e.get("to_table")), str(e.get("to_column") or "").lower())
@@ -871,8 +890,8 @@ def _measure_graph(unit: dict, source: str, measures: dict[str, str] | None,
     one between the same two tables; CROSSFILTER(a, b, Both | None | OneWay) makes that
     relationship filter both ways, not at all, or one way. When every measure makes the same
     changes they apply to the whole statement. When they differ, each set of measures is a
-    statement of its own (`_joined_statements`), except a USERELATIONSHIP whose far table the
-    visual reads nothing of: it changes no row, and the measures share one statement."""
+    statement of its own (`_joined_statements`), except a USERELATIONSHIP whose far table neither the
+    visual nor a measure reads anything of: it changes no row, and the measures share one statement."""
     tmap = {k.lower(): v for k, v in (table_of or {}).items()}
 
     def phys(name: Any) -> Any:
@@ -906,9 +925,26 @@ def _measure_graph(unit: dict, source: str, measures: dict[str, str] | None,
         read = {_bare(t) for t in (unit.get("warehouse_tables") or [])[1:]}
         read |= {_bare(t) for t in unit.get("group_by_tables") or [] if t}
         read |= {_bare(f.get("table")) for f in unit.get("filters") or [] if f.get("table")}
+        for m in unit.get("measures") or []:
+            read |= _read_beside_the_link(_expanded_tokens(m.get("formula") or "", measures), tmap)
         if not ((ends - {src}) & read):
             return graph, extra, used, False
     return graph, extra, used, True
+
+
+def _read_beside_the_link(toks: list, tmap: dict) -> set[str]:
+    """The warehouse tables (bare) that a formula reads, not counting the two columns that a USERELATIONSHIP names."""
+    out, i = set(), 0
+    while i < len(toks):
+        kind, value = toks[i]
+        if kind == "func" and value.upper() == "USERELATIONSHIP" and toks[i + 1:i + 2] == [("lparen", "(")]:
+            i = (_call_args(toks, i + 1)[0] or i) + 1
+            continue
+        name = _table_ref(value) if kind in ("qualified", "quoted_qualified") else value.strip("'") if kind in ("func", "str") else None
+        if name and name.lower() in tmap:
+            out.add(_bare(tmap[name.lower()]))
+        i += 1
+    return out
 
 
 def _measure_homes(unit: dict, source: str, measures: dict[str, str] | None,

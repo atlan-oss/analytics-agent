@@ -19,6 +19,15 @@ def blank_as_lowest(direction, dialect):
     return direction if dialect == "tsql" else direction + (" NULLS FIRST" if direction == "ASC" else " NULLS LAST")
 
 
+def direction(args, at, default):
+    """ASC or DESC, as the argument at this place says it. One that nothing here can read is refused, never taken for one left out."""
+    if at >= len(args) or not args[at]:
+        return default
+    said = "".join(v for _, v in args[at]).upper().removesuffix("()")
+    require(said in ("0", "FALSE", "DESC", "1", "TRUE", "ASC"), "The formula works out by itself whether it sorts up or down.")
+    return "ASC" if said in ("1", "TRUE", "ASC") else "DESC"
+
+
 def percentile(parser, name, args):
     if name == "MEDIANX":
         require(len(args) == 2, name)
@@ -100,15 +109,14 @@ def top_rows(parser, rows, args):
     order, fields, scores = [], [], []
     for j in range(2, len(args), 2):
         value, kind = parser.row_scalar(rows, args[j])
-        direction = args[j+1][0][1].upper() if j+1 < len(args) and len(args[j+1]) == 1 else "DESC"
-        require(direction in ("ASC", "DESC", "0", "1"), "TOPN order")
+        order_of = direction(args, j+1, "DESC")
         term = parser._text_key(value) if kind == "str" else value
         if rows.weight:
             label = plan.name("s", kind)
             scores.append(label)
             fields.append(f"{term} AS {label}")
             term = label
-        order.append(term + " " + blank_as_lowest("ASC" if direction in ("ASC", "1") else "DESC", plan.dialect))
+        order.append(term + " " + blank_as_lowest(order_of, plan.dialect))
     keys = ", ".join(parser.frame.keys)
     over = f"PARTITION BY {keys} ORDER BY {', '.join(order)}"
     limit = int(args[0][0][1])
@@ -141,8 +149,8 @@ def scalar_value(parser, up, args, end):
         hour, minute = divmod(minute, 60)
         parser.i = end + 1
         at = f"'1899-12-30 {hour % 24:02}:{minute:02}:{second:02}'"
-        if parser.dialect == "tsql":
-            return parser.typed(f"CAST({at} AS DATETIME2)", "date")
+        if parser.dialect in ("tsql", "sqlite"):
+            return parser.typed(f"CAST({at} AS DATETIME2)" if parser.dialect == "tsql" else f"DATETIME({at})", "date")
         dtype = "DATETIME" if parser.dialect == "bigquery" else "TIMESTAMP"
         return parser.typed(f"{dtype} {at}", "date")
     if up in ("TRIM", "SUBSTITUTE"):
@@ -178,7 +186,8 @@ def scalar_value(parser, up, args, end):
             return parser.typed(f"(({a}) - ({b}) * FLOOR({ratio}))", "num")
         if up in ("HOUR", "MINUTE", "SECOND"):
             require(len(values) == 1 and parser._blank_kind(a) == "date", up)
-            part = f"DATEPART({up}, {a})" if parser.dialect == "tsql" else f"FLOOR(EXTRACT({up} FROM {a}))"
+            part = (f"DATEPART({up}, {a})" if parser.dialect == "tsql" else
+                    f"CAST(STRFTIME('%{up[0]}', {a}) AS INTEGER)" if parser.dialect == "sqlite" else f"FLOOR(EXTRACT({up} FROM {a}))")
             return parser.typed(part, "num")
         require(parser._blank_kind(a) == "str", f"{up} needs text")
         if up in ("LEN", "UPPER", "LOWER"):
@@ -190,5 +199,8 @@ def scalar_value(parser, up, args, end):
             values.append("1")
         require(len(values) == (3 if up == "MID" else 2) and all(v.isdigit() for v in values[1:]),
                 f"{up} needs constant character positions")
-        name = ("SUBSTRING" if parser.dialect == "tsql" else "SUBSTR") if up == "MID" else up
+        if parser.dialect == "sqlite" and up != "MID":
+            values = [a, "1" if up == "LEFT" else f"-{values[1]}", values[1]]
+            up = "MID"
+        name = ("SUBSTRING" if parser.dialect in ("tsql", "redshift") else "SUBSTR") if up == "MID" else up
         return parser.typed(f"{name}({', '.join(values)})", "str")

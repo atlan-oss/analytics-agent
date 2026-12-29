@@ -619,6 +619,7 @@ def if_error(a, b):
         before = len(by_zero)
         there = a.value(env)
         if len(by_zero) > before:
+            del by_zero[before:]        # caught, so nothing around it sees it
             return b.value(env)
         if isinstance(there, float) and not math.isfinite(there):
             raise Unsure('an error in a variable')
@@ -678,7 +679,14 @@ class Everyday(Writer):
             return self.measure()
         less = lambda: self.number(depth - 1, inside)
         members = lambda: values_of(r.choice([CATEGORY, REGION, PRODUCT, CUSTOMER, STATUS, ORDER_CUSTOMER]))
-        return r.choice([lambda: calc(less(), *self.filters())] * 4 + [lambda: two('/', less(), less())] * 2 + [lambda: by_sign(less(), less())] * 2 + [
+
+        def share():
+            """A share of a total, a change on the year before, or the year so far: often again inside a CALCULATE that picks something."""
+            whole = r.choice([lambda: change_gone(r.choice([CATEGORY, REGION, YEAR, 'Products', 'Customers', 'Date', 'Orders'])), lambda: change_except('Customers', REGION),
+                              lambda: change_table(all_of(r.choice([CATEGORY, REGION, YEAR]))), lambda: change_table(shifted("SAMEPERIODLASTYEAR('Date'[Date])", -12)), lambda: change_table(year_so_far())])()
+            part = less()
+            return r.choice([lambda: two('/', part, calc(part, whole)), lambda: two('/', two('-', part, calc(part, whole)), calc(part, whole)), lambda: calc(part, whole)])()
+        return r.choice([share, share, lambda: calc(share(), *self.filters()), lambda: calc(share(), *self.filters())] + [lambda: calc(less(), *self.filters())] * 4 + [lambda: two('/', less(), less())] * 2 + [lambda: by_sign(less(), less())] * 2 + [
             lambda: two(r.choice('+-'), less(), less()), lambda: two('*', less(), fixed(r.choice([2, 100]))), lambda: two('-', fixed(1), two('/', less(), less())), lambda: two('-', fixed(1), by_sign(less(), less())),
             lambda: when(self.condition(depth - 1, inside), less(), r.choice([None, fixed(0), less(), less()])), lambda: when(self.condition(depth - 1, inside), less(), less()),
             lambda: switch([(self.condition(depth - 1, inside), less()) for _ in range(r.choice([1, 2]))], r.choice([None, less(), fixed(0)])),

@@ -87,9 +87,15 @@ class Everyday(unittest.TestCase):
 
 
 REVENUE, ORDERS, AVERAGE = (dax.measure(name, dax.MEASURES[name]) for name in ("Revenue", "Order Count", "Average Order"))
-IN_2024 = dax.change_test(YEAR, "=", 2024)
+IN_2024, NORTH = dax.change_test(YEAR, "=", 2024), dax.change_test(REGION, "=", "North")
 YTD = dax.calc(REVENUE, dax.change_table(dax.year_so_far()))
 FOUND = {
+    "an outer filter that an inner ALL takes away": [dax.calc(dax.two("/", REVENUE, dax.calc(REVENUE, inner)), outer) for inner, outer in (
+        (dax.change_gone("Date"), IN_2024), (dax.change_gone(YEAR), IN_2024), (dax.change_gone("Customers"), NORTH), (dax.change_gone("Orders"), IN_2024), (dax.change_except("Customers", REGION), NORTH),
+        (dax.change_selected("Customers"), NORTH), (dax.change_table(dax.all_of(YEAR)), IN_2024), (dax.change_gone("Customers"), IN_2024), (dax.change_test(YEAR, "=", 2025), IN_2024))],
+    "an outer period that an inner ALL takes away": [dax.calc(dax.two("/", REVENUE, dax.calc(REVENUE, inner)), dax.change_table(dax.shifted("SAMEPERIODLASTYEAR('Date'[Date])", -12)))
+                                                    for inner in (dax.change_gone("Date"), dax.change_gone("Orders"), dax.change_gone(YEAR), dax.change_gone("Customers"))],
+    "a number of a wider context joined to a text": [dax.beside("n: ", dax.calc(REVENUE, IN_2024)), dax.beside("n: ", dax.calc(REVENUE, dax.change_gone("Products")))],
     "a year picked around year to date": [dax.calc(YTD, IN_2024), dax.calc(dax.two("-", YTD, REVENUE), IN_2024), dax.calc(dax.two("/", YTD, ORDERS), IN_2024)],
     "two blanks are equal where there are no orders": [dax.when(dax.test(op, ORDERS, AVERAGE), dax.fixed("yes"), dax.fixed("no")) for op in ("=", "<>", ">=", "<")],
     "a list's column asked for each of its members": [dax.over("SUM", dax.values_of(REGION), dax.when(dax.has_one(REGION), ORDERS))],

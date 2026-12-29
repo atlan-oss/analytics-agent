@@ -843,7 +843,7 @@ class _Parser(_Dates):
 
     def _as_text(self, sql: str) -> str:
         kind = self._blank_kind(sql) or self._kind_by_columns(sql) or ("num" if self._constant(sql) else None)
-        if kind is None and self._of_many_rows(sql):
+        if kind is None and (self._of_many_rows(sql) or "__" in sql):       # or a placeholder for a value from another statement
             raise CompileError("a value joined to a text, of which it isn't known whether it is a number, is not compiled in this form")
         if kind != "num" or self._row_number_type(sql) in ("int64", "integer") or re.fullmatch(r"\(*(NULLIF\()?COUNT\([^()]*\)(, 0\))?\)*", sql):
             return as_text(sql, self.dialect)
@@ -1492,6 +1492,15 @@ class _Parser(_Dates):
                     overrides.extend(columns)
         if errors:
             raise errors[0]
+        outer = [each for group in self.calculate_filters for _sql, columns in group for each in columns or [("", None)]]
+        calendar = _bare(self.date_set.column[1]) if self.date_set is not None else None
+        for _head, gone in removal:
+            def taken(column, table):
+                return (column, table) not in gone["except"] and (gone["all"] or table in gone["tables"] or (column, table) in gone["columns"])
+            if any(not column or taken(column, table) for column, table in outer) or calendar and (
+                    taken("", calendar) or any(table == calendar for _, table in gone["columns"])):
+                # The outer CALCULATE's filter, or its period, is in the condition already. context.py takes it off.
+                raise CompileError("ALL or its like inside a CALCULATE whose filter it takes away is not compiled in this form")
         date_sets = [self._beside_removals(ds, removal) for ds in date_sets]
         self._drops = []
         self._slot_drops = []

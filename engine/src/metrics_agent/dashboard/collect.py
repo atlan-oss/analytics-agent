@@ -151,6 +151,7 @@ def collect(folder, asked, translated, refused, labels):
     names = {number["id"]: each["name"] for number, each in zip(numbers, asked.values())}
     tiles = [{"id": f"t{count}", "page": tile["container"], "title": tile["title"], "by": tile["columns"], "numbers": by_tile[tile["unit_id"]],
               **({"by_tables": tile["column_tables"]} if tile.get("column_tables") else {}), **({"some_parts": True} if shows_some(tile) else {}),
+              **{key: tile[field] for key, field in (("visual", "visual_type"), ("subtitle", "subtitle")) if tile.get(field)},   # to draw it again as it was
               **outcome(tile["unit_id"], {number: names[number] for number in by_tile[tile["unit_id"]]}, translated, refused, dialect)}
              for count, tile in enumerate((one for one in facts["usage"] if one["unit_id"] in by_tile), 1)]
     lists = [{"id": f"l{count}", "page": each["container"], "title": each["title"], "by": each["columns"], "numbers": [],

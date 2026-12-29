@@ -30,8 +30,8 @@ def power(left, right, dialect):
 
 
 def as_text(value, dialect):
-    # Without a length SQL Server keeps 30 characters.
-    return f"CAST({value} AS {({'bigquery': 'STRING', 'tsql': 'NVARCHAR(4000)'}).get(dialect, 'VARCHAR')})"
+    # Without a length SQL Server keeps 30 characters, and Databricks refuses the type.
+    return f"CAST({value} AS {({'bigquery': 'STRING', 'databricks': 'STRING', 'tsql': 'NVARCHAR(4000)'}).get(dialect, 'VARCHAR')})"
 
 
 def joined(left, right, dialect):

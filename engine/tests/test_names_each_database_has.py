@@ -162,8 +162,6 @@ FORMULAS = {
 COLUMNS = {"orders": {"a", "d", "e", "txt", "iso"}}
 KINDS = {("orders", "a"): "int64", ("orders", "d"): "dateTime", ("orders", "e"): "dateTime", ("orders", "txt"): "string",
          ("orders", "iso"): "string"}
-# Databricks truncates only dates with TRUNC, and has no VARCHAR without a length.
-OPEN = {("databricks", f) for f in ("SUM(INT([a]))", "SUM(INT([a] * -0.5))", "SUM(DIV([a], 3))", "SUM(DIV([a] * -1, 2))", 'Orders[txt] & "x"', '"n: " & SUM(Orders[a])')}
 # A word before a bracket that is part of the language, and the engine's own marks.
 SYNTAX = set("""ALL AND AS BY CASE COLUMN COMPUTE DISTINCT ELSE END EXISTS FILTER FROM GROUP IN INTERVAL IS JOIN LIKE NOT ON OPTION OR OVER
     PARTITION SELECT THEN UNION USING VALUES WHEN WHERE WITHIN EXTENSION GROUPS ISMEMBEROF TABLE USERDOMAIN VIEWER G R""".split())
@@ -230,7 +228,7 @@ class NamesEachDatabaseHas(unittest.TestCase):
                 for formula in formulas:
                     with self.subTest(formula, database=dialect):
                         sql = compiled(formula, language, dialect)
-                        if not sql or (dialect, formula) in OPEN:
+                        if not sql:
                             continue
                         calls, types = names(sql)
                         self.assertLessEqual(calls, HAS[dialect], sql)
@@ -289,6 +287,9 @@ class NamesEachDatabaseHas(unittest.TestCase):
         for formula, language, dialect, expected in (
                 ("YEAR(MAX(Orders[d]))", "dax", "postgres", "CAST(EXTRACT(YEAR FROM MAX(t.d)) AS INTEGER)"),
                 ("QUARTER(MAX([d]))", "tableau-calc", "tsql", "DATEPART(quarter, MAX(t.d))"),
+                # TRUNC takes a date there, and a VARCHAR needs a length.
+                ("SUM(INT([a]))", "tableau-calc", "databricks", "SUM(CAST(t.a AS BIGINT))"),
+                ('Orders[txt] & "x"', "dax", "databricks", "COALESCE(CAST(t.txt AS STRING), '') || 'x'"),
                 # The type of a power is its first argument's there: 2 to the power 0.5 would be 1.
                 ("SUM(Orders[a])^0.5", "dax", "tsql", "POWER(CAST(SUM(t.a) AS FLOAT), 0.5)"),
                 # LEN leaves out the spaces at the end.

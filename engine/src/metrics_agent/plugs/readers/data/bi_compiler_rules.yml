@@ -1992,6 +1992,8 @@ rules:
     emit:
       template: "TRUNC({0})"
       dialect_templates:
+        # TRUNC takes a date there.
+        databricks: "CAST({0} AS BIGINT)"
         tsql: "CAST({0} AS BIGINT)"
         sqlite: "CAST({0} AS INTEGER)"
     tier: stable
@@ -2516,6 +2518,7 @@ rules:
     emit:
       template: "CAST(TRUNC({0} / NULLIF({1}, 0)) AS BIGINT)"
       dialect_templates:
+        databricks: "CAST({0} / NULLIF({1}, 0) AS BIGINT)"
         tsql: "CAST({0} / NULLIF({1}, 0) AS BIGINT)"
         sqlite: "CAST({0} / NULLIF({1}, 0) AS INTEGER)"
     tier: stable

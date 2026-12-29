@@ -28,6 +28,12 @@ class Shown(unittest.TestCase):
         self.assertIs(shown.agrees(1.234, '1.234', mark=','), False)
         self.check((.005, '0.5%', True), (.5, '0.5%', None), (50, '50%', True))
 
+    def test_infinity_is_written_as_power_bi_writes_it(self):
+        infinity = float('inf')
+        self.check((infinity, 'Infinity', True), (infinity, '∞', True), (infinity, '-Infinity', False), (-infinity, '-Infinity', True), (-infinity, 'Infinity', False),
+                   ('inf', 'Infinity', True), (float('nan'), 'Infinity', False), (float('nan'), 'NaN', True), (infinity, '5', False), (5, 'Infinity', None))
+        self.assertEqual([shown.plainly(value) for value in (infinity, -infinity, float('nan'), 'inf', 'Paid', None)], ['Infinity', '-Infinity', 'NaN', 'Infinity', 'Paid', 'nothing'])
+
     def test_many_spaces_cost_no_time(self):
         """A shown number is text from a report, and 400 spaces in it took ten seconds."""
         started = time.monotonic()

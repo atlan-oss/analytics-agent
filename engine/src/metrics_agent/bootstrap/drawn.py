@@ -140,7 +140,9 @@ def _table(chart):
 
 
 def _chart(chart):
-    parts, kind = chart.get('parts') or [], chart.get('kind')
+    kind = chart.get('kind')
+    # Infinity, from a division by zero, is written and not drawn.
+    parts = [p if p.get('value') is None or abs(p['value']) < float('inf') else {**p, 'value': None} for p in chart.get('parts') or []]
     chart = {**chart, 'parts': parts}
     if not parts:
         picture, table = '' if chart.get('note') or chart.get('status') else '<p>Nothing to show.</p>', ''

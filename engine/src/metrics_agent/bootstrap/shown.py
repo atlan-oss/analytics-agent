@@ -118,7 +118,7 @@ def agrees(ours, seen, mark=None, share=None, slack=1e-9):
     # Without a format, a match to the unscaled percent is certain only beyond the fraction range.
     can_mean = _readings(seen, mark, share, whole_percent=number is not None and abs(number) > 1)
     if number is not None and not math.isfinite(number):
-        return str(seen).strip().lower() in ("infinity", "∞")
+        return str(seen).strip().lower().replace("−", "-").replace("∞", "infinity") == plainly(number).lower()
     if number is None or not can_mean:
         return False if ours is None and can_mean else None
     same = [sure for value, near, sure in can_mean
@@ -132,8 +132,10 @@ def plainly(value, number_format=None):
     if type(value) is int:
         return f"{value * 100:,}%" if share else f"{value:,}"
     number = as_number(value)
-    if number is None or not math.isfinite(number):
+    if number is None:
         return "nothing" if value is None else str(value)
+    if not math.isfinite(number):
+        return "NaN" if number != number else "Infinity" if number > 0 else "-Infinity"
     number = number * 100 if share else number
     decimals = 1 if share else 2 if abs(number) >= 1 or not number else 3 - math.floor(math.log10(abs(number)))
     text = f"{number:,.{decimals}f}"

@@ -42,6 +42,9 @@ def source_kind(path):
     if suffix in ('.jsonl', '.json', '.csv') and any(
             s in str(path).lower() for s in ('history', 'querylog', 'query_log')):
         return 'query_history'
+    # An export under a name of the person's own. A CSV called "queries" can be a table of data, so it needs "past".
+    if suffix == '.jsonl' and 'queries' in name or suffix in ('.json', '.csv') and re.search(r'past[ _-]?quer', name):
+        return 'query_history'
     if suffix == '.sql':
         return 'saved_sql'
     if name == 'rowsets.json':

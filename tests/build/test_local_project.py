@@ -18,6 +18,7 @@ from project import Project
 import local_data
 import local_prepare
 import context_contracts as mine
+from source_inventory import source_kind
 from trident.powerbi_file import inspect_file, measure_type
 
 HAS_DUCKDB = importlib.util.find_spec('duckdb') is not None
@@ -166,6 +167,13 @@ class LocalProject(unittest.TestCase):
         self.assertFalse((self.run.context / 'shapes.jsonl').exists())
         self.assertEqual(mine._records({'SQL': 'SELECT 1', 'EXEC': 2})[0]['EXEC'], 2)
         self.assertEqual(mine._records({'content': [{'type': 'text', 'text': '{"sql":"SELECT 2"}'}]})[0]['sql'], 'SELECT 2')
+
+    def test_an_export_of_queries_is_found_by_its_name(self):
+        # A real build of 2026-12-29 had queries.jsonl beside its database and was told that there are no past queries.
+        for name in ('queries.jsonl', 'past-queries.csv', 'Past queries.json'):
+            self.assertEqual(source_kind(name), 'query_history', name)
+        for name in ('queries.csv', 'events.jsonl', 'customer_queries.csv'):   # a table of data can have this name
+            self.assertNotEqual(source_kind(name), 'query_history', name)
 
     def test_history_only_and_model_only_need_no_other_source(self):
         (self.estate / 'model.bim').write_text(json.dumps(model()))

@@ -165,9 +165,9 @@ rules:
       template: "ROUND({0}, {1})"
       # Postgres rounds a DOUBLE PRECISION to whole numbers only.
       dialect_templates: {postgres: "ROUND(CAST({0} AS NUMERIC), {1})"}
-      # A tie, such as 23 / 40, can be just below itself as a floating-point number, and Snowflake's ROUND then goes down.
+      # A tie, such as 23 / 40, can be just below itself as a floating-point number, and Snowflake's ROUND may then go down.
       # Power BI rounds the decimal (seen live: ROUND(1.005, 2) is 1.01).
-      divided: {snowflake: "CAST({0} AS DECIMAL(38, 12))"}
+      divided: {snowflake: "CAST({0} AS DECIMAL(38, 12))", databricks: "CAST({0} AS DECIMAL(38, 12))"}
     tier: stable
     evidence: dax
     note: DAX ROUND always takes the digit count; half away from zero in both DAX and Snowflake.
@@ -1930,7 +1930,7 @@ rules:
     emit:
       template: "ROUND({0}, {1})"
       dialect_templates: {postgres: "ROUND(CAST({0} AS NUMERIC), {1})"}
-      divided: {snowflake: "CAST({0} AS DECIMAL(38, 12))"}
+      divided: {snowflake: "CAST({0} AS DECIMAL(38, 12))", databricks: "CAST({0} AS DECIMAL(38, 12))"}
       defaults: {"1": "0"}
     tier: stable
     evidence: tableau-calc

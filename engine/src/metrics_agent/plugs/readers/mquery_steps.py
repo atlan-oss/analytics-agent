@@ -2776,8 +2776,8 @@ def round_even(x: str, digits: int, dialect: str | None) -> str:
     if form is None:
         raise Refused(f"rounding half to even, which the reader does not write in "
                       f"{dialect or 'an unknown dialect'}")
-    if dialect == "snowflake" and "AS DOUBLE)" in x:
-        # Its ROUND takes a rounding mode for decimals only, and a division is in floating-point numbers.
+    if dialect in ("snowflake", "databricks") and "AS DOUBLE)" in x:
+        # A division is in floating-point numbers. Snowflake's ROUND takes a rounding mode for decimals only, and a tie is exact as a decimal.
         x = f"CAST({x} AS DECIMAL(38, 12))"
     return form.format(x=x, d=digits, p=_num_literal(Decimal(10) ** digits))
 

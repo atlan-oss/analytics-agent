@@ -276,6 +276,16 @@ class Databricks(unittest.TestCase):
     """A decimal divided by a decimal stays a decimal there, and its scale is cut down to six when the digits run out (Databricks' page on `/`, Spark's
     migration guide on decimal operations). AVG keeps four decimals more than the column (Databricks' page on `avg`). All read 29 December 2026."""
 
+    def test_a_rounded_division_is_a_decimal(self):
+        """As on Snowflake: 23 / 40 is a tie as a decimal, and just below one as a floating-point number."""
+        for formula, language in (("ROUND(DIVIDE(SUM(sales[q]),SUM(sales[p])),2)", "dax"), ("ROUND(AVG([q]) / 40, 2)", "tableau-calc")):
+            made = bicompile.compile_unit({"unit_id": "u", "warehouse_tables": ["sales"], "group_by": [], "measures": [{"name": "answer", "formula": formula, "formula_language": language}], "filters": [], "top_n": None, "join_graph": []},
+                                          RULES, "databricks", columns={"sales": {"q", "p"}})
+            self.assertIn("ROUND(CAST(", made.sql)
+            self.assertIn("AS DECIMAL(38, 12)), 2)", made.sql)
+        read = read_table(m('Added = Table.AddColumn(T, "part", each Number.Round([ORDER_ID] / 4, 1))'), columns=[*COLS, ("part", "double")], dialect="databricks")
+        self.assertRegex(read.sql, r"BROUND\(CAST\(.*AS DECIMAL\(38, 12\)\), 1\)")
+
     def test_it_divides_in_floating_point(self):
         for formula, language in (("DIVIDE(SUM(sales[q]),SUM(sales[p]))", "dax"), ("AVERAGE(sales[q])", "dax"), ("SUM([q]) / SUM([p])", "tableau-calc"), ("AVG([q])", "tableau-calc")):
             with self.subTest(formula):

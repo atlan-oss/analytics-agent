@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / "skills/analytics-build/scripts"
+SCRIPTS = ROOT / "skills/build/scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "skills/metrics-generation"))
 sys.path.insert(0, str(Path(__file__).parent / "dashboard_cases"))

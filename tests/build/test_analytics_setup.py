@@ -185,7 +185,7 @@ class Setup(unittest.TestCase):
         before = self.path.read_bytes()
         self.run_uv.return_value = MISS
         missing = self.cli("--status", code=2)
-        self.assertIn("/analytics-agent:setup", missing["reason"])
+        self.assertIn("Use the setup skill of Analytics Agent", missing["reason"])
         self.assertIn("pbix", missing["reason"])
         self.assertIn("--offline", self.commands()[-1])
         failed = self.cli("--apply", "pbix", code=2)
@@ -339,7 +339,7 @@ class Update(unittest.TestCase):
         self.setup("--apply", "duckdb")
         self.update()
         with contextlib.redirect_stderr(io.StringIO()) as said:
-            argv = runtime.command(PLUGIN / "skills/analytics-build/scripts/local_data.py", [], ["duckdb"])
+            argv = runtime.command(PLUGIN / "skills/build/scripts/local_data.py", [], ["duckdb"])
         self.assertEqual(self.downloads(), [["core", "duckdb"]])
         self.assertIn("from PyPI and GitHub", said.getvalue())
         self.assertIn("--offline", argv)
@@ -357,7 +357,7 @@ class Update(unittest.TestCase):
         self.setup("--apply", "snowflake")
         self.update()
         with mock.patch.object(runtime, "source_names", return_value={"PyPI", "GitHub", "mirror.example"}):
-            self.assertIn("/analytics-agent:setup", self.launch("duckdb")[0])
+            self.assertIn("Use the setup skill of Analytics Agent", self.launch("duckdb")[0])
             self.assertEqual(self.downloads(), [])
             self.setup("--apply", "pbix")   # A yes to the new source for one tool does not cover the others.
             self.setup("--apply", "demo")
@@ -411,7 +411,7 @@ class Update(unittest.TestCase):
                 self.path.write_text(json.dumps({**good, **change}))
                 self.pins.return_value = "second"
                 self.calls.clear()
-                self.assertIn("/analytics-agent:setup", self.launch("duckdb")[0])
+                self.assertIn("Use the setup skill of Analytics Agent", self.launch("duckdb")[0])
                 self.assertEqual(self.setup("--check", "duckdb")["status"], "plan")
                 self.assertEqual(self.downloads(), [])
 
@@ -469,16 +469,16 @@ class SetupBoundary(unittest.TestCase):
                 text = " ".join(path.read_text(encoding="utf-8").split())
                 self.assertNotIn("atlan://defaults/skills", text)
                 self.assertNotRegex(text, r"(?i)skill directory fetched .*?through MCP")
-        build = PLUGIN / "skills/analytics-build"
+        build = PLUGIN / "skills/build"
         for path in (build / "SKILL.md", build / "references/project-conventions.md"):
             self.assertIn("refresh the plugin", path.read_text(encoding="utf-8"))
 
     def test_only_explicit_setup_uses_cache_preparation(self):
         text = (SKILL / "SKILL.md").read_text()
         frontmatter = text.split("---", 2)[1]
-        self.assertIn("disable-model-invocation: true", frontmatter)
-        self.assertIn("user-invocable: true", frontmatter)
-        self.assertIn("allow_implicit_invocation: false", (SKILL / "agents/openai.yaml").read_text())
+        self.assertNotIn("disable-model-invocation: true", frontmatter)
+        self.assertIn("user-invocable: false", frontmatter)
+        self.assertNotIn("allow_implicit_invocation: false", (SKILL / "agents/openai.yaml").read_text())
         for path in (PLUGIN / "skills").rglob("*.py"):
             source = path.read_text(encoding="utf-8")
             if path != SCRIPT:
@@ -491,13 +491,12 @@ class SetupBoundary(unittest.TestCase):
 
     def test_setup_opens_with_one_plan_and_never_requires_an_argument(self):
         readme = (PLUGIN / "README.md").read_text()
-        self.assertIn("Type `/analytics-agent:setup`", readme)
+        self.assertIn('Say "set up Analytics Agent"', readme)
         self.assertNotIn("`core`", readme)
         self.assertIn("PyPI", readme)
         for path in [PLUGIN / "README.md", *(PLUGIN / "skills").rglob("*.md")]:
             with self.subTest(path=path.relative_to(PLUGIN)):
-                self.assertNotRegex(path.read_text(), r"/analytics-agent:setup +(?:core|demo|duckdb|pbix|"
-                                    r"powerbi|databricks|snowflake|postgres|all|status)\b")
+                self.assertNotRegex(path.read_text(), r"/analytics-agent:setup\b")
         skill = (SKILL / "SKILL.md").read_text()
         plan, flow = skill.split("Shall I start?", 1)
         for item in ("before any tool call", "dependencies", "warehouse connections",
@@ -512,7 +511,7 @@ class SetupBoundary(unittest.TestCase):
         self.assertIn("On decline or cancellation, stop", flow)
         self.assertIn("Show the package list, source and approximate download size", " ".join(flow.split()))
         self.assertIn("after a plugin update", " ".join(flow.split()))
-        self.assertIn("after a plugin update", " ".join(readme.split()))
+        self.assertIn("After an update of the plugin, it can fetch the new versions of what you agreed to", " ".join(readme.split()))
         self.assertIn("download approval never grants source access", " ".join(flow.split()))
 
     def test_setup_survey_is_a_listing_not_a_project_or_warehouse_read(self):

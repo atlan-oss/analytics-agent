@@ -1,0 +1,53 @@
+import re
+import unittest
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / 'skills'
+
+
+class SkillGuides(unittest.TestCase):
+    def test_only_four_skills_are_user_invocable(self):
+        visible = set()
+        for path in SKILLS.glob('*/SKILL.md'):
+            _, frontmatter, _ = path.read_text(encoding='utf-8').split('---', 2)
+            fields = dict(line.split(': ', 1) for line in frontmatter.strip().splitlines())
+            self.assertEqual(path.parent.name, fields['name'])
+            if fields.get('user-invocable') != 'false':
+                visible.add(fields['name'])
+            else:
+                self.assertNotEqual('true', fields.get('disable-model-invocation'))
+        self.assertEqual({'ask', 'build', 'demo', 'check'}, visible)
+
+    def test_links_and_script_paths_exist(self):
+        guides = [ROOT / 'README.md', ROOT / 'CONTRIBUTING.md']
+        for skill in SKILLS.iterdir():
+            guides.extend([skill / 'SKILL.md', *skill.glob('references/**/*.md')])
+        problems = []
+        folders = {'ask-dir': 'ask', 'this skill\'s folder': 'ask', 'build-dir': 'build',
+                   'check-dir': 'check', 'evals-dir': 'eval-generation', 'metrics-dir': 'metrics-generation'}
+        for guide in guides:
+            text = guide.read_text(encoding='utf-8')
+            skill = next((folder for folder in guide.parents if folder.parent == SKILLS), None)
+            for link in re.findall(r'\]\(([^)\s]+)\)', text):
+                url = urlsplit(link)
+                if not (url.scheme or url.netloc) and url.path:
+                    if not (guide.parent / unquote(url.path)).exists():
+                        problems.append(f'{guide.relative_to(ROOT)}: {link}')
+            for path in re.findall(r'(?<![\w/])(?:<[^<>\n]+>/scripts/|skills/|(?:\.\.?/)*scripts/)[\w/.-]+\.py\b', text):
+                if path.startswith('<'):
+                    alias, _, rest = path[1:].partition('>/')
+                    base = skill if alias == 'skill-dir' else SKILLS / folders.get(alias, alias)
+                    target = base / rest
+                elif path.startswith(('./', '../')):
+                    target = guide.parent / path
+                elif path.startswith('skills/'):
+                    target = ROOT / path
+                else:
+                    # Bare helper names are relative to the skill that ships the script.
+                    targets = [folder / path for folder in SKILLS.iterdir()]
+                    target = next((candidate for candidate in targets if candidate.is_file()), ROOT / path)
+                if not target.is_file():
+                    problems.append(f'{guide.relative_to(ROOT)}: {path}')
+        self.assertEqual([], problems)

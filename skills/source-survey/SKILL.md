@@ -1,6 +1,7 @@
 ---
 name: source-survey
-description: "Analytics Agent: see what a warehouse, folder or dashboard holds: connections, key tables, what a source covers, metric names. Use when asked what data exists, which tables to use, or if a source works. Not for building metrics (metrics-generation)."
+description: "See what a warehouse, folder or dashboard holds: connections, key tables, what a source covers, metric names. Use when asked what data exists, which tables to use, or if a source works. Not for building metrics (build)."
+user-invocable: false
 ---
 
 # Survey a source and check it is ready
@@ -8,10 +9,10 @@ description: "Analytics Agent: see what a warehouse, folder or dashboard holds: 
 Read only the selected sources. Never write to Atlan or author metrics. A person can
 call this skill directly or another skill can request a specific check.
 
-Read [shared conventions](../analytics-build/references/conventions.md) first: privacy,
+Read [shared conventions](../build/references/conventions.md) first: privacy,
 read-only SQL and status reporting apply. `PROJECT` means
 `python3 "<build-dir>/scripts/project.py" --run-dir "<run-dir>"`, where `<build-dir>` is the
-`analytics-build` skill's directory beside this one (`${CLAUDE_PLUGIN_ROOT}/skills/analytics-build`
+`build` skill's directory beside this one (`${CLAUDE_PLUGIN_ROOT}/skills/build`
 in Claude Code). Run each command as written, the whole command in the call itself, never kept in a shell variable.
 
 ## Access boundaries
@@ -36,7 +37,7 @@ tools. The connection is untested, so I can't confirm access to your tables."
   If they want to find sources in a folder, use `files`. Only use `inventory` to analyze
   the contents they asked to read. For a missing source ask "Which warehouse, folder
   or dashboard should I look at?" Stop after the requested result. If they then want
-  metrics, hand to `analytics-build`.
+  metrics, hand to `build`.
 
 ## Operations
 
@@ -94,14 +95,14 @@ The person commits to names, so a wrong focus costs one question and not a gener
 | --- | --- | --- |
 | `ready` | Sources are readable and, for answers, released context or an executor exists | "Ready" |
 | `partial` | Some coverage is held: a missing export, an untested executor, a sign-in not yet done | "Partly ready: <what's missing>. Next: <the one step that unblocks it>." |
-| `none` | No readable source and no published context | "Not ready: I have no readable source or confirmed published context. Next: try the demo, which shows how this works on made-up data." (`analytics-demo`) |
+| `none` | No readable source and no published context | "Not ready: I have no readable source or confirmed published context. Next: try the demo, which shows how this works on made-up data." (`demo`) |
 
 Return the value (`ready`, `partial` or `none`) to a caller. Show the person only its wording.
 
 Check only what the caller's goal needs: source access from the inventory; data execution
 through `connect` only when live numbers are needed; Atlan access only for an explicitly selected Atlan
 destination or answer source, with a failed read following
-[connection recovery](../analytics-build/references/auth-recovery.md).
+[connection recovery](../build/references/auth-recovery.md).
 
 **Buildable is part of readiness, within the approved scope.** A report can be
 built from only when the tables it reads exist somewhere a rule can run: a reachable

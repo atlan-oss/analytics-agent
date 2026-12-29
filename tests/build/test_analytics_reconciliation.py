@@ -7,7 +7,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/analytics-build/scripts'
+SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import context_contracts as mine
 

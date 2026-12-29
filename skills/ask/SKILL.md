@@ -24,7 +24,7 @@ data and confirmed rules are kept in the folder it runs from, and an update woul
 ## Questions from a guided build
 
 When a build or accuracy check passes its prepared run and a question, use the
-[run's checked definitions](../analytics-build/references/retrieval.md) and its selected
+[run's checked definitions](../build/references/retrieval.md) and its selected
 data source. Keep that run's existing access decisions and perform a fresh read-only query.
 Use the normal steps below for other questions, with the same answer card and text.
 

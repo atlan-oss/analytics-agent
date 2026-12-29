@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 import zipfile
 
-spec=importlib.util.spec_from_file_location('file_inspector',Path(__file__).resolve().parents[3]/'skills/analytics-build/scripts/dashboard_runtime/scripts/inspect_powerbi.py')
+spec=importlib.util.spec_from_file_location('file_inspector',Path(__file__).resolve().parents[3]/'skills/build/scripts/dashboard_runtime/scripts/inspect_powerbi.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 
 class FileInventory(unittest.TestCase):
@@ -75,7 +75,7 @@ class FileInventory(unittest.TestCase):
             run.assert_called_once()
             self.assertIn('--offline', run.call_args.args[0])
             self.assertEqual(result['binary_status'], 'runtime_network')
-            self.assertIn('Power BI files (.pbix). Type /analytics-agent:setup,', result['next_step'])
+            self.assertIn('Power BI files (.pbix). Use the setup skill of Analytics Agent,', result['next_step'])
             self.assertNotIn('private index', json.dumps(result))
             self.assertEqual(result['pages'][0]['name'], 'Overview')
             self.assertFalse(result['model_metadata_available'])

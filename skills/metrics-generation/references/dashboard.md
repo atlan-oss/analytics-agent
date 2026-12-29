@@ -12,7 +12,7 @@ reuse the user's source, scope, mappings, destination and business focus.
 
 Use the existing publisher on completed engine exports. Read [publication](metrics/publish.md)
 for reconciliation, authorization, release and readback. Local previews stay provisional.
-Keep SQL execution and dashboard parity distinct. Use the shared [presentation flow](../../analytics-build/references/setup/presentation.md)
+Keep SQL execution and dashboard parity distinct. Use the shared [presentation flow](../../build/references/setup/presentation.md)
 for the collection review, progress and ready handoff.
 
 Subsequent questions use `ask`, complete released definitions and fresh

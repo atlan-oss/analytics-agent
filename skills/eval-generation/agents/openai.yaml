@@ -2,10 +2,3 @@ interface:
   display_name: "Eval Generation"
   short_description: "Write test questions, with known answers, from what your team asks"
   default_prompt: "Use $eval-generation to write test questions for our agent from what our team already asks."
-dependencies:
-  tools:
-    - type: "mcp"
-      value: "atlan"
-      description: "Atlan's MCP server, signed in with OAuth"
-      transport: "streamable_http"
-      url: "https://api.atlan.com/mcp"

@@ -46,7 +46,7 @@ from kit.source import DemoError, add_sample, on_offer, open_demo, requests  # n
 from kit.metrics import configure_metrics, edit, step_metrics  # noqa: E402
 from kit.milestone import show_milestone  # noqa: E402
 from kit.answers import record_answer  # noqa: E402
-from project import ProjectError  # noqa: E402  (analytics-build's error, raised through the kit modules)
+from project import ProjectError  # noqa: E402  (build's error, raised through the kit modules)
 
 
 # ---------- the command line: <noun> <verb> ----------

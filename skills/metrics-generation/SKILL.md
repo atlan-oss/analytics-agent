@@ -1,6 +1,7 @@
 ---
 name: metrics-generation
-description: "Analytics Agent: build, test, change or save metrics and saved queries from dashboards, BI files, models or past queries (query history). Use when asked to refresh, fix, propose or publish a metric. Not for answering a data question (ask)."
+description: "Change, test, propose, publish or save metrics and saved queries. Use when asked to fix, refresh or share a metric, or when a build hands over a step. Not for a guided build (build) or a question about data (ask)."
+user-invocable: false
 ---
 
 # Generate, check, edit and save metrics
@@ -8,9 +9,9 @@ description: "Analytics Agent: build, test, change or save metrics and saved que
 A capability. It turns surveyed sources into `metric` and `sql_query` definitions, checks
 them, changes them, and saves them on this machine or to Atlan Trident. The engine lives in this
 skill's `modules/metrics/`; the plugin drives the conversation and Atlan Trident publication. A
-person can call it directly; `analytics-demo`, `analytics-build` and `ask` call it.
+person can call it directly; `demo`, `build` and `ask` call it.
 
-Read [shared conventions](../analytics-build/references/conventions.md) first: task
+Read [shared conventions](../build/references/conventions.md) first: task
 authorization, privacy, read-only SQL and status reporting apply.
 
 A helper or `ENGINE` result with `show_first` carries a chip or card the build has reached: show it
@@ -22,12 +23,12 @@ Paths:
 - `<metrics-dir>` is this skill's directory (`${CLAUDE_PLUGIN_ROOT}/skills/metrics-generation`
   in Claude Code). `ENGINE` means `python3 "<metrics-dir>/scripts/analytics_agent.py" metrics
   --runtime <runtime>`. Run each command as written, the whole command in the call itself, never kept in a shell variable.
-- `<build-dir>` is the `analytics-build` skill's directory beside it. It holds the shared
+- `<build-dir>` is the `build` skill's directory beside it. It holds the shared
   helpers: `PROJECT` is `<build-dir>/scripts/project.py` and `CONTEXT` is
   `<build-dir>/scripts/context_contracts.py`. `EDIT` is `TOOLKIT metrics edit --run-dir "<run>"`, the
   `analytics-toolkit` skill's command (load it once; it says what `TOOLKIT` is).
 
-This skill needs the complete Analytics plugin, including its sibling `analytics-build`
+This skill needs the complete Analytics plugin, including its sibling `build`
 skill. A standalone download that misses either cannot initialize the engine; refresh the
 plugin when the dispatcher reports missing module files.
 
@@ -50,7 +51,7 @@ Never probe connections to prepare a local preview or decide where to save.
 | Operation or argument | Does | Procedure |
 | --- | --- | --- |
 | `generate`, or `metrics` with a scope | Authors the selected metrics and what they depend on, with every surveyed source as context | [The metrics workflow](references/metrics.md) and [the metrics module](references/metrics-engine.md) |
-| `check` | Runs each definition on the data and records what passed, what is untested and what is held | [Build and check](../analytics-build/references/setup/build-check.md), section 4 |
+| `check` | Runs each definition on the data and records what passed, what is untested and what is held | [Build and check](../build/references/setup/build-check.md), section 4 |
 | `edit` | Changes one definition's rule, re-checks it and returns the difference | Below |
 | `save` | Keeps definitions on this machine or publishes them to a workspace, or moves saved ones to another workspace | [Publication](references/metrics/publish.md), [contracts](references/metrics/contracts.md); a move is [publication step 6](references/metrics/publish.md#6-move-to-another-workspace) |
 | `dashboard` | A Power BI or Tableau dashboard to metrics | [Dashboard through the metrics module](references/dashboard-agent.md); a saved dashboard-helper job uses [legacy readback](references/dashboard.md) |
@@ -93,7 +94,7 @@ using that definition. Its test: <test result>." ([reconciliation](references/me
 
 Trident writes use the Atlan MCP connection with the person's sign-in. If Trident tools are
 missing or sign-in is required, follow
-[connection recovery](../analytics-build/references/auth-recovery.md) and resume the save.
+[connection recovery](../build/references/auth-recovery.md) and resume the save.
 
 ## What comes back
 

@@ -214,7 +214,7 @@ def export_context(run, context, receipt, parity=None):
                              'status': 'held', 'reason': 'dashboard_parity_failed'})
             held_vq.update(card['derived_from'])
     # Use the existing publisher's checks; never relax them to accommodate the new engine.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'analytics-build/scripts'))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'build/scripts'))
     import context_contracts
     import analytics_eval
     analytics_eval.set_reviewed_values(reviewed_values(ri, run, context))

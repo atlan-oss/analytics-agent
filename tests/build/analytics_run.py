@@ -13,8 +13,8 @@ from pathlib import Path
 import tests
 
 ROOT = Path(tests.__file__).resolve().parents[1]
-SCRIPTS = ROOT / 'skills/analytics-build/scripts'
-DEMO = ROOT / 'skills/analytics-demo'
+SCRIPTS = ROOT / 'skills/build/scripts'
+DEMO = ROOT / 'skills/demo'
 
 
 def _write(path, body):

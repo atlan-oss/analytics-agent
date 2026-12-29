@@ -1,6 +1,6 @@
 """The `metrics` noun: configure the engine, step it one gate at a time, and edit one metric or saved query.
 
-The engine is metrics-generation's and the run's files are analytics-build's: both are calls into another skill,
+The engine is metrics-generation's and the run's files are build's: both are calls into another skill,
 debt that PR #275 removes."""
 import copy
 import json
@@ -11,7 +11,7 @@ from kit.flow import FlowError
 from kit.job import (ENGINE, back_to_open, call, child_refusal, current_stage, guard, jobs_dir, load_job,
                      project, reply, save_job, steps)
 from kit.milestone import chip_marks, due_chip
-# Calls into analytics-build: the run's own files, read and written through its modules.
+# Calls into build: the run's own files, read and written through its modules.
 from project import Project, ProjectError, mine, query_value  # noqa: E402  (mine: the contract a metric is checked against)
 from context_state import digest, ordinary  # noqa: E402
 import layout  # noqa: E402
@@ -238,7 +238,7 @@ def _edit_one(run_dir, asked, folder=None, evals=None, misses=None, n=None):
             asked = {**asked, **missed_words(Path(evals), [m.strip() for m in str(misses or '').split(',') if m.strip()])}
         result = edit_metric(run, asked)
         if result.get('status') == 'no_change':
-            result['next'] = ({'kind': 'skill', 'run': 'accuracy-check', 'say': (
+            result['next'] = ({'kind': 'skill', 'run': 'check', 'say': (
                 'this fix is already in place: apply the next picked fix, as job state names it with its command; with '
                 'none left, test the same questions again')} if evals else
                 back_to_open(load_job_or_none(folder), 'Nothing changed: question get the open card again.') or
@@ -253,7 +253,7 @@ def _edit_one(run_dir, asked, folder=None, evals=None, misses=None, n=None):
                 'Say so in one line, or go back to the fixes card' + (f' (question get {fixes} --options '
                 f'{Path(evals) / "fixes-ask.json"})' if fixes else '') + '.'),
                 # Then the way on (validation of the earlier review: the judgement named none).
-                'then': {'kind': 'skill', 'run': 'accuracy-check',
+                'then': {'kind': 'skill', 'run': 'check',
                          'say': 'apply the next picked fix, in order, as job state names it with its command; with '
                                 'none left, test the same questions again'}}
             return 0, result
@@ -283,7 +283,7 @@ def refused_fix(folder, ev, n=None):
     fixes = fixes_card(folder)
     card = (f'question get {fixes} --options {ev / "fixes-ask.json"}' if fixes else
             f'ask {ev / "fixes-ask.json"} again as one multiple-choice question')
-    return {'kind': 'skill', 'run': 'accuracy-check', 'say': (
+    return {'kind': 'skill', 'run': 'check', 'say': (
         'The old rule stays, and this same edit is refused again as it is. Revise this fix: correct its changes as the '
         'message says, write the fixes again with ACC fixes, then '
         + (f'metrics edit --evals {ev} --fix {n} again' if n else 'metrics edit with the corrected changes')
@@ -349,7 +349,7 @@ def check_fixes(run_dir, fixes, card):
     problem = mine.fix_problem(listed if isinstance(listed, list) else [], *_context(Project(layout.follow(run_dir))))
     if problem:
         n, reason = problem
-        raise FlowError(reason, {'kind': 'skill', 'run': 'accuracy-check', 'say': f'correct fix {n}\'s changes as the '
+        raise FlowError(reason, {'kind': 'skill', 'run': 'check', 'say': f'correct fix {n}\'s changes as the '
                                  f'reason says, write the fixes again with ACC fixes, then question get {card} with its '
                                  'output on stdin'})
 

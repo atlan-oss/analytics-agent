@@ -15,7 +15,7 @@ The engine reconciles both through the same proposal, merge, card and relationsh
   [query history](../../../source-survey/references/warehouses/query-history.md). `CONTEXT querylog` normalizes saved exports;
   the identifying-literal filter runs before the engine sees them. `PROJECT history` performs
   those capture steps for a surveyed project. The engine alone groups and mines statements.
-- **Local CSV data:** use [local preparation](../../../analytics-build/references/project.md#2-bind-data-once) for a read-only
+- **Local CSV data:** use [local preparation](../../../build/references/project.md#2-bind-data-once) for a read-only
   execution substrate. Rows and column names do not establish business metric definitions.
 - **Current saved runs:** resume with their pinned runtime; completed runs use `ENGINE export`.
   Never edit pinned inputs or reinterpret a legacy context as a completed engine run. For

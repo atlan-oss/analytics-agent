@@ -97,7 +97,7 @@ class Sources(unittest.TestCase):
         sys.path.insert(0, str(SKILLS / 'analytics-toolkit/scripts'))
         self.addCleanup(sys.path.remove, str(SKILLS / 'analytics-toolkit/scripts'))
         from kit import source
-        samples = SKILLS / 'analytics-demo/assets'
+        samples = SKILLS / 'demo/assets'
         for demo in source.demos(samples):
             with self.subTest(demo=demo):
                 shipped = source.files(samples, demo)

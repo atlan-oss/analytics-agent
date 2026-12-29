@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / 'skills/analytics-build/scripts'
+SCRIPTS = ROOT / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import analytics_eval  # noqa: E402
 import context_contracts as contracts  # noqa: E402

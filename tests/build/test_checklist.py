@@ -14,7 +14,7 @@ import analytics_ux_prototype as fixture
 import checklist
 import experience
 
-PROJECT = ROOT / 'skills/analytics-build/scripts/project.py'
+PROJECT = ROOT / 'skills/build/scripts/project.py'
 
 
 class Checklist(unittest.TestCase):

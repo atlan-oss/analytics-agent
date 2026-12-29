@@ -2,8 +2,8 @@
 
 ## Files moved
 
-- The eight guided skills live under `skills/`. Their directory names are `analytics-build`, `metrics-generation`, `eval-generation`, `accuracy-check`, `analytics-demo`, `analytics-toolkit`, `setup` and `source-survey`. They include their scripts, assets, agents and references.
-- The dashboard, retrieval and answer-check guides formerly in the old ask skill live under `skills/analytics-build/references/`. Proof labels use the verified URL when Trident provides one and the definition name otherwise.
+- The eight guided skills live under `skills/`. Their directory names are `build`, `metrics-generation`, `eval-generation`, `check`, `demo`, `analytics-toolkit`, `setup` and `source-survey`. They include their scripts, assets, agents and references.
+- The dashboard, retrieval and answer-check guides formerly in the old ask skill live under `skills/build/references/`. Proof labels use the verified URL when Trident provides one and the definition name otherwise.
 - `pyproject.toml`, `uv.lock`, `locked_runtime.py` and `runtime_check.py` are at the root. The host Python and schema copies are from `engine/src`. The engine itself is untouched.
 - Guided-build tests and synthetic fixtures live under `tests/build/`. The large box-office history is split into text files and reassembled in a temporary test directory.
 - `AGENTS.md`, `tools/check.py`, the manifests, README, privacy page and release note describe the guided flows and the build package boundary.
@@ -59,8 +59,8 @@ Source line numbers refer to the retired plugin at `e9526f4f`.
 | `analytics-ask/SKILL.md`, warehouse, SQL and explanation checks | `ask/SKILL.md` steps 4 and 5, `ask/references/warehouses.md`, and the build's `references/answer-checks.md`. |
 | `analytics-ask/SKILL.md`, proof links and answer card | `ask/SKILL.md` step 6. The build retrieval guide keeps verified links and exact release readbacks for team answers. |
 | `retrieval.md`, select a run or use a kept build | `ask.py definitions find` discovers this project's finished builds. `ask/references/built-definitions.md` chooses among checked results and keeps the recorded connection. |
-| `retrieval.md`, local exploration and released metrics and queries | `PROJECT built-answer` runs the checked definition. `analytics-build/references/retrieval.md` retains the fresh release, warehouse and local execution paths. |
-| `retrieval.md`, structured answer for an accuracy-check helper | `accuracy-check/references/run.md`. The helper answers from its assigned context variant. |
+| `retrieval.md`, local exploration and released metrics and queries | `PROJECT built-answer` runs the checked definition. `build/references/retrieval.md` retains the fresh release, warehouse and local execution paths. |
+| `retrieval.md`, structured answer for an check helper | `check/references/run.md`. The helper answers from its assigned context variant. |
 | `retrieval.md`, next question after a setup answer | The normal Ask answer keeps the single keep-rule question when it applies. Build and accuracy options remain in their own guides. |
 | `next-steps.md`, dashboard from answers | `ask/references/built-definitions.md` links to the build's dashboard guide on request. |
 | `next-steps.md`, no definition or published fit | `ask/SKILL.md` continues through the ordered sources and keeps the rule with approval. A missing release for an explicitly managed answer is still reported. |

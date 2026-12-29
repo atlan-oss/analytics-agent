@@ -15,7 +15,7 @@ from unittest import mock
 from analytics_runtime import run_probe
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / 'skills/analytics-build/scripts'
+SCRIPTS = ROOT / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / 'skills/metrics-generation'))
 from modules.metrics import driver

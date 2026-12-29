@@ -94,7 +94,7 @@ def stage_input(source, destination, source_id=None):
 def engine_identity():
     data, sha = snapshot()
     changed = ("The metric tools on this machine were changed. Run `uv cache clean atlan-analytics-engine`, then "
-               "/analytics-agent:setup to download them again.")
+               "use the setup skill of Analytics Agent, which asks before it downloads them again.")
     try:
         dist = metadata.distribution('atlan-analytics-engine')
         files = dist.files
@@ -309,7 +309,7 @@ PYTHON = locked_runtime.python_launcher()
 def batch_progress(run, gate):
     """What the person sees while a batched gate is answered: each saved file on the side page as it lands, and
     in the chat, the step's chip when the step ends."""
-    project = Path(__file__).resolve().parents[3] / 'analytics-build' / 'scripts' / 'project.py'
+    project = Path(__file__).resolve().parents[3] / 'build' / 'scripts' / 'project.py'
     if gate not in BATCHED_GATES or not project.is_file() or not (run.parent / 'run.json').is_file():
         return None
     wait = f'{PYTHON} "{project}" --run-dir "{run.parent}" drafts --engine-dir "{run.name}" --wait'

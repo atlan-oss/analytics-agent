@@ -119,7 +119,7 @@ def text_given(qid, raw, key='text'):
             # ACC result writes it: the refusal named no way on (validation of the earlier review, 2026-12-04).
             ev = Path(raw).parent
             raise FlowError(f'{qid}: {raw} is not written yet: ACC result --evals {ev} writes it.',
-                            {'kind': 'skill', 'run': 'accuracy-check',
+                            {'kind': 'skill', 'run': 'check',
                              'say': f'ACC result --evals {ev}, then question get {qid} --options {raw}'}) from None
         raise FlowError(f'{qid}: the command\'s result is not readable JSON: {error}') from None
     text = given.get(key) if isinstance(given, dict) else None
@@ -416,7 +416,7 @@ def choose(folder, option_id, evidence=None, typed=None):
     job['picks'][qid] = opt
     job.setdefault('picked_at', {})[qid] = time.time()
     job.pop('expect', None)
-    # The person's yes to the set a check shows (its card's Test), read by accuracy-check's CHECK confirm from this job
+    # The person's yes to the set a check shows (its card's Test), read by check's CHECK confirm from this job
     # file, kept until the next pick. Picking the check is not it: the owner wants one question before the set runs.
     if picked.get('effect') == 'check.yes':
         job['check_picked'] = option_id

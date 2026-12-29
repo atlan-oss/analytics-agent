@@ -83,8 +83,8 @@ class GenericSetup(unittest.TestCase):
         (self.estate / 'other.sql').write_text('SELECT 999')
         self.run.survey(self.estate)
         note = (self.run.root / 'README.md').read_text()
-        self.assertIn('analytics-build', note)
-        self.assertIn('/analytics-agent:analytics-build', note)
+        self.assertIn('build', note)
+        self.assertIn('/analytics-agent:build', note)
         self.assertEqual([s['path'] for s in self.run.survey(self.estate)['sources']], ['other.sql'], 'the note is not a source')
 
     def test_standalone_file_does_not_survey_siblings_and_reuses_inventory(self):

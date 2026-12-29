@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / 'skills/analytics-build/scripts'
+SCRIPTS = ROOT / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import publication_batches as batches
 

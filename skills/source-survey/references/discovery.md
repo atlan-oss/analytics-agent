@@ -55,7 +55,7 @@ the current folder. Never widen a listing to a parent directory.
 
 Run `python3 "<build-dir>/scripts/project.py" discover --workspace "<chosen-folder>"`
 once, with the folder as one quoted argument. If `python3` is unavailable or the host is on
-Windows, use the launch instructions from `analytics-build`'s shared conventions.
+Windows, use the launch instructions from `build`'s shared conventions.
 No run directory is needed. Report counts
 and examples of supported sources. Mention a partial listing if `limited` or any
 `omitted` count is positive. This verifies names only. It proves no content is readable.
@@ -197,7 +197,7 @@ most four use cases and twelve tables in all. Stop earlier when the suggestion i
 scoped to the confirmed tables.
 
 When no table fits, `readiness` is `none`: say "No tables matched <words>. Next: try the demo,
-which shows how this works on made-up data." (the demo is `analytics-demo`).
+which shows how this works on made-up data." (the demo is `demo`).
 
 ## `access`: can the named sources be read
 

@@ -13,7 +13,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT
-SCRIPTS = PLUGIN / 'skills/analytics-build/scripts'
+SCRIPTS = PLUGIN / 'skills/build/scripts'
 sys.path.insert(0, str(PLUGIN / 'skills/metrics-generation'))
 sys.path.insert(0, str(SCRIPTS))
 from modules.metrics import holds, driver

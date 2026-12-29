@@ -70,7 +70,7 @@ class WindowsPortabilityTests(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_tracked_text_io_names_its_encoding(self):
-        scripts = 'skills/analytics-build/scripts'
+        scripts = 'skills/build/scripts'
         engine = 'engine/src'
         allowed = {
             (f'{scripts}/context_state.py', 'self.write_text'): 'ContextState encodes UTF-8 before a binary write',
@@ -343,7 +343,7 @@ class WindowsOutput(unittest.TestCase):
 
     def test_a_reworded_question_is_read_as_utf8_where_the_pipe_default_is_a_code_page(self):
         question = 'What did Ren\u00e9 spend over \u00a31,200?'
-        script = self.SCRIPTS / 'accuracy-check/scripts/check.py'
+        script = self.SCRIPTS / 'check/scripts/check.py'
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve() / 'evals/work'
             work.mkdir(parents=True)
@@ -379,7 +379,7 @@ class WindowsOutput(unittest.TestCase):
         self.assertEqual(json.loads(done.stdout.decode('utf-8'))['mode'], '1')
 
     def test_side_page_cannot_tell_its_server_on_windows_even_with_a_ps_on_the_path(self):
-        sys.path.insert(0, str(self.SCRIPTS / 'analytics-build/scripts'))
+        sys.path.insert(0, str(self.SCRIPTS / 'build/scripts'))
         import side_page
         # Git for Windows puts a `ps` on the path whose lines never name the server's command.
         listed = subprocess.CompletedProcess([], 0, '   1234 /usr/bin/python\n', '')

@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 SKILLS = Path(__file__).resolve().parents[2] / 'skills'
-DEMO = SKILLS / 'analytics-demo'
+DEMO = SKILLS / 'demo'
 sys.path.insert(0, str(SKILLS / 'analytics-toolkit/scripts'))
 import toolkit  # noqa: E402
 from kit import job, metrics, questions  # noqa: E402

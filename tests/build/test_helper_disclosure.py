@@ -11,7 +11,7 @@ from analytics_run import ROOT, SCRIPTS
 
 PLUGIN = ROOT
 SKILLS = PLUGIN / 'skills'
-for folder in (SCRIPTS, SKILLS / 'accuracy-check/scripts', SKILLS / 'eval-generation/scripts'):
+for folder in (SCRIPTS, SKILLS / 'check/scripts', SKILLS / 'eval-generation/scripts'):
     sys.path.insert(0, str(folder))
 import check  # noqa: E402
 import scope  # noqa: E402
@@ -24,13 +24,13 @@ GO_ON_UNASKED = re.compile(
 
 class TheQuestionThatStartsHelpersNamesThem(unittest.TestCase):
     def test_the_demo_build_card_names_helpers_and_the_progress_page(self):
-        card = json.loads((SKILLS / 'analytics-demo/flow.json').read_text(encoding='utf-8'))
+        card = json.loads((SKILLS / 'demo/flow.json').read_text(encoding='utf-8'))
         text = ' '.join(self.find(card, 'demo.scope.build_from')['text'])
         self.assertIn(NAMED, text)
         self.assertIn('A page on this machine shows progress.', text)
 
     def test_the_own_data_first_card_names_helpers_and_the_progress_page(self):
-        text = ' '.join((SKILLS / 'analytics-build/references/setup/intent.md').read_text(encoding='utf-8').split())
+        text = ' '.join((SKILLS / 'build/references/setup/intent.md').read_text(encoding='utf-8').split())
         opening = text[text.index('"I\'ll ask before testing a connection'):text.index('**A card holds its own text')]
         self.assertIn(NAMED, opening)
         self.assertIn('A page on this machine shows progress.', opening)
@@ -46,7 +46,7 @@ class TheQuestionThatStartsHelpersNamesThem(unittest.TestCase):
         self.assertIn('I run the test with ' + NAMED + '.', source)
 
     def test_the_cards_that_start_a_check_on_an_existing_set_name_helpers(self):
-        source = (SKILLS / 'accuracy-check/scripts/check.py').read_text(encoding='utf-8')
+        source = (SKILLS / 'check/scripts/check.py').read_text(encoding='utf-8')
         self.assertIn('Helper agents in this chat write any new "', source)
         self.assertIn('"A helper agent in this chat answers each question fresh with metrics, "', source)
 
@@ -64,7 +64,7 @@ class TheQuestionThatStartsHelpersNamesThem(unittest.TestCase):
 
 class NothingHidesHelpersOrSkipsTheGoAhead(unittest.TestCase):
     def test_the_conventions_do_not_ban_the_word_helper_from_shown_copy(self):
-        text = (SKILLS / 'analytics-build/references/conventions.md').read_text(encoding='utf-8')
+        text = (SKILLS / 'build/references/conventions.md').read_text(encoding='utf-8')
         banned = text[text.index('How the work is done stays out of shown copy'):text.index('Helpers are named before')]
         self.assertNotRegex(banned, r'\bhelper\b')
         self.assertIn('say that in one chat line first', text)
@@ -78,8 +78,8 @@ class NothingHidesHelpersOrSkipsTheGoAhead(unittest.TestCase):
 
     def test_the_readme_says_what_starts_helpers(self):
         text = ' '.join((PLUGIN / 'README.md').read_text(encoding='utf-8').split())
-        self.assertIn('a build can use them to read sources and write the metrics', text)
-        self.assertIn('The chat says so before the first one starts.', text)
+        self.assertIn('A build or a check can use helper agents in your chat: to read sources and write metrics', text)
+        self.assertIn('It says so before the first one starts.', text)
 
     def test_the_listing_description_names_helpers(self):
         manifest = json.loads((PLUGIN / 'plugin.json').read_text(encoding='utf-8'))

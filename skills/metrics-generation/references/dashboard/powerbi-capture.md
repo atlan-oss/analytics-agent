@@ -16,7 +16,7 @@ What each browser download holds:
 
 Use the host's installed connector or documented computer-use APIs. Browser automation runs under the host's permission model. This package cannot assume a browser is installed, available or signed in.
 
-Generic talk-to-data setup uses [shared setup](../../../analytics-build/references/setup.md) for metadata-first page selection,
+Generic talk-to-data setup uses [shared setup](../../../build/references/setup.md) for metadata-first page selection,
 authorized download reuse and private run locations. This procedure remains the explicit
 dashboard-agent capture route. Neither route bypasses provider or host download permissions.
 

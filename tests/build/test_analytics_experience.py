@@ -11,7 +11,7 @@ os.environ.setdefault("ATLAN_PLUGIN_TELEMETRY", "0")  # this repository's tests 
 
 from analytics_run import stop_pages
 
-SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/analytics-build/scripts'
+SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 from context_state import ContextState, digest
 import experience

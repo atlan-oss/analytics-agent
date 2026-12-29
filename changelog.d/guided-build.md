@@ -1,3 +1,6 @@
 release: minor
 
-- Build and check metrics from a dashboard, tables or past queries. Try the demo, make test questions and open a dashboard from your answers.
+- Build your team's metrics from a dashboard, your tables or past queries (`/analytics-agent:build`). Each one is tested on your data first.
+- See how well your agent answers, on questions with known answers (`/analytics-agent:check`).
+- Try both with sample data (`/analytics-agent:demo`).
+- These need more Python packages. It shows you which, and downloads them only after you agree. Asking a question still needs none.

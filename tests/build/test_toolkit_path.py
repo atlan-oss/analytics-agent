@@ -50,7 +50,7 @@ class CheckResultsNameTheToolkit(unittest.TestCase):
         import io
         from unittest import mock
         sys.path.insert(0, str(TOOLKIT.parent))
-        sys.path.insert(0, str(TOOLKIT.parents[2] / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(TOOLKIT.parents[2] / 'check' / 'scripts'))
         import accuracy
         import check
         import kit.job
@@ -80,7 +80,7 @@ class ResultsNameTheirCommandWhole(unittest.TestCase):
         import io
         from unittest import mock
         scripts = TOOLKIT.parents[2]
-        sys.path.insert(0, str(scripts / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(scripts / 'check' / 'scripts'))
         sys.path.insert(0, str(scripts / 'eval-generation' / 'scripts'))
         import accuracy
         import check
@@ -95,7 +95,7 @@ class ResultsNameTheirCommandWhole(unittest.TestCase):
                 mock.patch.object(check, 'job_of', return_value=None), contextlib.redirect_stdout(out):
             accuracy.main(['result', '--evals', 'ev'])
         got = json.loads(out.getvalue())
-        here = (scripts / 'accuracy-check' / 'scripts').resolve()
+        here = (scripts / 'check' / 'scripts').resolve()
         self.assertEqual((got['check'], got['acc']), (f'python3 "{here / "check.py"}"', f'python3 "{here / "accuracy.py"}"'))
 
     def test_every_skill_that_defines_a_command_says_to_run_it_as_written(self):
@@ -117,7 +117,7 @@ class AnsweredScore(unittest.TestCase):
         # Validation of the earlier review (2026-12-04): after keep, ACC result's reply_line still offered fix or keep.
         import argparse
         from unittest import mock
-        sys.path.insert(0, str(TOOLKIT.parents[2] / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(TOOLKIT.parents[2] / 'check' / 'scripts'))
         import accuracy
         res = {'accuracy': 50, 'baseline': 0, 'lift': 50, 'outcome': 'ahead', 'questions': 2, 'small_set': True,
                'misses': ['b'], 'turned_around': [], 'lost': [], 'left_out': [], 'lines': {'accuracy': 'Accuracy: 50%.'}}

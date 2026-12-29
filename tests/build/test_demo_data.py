@@ -21,7 +21,7 @@ from project import Project, ProjectError, engine_table
 from context_state import resolve_run
 import local_data
 
-SKILL = fixtures.ROOT / 'skills/analytics-demo'
+SKILL = fixtures.ROOT / 'skills/demo'
 TOOLKIT = fixtures.ROOT / 'skills/analytics-toolkit'
 sys.path.insert(0, str(TOOLKIT / 'scripts'))
 import kit.answers  # noqa: E402
@@ -57,12 +57,12 @@ class BundledDemos(unittest.TestCase):
 
     def test_own_data_accuracy_never_enters_the_demo(self):
         # the earlier review review: own-data has no toolkit job for the demo's check cards.
-        text = (SKILL.parent / 'analytics-build/references/setup/accuracy.md').read_text()
-        self.assertIn('`accuracy-check`', text)
-        self.assertNotIn('analytics-demo/', text)
+        text = (SKILL.parent / 'build/references/setup/accuracy.md').read_text()
+        self.assertIn('`check`', text)
+        self.assertNotIn('demo/', text)
         self.assertNotIn('demo.check.', text)
-        skill = (SKILL.parent / 'accuracy-check/SKILL.md').read_text()
-        self.assertNotIn('analytics-demo/', skill)
+        skill = (SKILL.parent / 'check/SKILL.md').read_text()
+        self.assertNotIn('demo/', skill)
 
     def test_every_demo_has_facts_and_a_manifest(self):
         self.assertEqual(kit.source.demos(SAMPLES), ['yard'])
@@ -569,7 +569,7 @@ class DemoFlow(unittest.TestCase):
         self.assertNotIn('<', card['ask_native']['question'])
 
     def test_a_composed_card_prints_the_composing_tools_own_plain_words(self):
-        # Review of the earlier run (finding 9): the toolkit edited analytics-build's question text for plain chat by string
+        # Review of the earlier run (finding 9): the toolkit edited build's question text for plain chat by string
         # replace. The composing tool now gives both forms; the toolkit prints its plain one and edits neither.
         kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         job = kit.job.load_job(self.folder)
@@ -589,7 +589,7 @@ class DemoFlow(unittest.TestCase):
         self.assertNotIn('in Other', (TOOLKIT / 'scripts' / 'kit' / 'questions.py').read_text())
 
     def test_the_toolkit_hands_the_run_its_samples_facts_with_data(self):
-        # Review of the earlier run (finding 13): analytics-build read the facts from a file beside the run by name. The toolkit
+        # Review of the earlier run (finding 13): build read the facts from a file beside the run by name. The toolkit
         # now passes them with `--data` on every chip and on a card the flow says takes facts; the run keeps that copy.
         kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         job = kit.job.load_job(self.folder)
@@ -657,7 +657,7 @@ class DemoFlow(unittest.TestCase):
             kit.questions.choose(self.folder, 'demo.check.pick_fixes.1+2')
         picked = kit.questions.choose(self.folder, 'demo.check.pick_fixes.1')
         self.assertEqual(picked['next']['kind'], 'skill')
-        self.assertEqual(picked['next']['run'], 'accuracy-check')
+        self.assertEqual(picked['next']['run'], 'check')
 
     def test_a_score_with_misses_is_a_card_with_fix_one_or_keep(self):
         # Audit #5 (2026-12-03): a score with misses ended the turn on the model's own assembly of ACC result, and a
@@ -676,7 +676,7 @@ class DemoFlow(unittest.TestCase):
         self.assertNotIn('Reply', card['print'])
         self.assertEqual(kit.job.state(self.folder)['next_question'], 'demo.check.score', 'a resumed session lands on it')
         fix = kit.questions.choose(self.folder, 'demo.check.score.fix')
-        self.assertEqual((fix['next']['kind'], fix['next']['run']), ('skill', 'accuracy-check'))
+        self.assertEqual((fix['next']['kind'], fix['next']['run']), ('skill', 'check'))
         self.assertIn('ACC fixes', fix['next']['say'])
         kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         keep = kit.questions.choose(self.folder, 'demo.check.score', typed='Keep.')
@@ -738,7 +738,7 @@ class DemoFlow(unittest.TestCase):
         get = lambda **kw: kit.questions.get_question(self.folder, 'demo.check.after_score', **kw)  # noqa: E731
         self.assertIn('needs_free_text', get())
         self.assertEqual(get(free_text='One rule turned the answers around.')['needs_options'],
-                         "accuracy-check's ACC result (its text: the score's lines)")
+                         "check's ACC result (its text: the score's lines)")
         card = get(free_text='One rule turned the answers around.', options=str(result))
         self.assertTrue(card['ask_native']['question'].startswith(
             'Accuracy: 88%.\nUp from 63% before the fix.\nOne rule turned the answers around.\n\nWhat would you like'))
@@ -950,7 +950,7 @@ class DemoFlow(unittest.TestCase):
             'kind': 'reference', 'run': 'skills/ask/references/dashboard.md'}
         self.assertTrue(any('hand off to another skill by name' in p for p in kit.flow.check_flow(flow)))
         flow['questions']['demo.ask.after_answer']['options'][2]['leads_to'] = {
-            'kind': 'reference', 'run': '../analytics-ask/references/dashboard.md'}
+            'kind': 'reference', 'run': '../build/references/dashboard.md'}
         self.assertTrue(any('hand off to another skill by name' in p for p in kit.flow.check_flow(flow)))
         flow['questions']['demo.ask.after_answer']['options'][2]['leads_to'] = {'kind': 'reference', 'run': 'references/x.md'}
         self.assertEqual(kit.flow.check_flow(flow), [])
@@ -1080,7 +1080,7 @@ class DemoFlow(unittest.TestCase):
                         self.assertTrue((skills / m['run'] / 'SKILL.md').is_file(), f"{path}: no skill {m['run']}")
 
     def test_a_shared_move_is_written_once_and_resolved_on_load(self):
-        # the earlier review design review #7: the accuracy-check move was copied word for word into two options.
+        # the earlier review design review #7: the check move was copied word for word into two options.
         self.assertEqual((SKILL / 'flow.json').read_text().count("Check this demo's run: CHECK start"), 1)
         raw = json.loads((SKILL / 'flow.json').read_text())
         next(o for o in raw['questions']['demo.ask.after_answer']['options'] if o['id'] == 'check')['leads_to'] = \
@@ -1196,7 +1196,7 @@ class DemoFlow(unittest.TestCase):
         self.assertEqual(job['expect'], 'demo.check.run_set')
         self.assertNotIn('check_picked', job, 'picking the check is not the yes to the set')
         picked = kit.questions.choose(self.folder, 'demo.check.run_set.test')
-        self.assertEqual((picked['next']['kind'], picked['next']['run']), ('skill', 'accuracy-check'))
+        self.assertEqual((picked['next']['kind'], picked['next']['run']), ('skill', 'check'))
         self.assertEqual(kit.job.load_job(self.folder)['check_picked'], 'demo.check.run_set.test')
         job = kit.job.load_job(self.folder)
         job['given']['demo.check.pick_fixes'] = ['1', 'keep']
@@ -1249,7 +1249,7 @@ class DemoFlow(unittest.TestCase):
         self.assertEqual([o['id'] for o in card['options']], ['demo.check.pick_set.existing', 'demo.check.pick_set.new'])
         picked = kit.questions.choose(self.folder, 'demo.check.pick_set.existing')
         self.assertEqual(kit.job.load_job(self.folder)['check_picked'], 'demo.check.pick_set.existing')
-        self.assertEqual((picked['next']['kind'], picked['next']['run']), ('skill', 'accuracy-check'))
+        self.assertEqual((picked['next']['kind'], picked['next']['run']), ('skill', 'check'))
         self.assertIn('load_command', picked['next']['say'])
         self.assertIn('CHECK confirm', picked['next']['say'])
 
@@ -1288,9 +1288,9 @@ class DemoFlow(unittest.TestCase):
         # it ticked by another step. "Check your test questions" is done by the step that writes and shows the
         # questions, as on main.
         flow = json.loads((SKILL / 'flow.json').read_text())
-        self.assertEqual(flow['tasks']['demo.task.check_questions']['done_by'], 'skill:accuracy-check CHECK load')
+        self.assertEqual(flow['tasks']['demo.task.check_questions']['done_by'], 'skill:check CHECK load')
         self.assertEqual(kit.flow.check_flow(flow), [])
-        for dangling in ('question:demo.check.nope', 'command:metrics bake', 'skill:accuracy-check CHECK nope',
+        for dangling in ('question:demo.check.nope', 'command:metrics bake', 'skill:check CHECK nope',
                          'skill:no-such-skill CHECK load', None):
             broken = copy.deepcopy(flow)
             if dangling is None:
@@ -1589,7 +1589,7 @@ class DemoFlow(unittest.TestCase):
         # Codex final round 5, the earlier review (2026-12-03), turn 9: `ACC fixes` wrote a fix whose example had no
         # `source`; only the fixes card refused it ("the toolkit refused the expected card"). The check runs where the
         # fixes are written, against the run's metrics, and names the fix and the error.
-        sys.path.insert(0, str(SKILL.parent / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(SKILL.parent / 'check' / 'scripts'))
         import accuracy
         import argparse
         from context_contracts import METRIC_SPEC
@@ -1615,7 +1615,7 @@ class DemoFlow(unittest.TestCase):
                     mock.patch('check.job_of', return_value={'run_dir': str(run)}):
                 return accuracy.cmd_fixes(argparse.Namespace(evals=str(ev), file=str(given), workspace=None))
         with self.assertRaises(accuracy.Blocked) as refused:
-            write({'sql': 'SELECT 1', 'source': 'accuracy-check', 'group_by': ['Order Month']})
+            write({'sql': 'SELECT 1', 'source': 'check', 'group_by': ['Order Month']})
         self.assertIn("Fix 1 would fail its test on Net Revenue: definition.examples[0].group_by names 'Order Month'",
                       str(refused.exception))
         # Walk at 75db274a (2026-12-04): the refusal names the dimensions the metric declares, the way on
@@ -1647,7 +1647,7 @@ class DemoFlow(unittest.TestCase):
         self.assertIsNone(fix_problem([{**fix, 'kind': 'metric', 'metric': 'sales-by-month'}], metrics, queries))
 
     def test_the_fixes_card_is_composed_in_code(self):
-        sys.path.insert(0, str(SKILL.parent / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(SKILL.parent / 'check' / 'scripts'))
         import accuracy
         ask = accuracy.fixes_ask([
             {'kind': 'metric', 'metric': 'Net revenue', 'misses': [3], 'why': 'Refunds counted.', 'rule_now': 'all orders',
@@ -1659,7 +1659,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_the_score_workspace_card_takes_its_wording_from_the_flow_and_its_options_from_the_list(self):
         # Desktop session, the earlier review: the workspace question is a fixed card; CHECK workspaces gives its options
-        sys.path.insert(0, str(SKILL.parent / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(SKILL.parent / 'check' / 'scripts'))
         import check
         flow = json.loads((SKILL / 'flow.json').read_text())
         import argparse
@@ -1692,7 +1692,7 @@ class DemoFlow(unittest.TestCase):
         self.assertIn(got['question'], card['print'])
         self.assertEqual(card['ask_native']['options'], got['options'])
         chosen = kit.questions.choose(self.folder, card['options'][1]['id'])
-        self.assertEqual((chosen['next']['kind'], chosen['next']['run']), ('skill', 'accuracy-check'))
+        self.assertEqual((chosen['next']['kind'], chosen['next']['run']), ('skill', 'check'))
         self.assertIn("explicit choice", chosen['next']['say'])
 
     def test_the_workspace_card_keeps_a_way_back_and_a_pick_needs_its_card_open(self):
@@ -1717,7 +1717,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_the_score_and_the_set_carry_their_fixed_copy(self):
         # the earlier review review: the reply line and the set's chat message were prose in the demo's accuracy.md.
-        sys.path.insert(0, str(SKILL.parent / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(SKILL.parent / 'check' / 'scripts'))
         import accuracy
         import check
         self.assertEqual(accuracy.reply_line(0), '')
@@ -1740,7 +1740,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_the_checks_items_come_from_the_flow_with_statuses_from_its_folder(self):
         # Audit #13 (2026-12-03): in the check the toolkit's tracker listed nothing (the run's checklist holds the build's
-        # items only), and accuracy-check carried its own copy of the wording. The items are the flow's, each status
+        # items only), and check carried its own copy of the wording. The items are the flow's, each status
         # from what completes it: a pick, or its command's mark in the check's folder.
         run = self.folder / '.atlan-analytics' / 'run_x'
         run.mkdir(parents=True)
@@ -1808,7 +1808,7 @@ class DemoFlow(unittest.TestCase):
         (ev / 'hillclimb' / 'baseline').mkdir(parents=True)
         (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n')
         resumed = kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
-        self.assertEqual((resumed['next']['kind'], resumed['next']['run']), ('skill', 'accuracy-check'))
+        self.assertEqual((resumed['next']['kind'], resumed['next']['run']), ('skill', 'check'))
         # A new session's helpers are gone: both passes start again (validation of the earlier review, 2026-12-03, r40).
         self.assertIn('EVAL todo', resumed['next']['say'])
         self.assertIn('both passes', resumed['next']['say'])
@@ -1846,7 +1846,7 @@ class DemoFlow(unittest.TestCase):
         st = kit.job.state(self.folder)
         self.assertIsNone(st['next_question'], 'no card while the set runs')
         moved = kit.job.next_move(kit.job.load_job(self.folder), st)
-        self.assertEqual((moved['kind'], moved['run']), ('skill', 'accuracy-check'))
+        self.assertEqual((moved['kind'], moved['run']), ('skill', 'check'))
         self.assertNotIn('demo.ask.after_answer', json.dumps(moved))
         resumed = kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         self.assertIn('A new session: put the whole tracker', resumed['state']['tasks'])

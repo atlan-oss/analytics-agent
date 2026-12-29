@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check or update the scripts a plugin ships before the engine is installed."""
 import argparse
-from importlib import metadata
+from importlib import metadata, util
 from pathlib import Path
 import re
 
@@ -21,7 +21,7 @@ def copies(root):
     if (root / 'skills/setup/scripts').is_dir():
         paths.update((name, Path(name)) for name in RUNTIME)
         paths['prepare.py'] = Path('skills/setup/scripts/prepare.py')
-        paths['shown.py'] = Path('skills/analytics-build/scripts/shown.py')
+        paths['shown.py'] = Path('skills/build/scripts/shown.py')
     return paths
 
 
@@ -29,6 +29,11 @@ def source(root):
     local = root / 'engine/src' / BOOTSTRAP
     if local.is_dir():
         return local
+    engine = util.find_spec('metrics_agent')
+    if engine and engine.origin:
+        package = Path(engine.origin).resolve().parent
+        if package.parent.name == 'src' and (package / 'bootstrap').is_dir():
+            return package / 'bootstrap'
     lock = (root / 'uv.lock').read_text(encoding='utf-8')
     for package in re.split(r'^\[\[package\]\]\s*$', lock, flags=re.M)[1:]:
         if re.search(rf'^name = "{ENGINE}"$', package, re.M):

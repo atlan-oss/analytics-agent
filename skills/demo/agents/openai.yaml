@@ -1,0 +1,4 @@
+interface:
+  display_name: "Try the demo"
+  short_description: "The whole path on sample data: build, ask, check"
+  default_prompt: "Use $demo to show me how this works on a sample use case."

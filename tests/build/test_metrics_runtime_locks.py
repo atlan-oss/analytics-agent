@@ -12,7 +12,7 @@ from unittest import mock
 
 PLUGIN = Path(__file__).resolve().parents[2]
 ENGINE = PLUGIN / 'skills/metrics-generation/modules/metrics/engine'
-SCRIPTS = PLUGIN / 'skills/analytics-build/scripts'
+SCRIPTS = PLUGIN / 'skills/build/scripts'
 sys.path.insert(0, str(PLUGIN))
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(PLUGIN / 'skills/metrics-generation'))
@@ -103,7 +103,7 @@ class AnalyticsLock(unittest.TestCase):
         offline_launcher = '`uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"`'
         allowed_runs = {
             'skills/analytics-toolkit/SKILL.md': [offline_launcher],
-            'skills/analytics-build/references/conventions.md': [offline_launcher],
+            'skills/build/references/conventions.md': [offline_launcher],
             'skills/metrics-generation/references/metrics-engine.md': [offline_launcher],
             'skills/setup/SKILL.md': [offline_launcher],
         }
@@ -169,7 +169,7 @@ class Launcher(unittest.TestCase):
                 call.assert_called_once()
                 self.assertIn('--offline', call.call_args.args[0])
                 self.assertIn(selection, reason)
-                self.assertIn('/analytics-agent:setup, then resume', reason)
+                self.assertIn('Use the setup skill of Analytics Agent, then resume', reason)
                 self.assertNotIn('duckdb', reason)
                 self.assertNotIn('private index', reason)
 
@@ -200,7 +200,7 @@ class Launcher(unittest.TestCase):
             local_data._call_worker({'path': 'db.duckdb'}, {}, 5)
         run.assert_called_once()
         self.assertIn('--offline', run.call_args.args[0])
-        self.assertIn('building metrics on your data. Type /analytics-agent:setup,', str(caught.exception))
+        self.assertIn('building metrics on your data. Use the setup skill of Analytics Agent,', str(caught.exception))
         self.assertNotIn('private index', str(caught.exception))
 
     def test_duckdb_falls_back_to_the_locked_project(self, _):

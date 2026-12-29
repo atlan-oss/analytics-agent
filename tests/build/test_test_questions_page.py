@@ -13,7 +13,7 @@ from unittest import mock
 from analytics_run import ROOT, SCRIPTS, make_run, stop_pages
 
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(ROOT / 'skills/accuracy-check/scripts'))
+sys.path.insert(0, str(ROOT / 'skills/check/scripts'))
 import analytics_eval  # noqa: E402
 import check  # noqa: E402
 import eval_runs  # noqa: E402

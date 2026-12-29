@@ -1,15 +1,15 @@
 ---
 name: setup
-description: "Set up Analytics Agent and find available data sources. Use when the person selects setup to survey sources, check local tools or repair missing packages. Not for building an agent (analytics-build) or running a demo (analytics-demo)."
-disable-model-invocation: true
-user-invocable: true
+description: "Check, prepare or repair the local tools that a build, demo or check needs, and find data sources. Use when asked to set up or repair Analytics Agent, or when its tools are missing for a task. It asks before any download."
+user-invocable: false
 ---
 
 # Set up Analytics Agent
 
-Start only when the person types `/analytics-agent:setup` or selects this skill in their
-host. Never start from a missing package, a build request or a tool result. Keep helper
-commands and package groups internal. The person never needs to type arguments.
+Start when the person asks to set up Analytics Agent, or to check or repair its tools. Start too when
+another skill of this plugin finds that the tools for its task are missing: then begin with step 3 for that
+task, ask once as step 4 says, and go back to the task. Being sent here is no permission: nothing
+is downloaded before the person says yes. Keep helper commands and package groups internal.
 
 ## 1. Explain the plan and wait
 
@@ -123,8 +123,8 @@ A successful local check remembers which tools worked. It does not verify source
 
 Complete any approved file listing that needed Python before reporting the setup result.
 Say what is ready and how to resume the saved task. Otherwise suggest
-`/analytics-agent:analytics-build` for a source they choose, or
-`/analytics-agent:analytics-demo` for a sample. Do not start either.
+`/analytics-agent:build` for a source they choose, or
+`/analytics-agent:demo` for a sample. Do not start either.
 
 If the person wants to verify a connection, ask separately before testing the named
 connection on its chosen route with one read-only `SELECT 1`. Use `source-survey`

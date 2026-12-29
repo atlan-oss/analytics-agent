@@ -18,7 +18,7 @@ import zipfile
 from kit.flow import FlowError
 from kit.job import MANIFEST, guard, load_job, project, reply, save_job, setup_runtime
 from kit.milestone import chip
-# Calls into analytics-build: the run's layout and project, until PR #275 removes them.
+# Calls into build: the run's layout and project, until PR #275 removes them.
 from project import Project  # noqa: E402
 import layout  # noqa: E402
 

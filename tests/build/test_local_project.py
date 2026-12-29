@@ -12,7 +12,7 @@ from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / 'skills/analytics-build/scripts'
+SCRIPTS = ROOT / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 from project import Project
 import local_data
@@ -139,8 +139,8 @@ class LocalProject(unittest.TestCase):
             self.assertEqual(problem['code'], expected)
             self.assertNotIn('private', str(caught.exception) + json.dumps(problem))
             if status == 'runtime_network':
-                self.assertIn('Power BI files (.pbix). Type /analytics-agent:setup,', problem['next_action'])
-                self.assertIn('Power BI files (.pbix). Type /analytics-agent:setup,', str(caught.exception))
+                self.assertIn('Power BI files (.pbix). Use the setup skill of Analytics Agent,', problem['next_action'])
+                self.assertIn('Power BI files (.pbix). Use the setup skill of Analytics Agent,', str(caught.exception))
             elif status in locked_runtime.FAILURES:
                 self.assertEqual(problem['next_action'], locked_runtime.FAILURES[status])
 

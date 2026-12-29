@@ -47,12 +47,15 @@ answered-warehouse-trident
 ask
 asked
 auth-recovery
+build
 built-definitions
+check
 connect
 conventions
 dashboard
 dashboard-agent
 definition-links
+demo
 discovery
 eval-generation
 improve

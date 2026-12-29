@@ -12,10 +12,10 @@ import unittest
 from unittest import mock
 
 PLUGIN = Path(__file__).resolve().parents[2]
-DEMO = PLUGIN / "skills/analytics-demo"
+DEMO = PLUGIN / "skills/demo"
 TOOLKIT = PLUGIN / "skills/analytics-toolkit/scripts/toolkit.py"
 AGENT = PLUGIN / "skills/metrics-generation/scripts/analytics_agent.py"
-BUILD = PLUGIN / "skills/analytics-build/scripts"
+BUILD = PLUGIN / "skills/build/scripts"
 START = ["job", "start", "--flow", DEMO / "flow.json", "--samples", DEMO / "assets"]
 sys.path.insert(0, str(PLUGIN))
 import locked_runtime  # noqa: E402
@@ -64,7 +64,7 @@ class ToolkitStartup(unittest.TestCase):
             return json.loads(output.getvalue())
 
         saved = self.folder / ".atlan-analytics/demo-job.json"
-        problem = "Run /analytics-agent:setup for the demo."
+        problem = "Use the setup skill of Analytics Agent for the demo."
         with mock.patch.object(locked_runtime, "installed_python", return_value=sys.executable), \
                 mock.patch.object(locked_runtime, "check_ready", side_effect=[problem, None, problem, None]) as check:
             refused = invoke(*START)
@@ -102,7 +102,7 @@ class ToolkitStartup(unittest.TestCase):
         self.assertNotIn("PYTHONPATH", kwargs["env"])
 
     def test_no_compatible_python_or_uv_crash_gives_a_safe_fix(self):
-        for diagnostic, expected in (("no matching Python", "/analytics-agent:setup"),
+        for diagnostic, expected in (("no matching Python", "Use the setup skill of Analytics Agent"),
                                      ("panicked at uv/src/main.rs", "uv crashed")):
             failed = subprocess.CompletedProcess([], 1, "", diagnostic + " private diagnostic")
             with self.subTest(diagnostic=diagnostic), \
@@ -152,7 +152,7 @@ class ToolkitStartup(unittest.TestCase):
         self.env["UV_PYTHON_INSTALL_DIR"] = str(self.root / "no interpreters")
         code, result = self.cli("python3", *START)
         self.assertEqual((code, result["status"]), (2, "blocked"))
-        self.assertIn("/analytics-agent:setup", result["fix"])
+        self.assertIn("Use the setup skill of Analytics Agent", result["fix"])
         self.assertFalse((self.folder / ".atlan-analytics").exists())
         self.assertFalse((self.root / "no interpreters").exists())
 
@@ -167,7 +167,7 @@ class ToolkitStartup(unittest.TestCase):
         code, result = self.cli("python3", *START)
         # The managed interpreter is usable, but the empty cache cannot start the demo offline.
         self.assertEqual((code, result["status"]), (0, "refused"))
-        self.assertIn("/analytics-agent:setup", result["reason"])
+        self.assertIn("Use the setup skill of Analytics Agent", result["reason"])
         self.assertNotIn("next", result)
         self.assertFalse((self.folder / ".atlan-analytics").exists())
         code, _ = self.cli("python3", "location", "--workspace", ".", script=BUILD / "project.py")

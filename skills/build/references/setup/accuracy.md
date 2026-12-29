@@ -1,0 +1,86 @@
+# Check accuracy
+
+Read before [the ready question](ready.md), to know whether it offers the check, and when an
+own-data person picks its **Check how accurate it is** option or asks later how accurate their
+agent is. The check tests how often your agent answers right on questions the person's
+dashboard and analysts already ask. Load `check` by name and run its check on this build's run, with the settings below. This file owns when it is offered and the ending.
+
+An existing build is checked as it is. A person who asks "check how accurate my agent is" in
+the folder of a build made earlier needs no new build and no re-check of its metrics: run
+`CHECK start` on that build's run and go on as if they had picked the option.
+
+## When the ready question offers it
+
+Before `PROJECT question ready`, run `CHECK start --project <project> --run <run-dir>`
+locally (using check's command), with `<run-dir>` this build's own run folder. Always pass `--run`: a project can hold
+earlier runs, and the check must test this one. The check is available when the reply is `ok`
+and it returns a set, or the run checked at least one dashboard tile or past query to draw
+questions from. Then add `--accuracy` to `PROJECT question ready`, and its options include
+**Check how accurate it is**. Leave it out, and say nothing about the check, when:
+
+- the collection holds no checked metric: no metric ran on the data, as when the person chose to
+  skip the checks;
+- `CHECK start` is blocked, or returns no set and the run has neither tiles nor past queries;
+- `execution.via` is `host` and this conversation has no warehouse query tool to run SQL with;
+- a check has already run on this run.
+
+The check runs on every kind of build. `execution.via` in the reply says how: `local` runs SQL
+on the run's own database, `host` runs it on the warehouse with the tool the build used, as check describes.
+The option is a promise: never add `--accuracy` without this reply in hand.
+
+## When the person picks it
+
+Picking **Check how accurate it is** is the approval to choose the questions; run `check` directly. Start with one line, filled from this run: "I'll take `<N>` questions
+`<firm>`'s `<dashboard and analysts>` already answer and ask each twice: once to a fresh agent
+that sees only your metrics and saved queries, and once to one that sees only column names.
+Nothing changes unless you approve a fix." `<N>` names the project's set when there is one ("`<N>`
+questions from `<set name>`"), else 20. With one question, it reads "I'll take the one question
+`<firm>`'s `<dashboard and analysts>` already answer and ask it twice", the rest unchanged.
+`<agent name>` names the use case the person chose ("job
+profit agent"); `<firm>` is the organization the sources belong to, or "your team" when the
+sources do not name it.
+
+## Settings for this build
+
+- **Tracker.** While the check runs, the host task list holds only its items (Check your test
+  questions, Run your agent on each question, Score the answers, and the fix items when the person
+  replies "fix"), as each result's `relay` says: the check is a phase of its own. The check ticks
+  none of the setup's steps. When it ends, with its result or "I'm done", set the list back to the setup's own
+  steps from `PROJECT checklist`, everything done so far ticked, in the same message: the check's
+  items go, and the progress stays on screen (it was lost after a live check).
+- **Size.** 20 questions, not the demo's 8: `CHECK start` without `--questions`, and
+  `eval-generation`'s `SCOPE pick` without `--limit`.
+- **The run.** Pass `--run <run-dir>` to every `CHECK start`, `CHECK load` and `SCOPE inputs`,
+  and `--use-case "<agent name>: <what it answers>"` to `SCOPE inputs`, from the interview. Never
+  let them pick a run, and never ask the person which run: this build knows its own.
+- **Before and after.** Every check here also runs check's before-and-after pass, started
+  with the context pass so both finish together. The raw pass receives column names only, with
+  no additional context or exploratory data queries; only its final answer SQL reads data. The
+  score and the result are written as check describes. The Test
+  again step runs the context pass only, and its result names the column-names-only score beside
+  the new one.
+- **A warehouse build.** `CHECK load` returns `pending_gold` and the answering agents run their
+  SQL on the warehouse, as check's run procedure describes. Use the warehouse query
+  tool this build already used. The option's time stays about 20 minutes, a minute a question.
+- **Facts.** There is no facts file: `<agent name>`, `<firm>` and the use case come from this run's
+  intent and sources, as above.
+- **Generating.** When `eval-generation` `generate` returns blocked, say its reason in one line,
+  that a set the person brings goes in `.atlan-analytics/evals/sets/`, and go to [ready](ready.md).
+- **Fixes in Atlan.** Follow `check`'s Improve the score
+  for approval before saving or releasing changes. If a workspace releases automatically,
+  explain that in the save preview before asking for approval.
+- **Saving the check.** With 5 questions or more, **Review sharing in Atlan Trident** starts
+  `check`'s `CHECK workspaces` step. Show
+  what all runs share, including answers and generated SQL. Wait for the person's explicit
+  workspace choice. Never reuse the context's workspace or assume the personal one.
+  **Keep it on this machine** sends nothing.
+
+## The ending
+
+The check ends on the result and the ask for more, not on the demo's next-step question. Write the
+result and ask-for-more question from `check`: `CHECK next --evals <evals-run> --run <run-dir>`, its options as they are, its text the
+result, a blank line and its `lead`. After it resolves, or on I'm done, the last step is
+`PROJECT question close`, its closing message as it prints. Never run `PROJECT question ready`
+again after a check. A pick that builds again hands over to that build.
+
+When the person picked **Check how accurate it is** after answers instead, end the same way.

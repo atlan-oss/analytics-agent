@@ -9,10 +9,10 @@ import sys
 
 from kit.flow import FlowError, entry, holds, fill, load_flow
 
-# A call into another skill: the run's files are still read and written through analytics-build's helpers
+# A call into another skill: the run's files are still read and written through build's helpers
 # (project.py and the modules beside it) until PR #275 moves the skills onto the toolkit and removes it.
 SKILLS = Path(__file__).resolve().parents[3]
-BUILD = SKILLS / 'analytics-build' / 'scripts'
+BUILD = SKILLS / 'build' / 'scripts'
 sys.path.insert(0, str(BUILD))
 sys.path.insert(0, str(SKILLS.parent))
 import locked_runtime  # noqa: E402
@@ -90,7 +90,7 @@ def job_path(folder, name):
 
 def save_job(folder, job):
     # The job names the command that runs this toolkit, so another skill's results in this folder can name it too: a
-    # skill reaches another by name and command, never by its path (accuracy-check's ACC and CHECK results carried none).
+    # skill reaches another by name and command, never by its path (check's ACC and CHECK results carried none).
     job['toolkit'] = TOOLKIT
     p = job_path(folder, job['name'])
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -106,6 +106,10 @@ def load_job(folder):
     if len(found) > 1:
         raise FlowError(f'More than one job in this folder: {", ".join(p.name for p in found)}. Work in one folder per job.')
     job = json.loads(found[0].read_text(encoding='utf-8'))
+    for key, name in (('flow', 'flow.json'), ('samples', 'assets')):
+        path = job.get(key)
+        if path and Path(path).parts[-3:] == ('skills', 'analytics-demo', name):
+            job[key] = str(SKILLS / 'demo' / name)
     job['_flow'] = load_flow(job['flow'])
     job['_folder'] = str(Path(folder).expanduser().resolve())
     return job
@@ -242,11 +246,11 @@ def check_move(job, resumed=False):
         return apply_move(job, ev, pos)
     if (pos['confirmed'] or job.get('check_picked')) and (not pos['runs'] or pos['partial'] or (pos['applying'] and pos['scored'] < 2)):
         if resumed:
-            return {'kind': 'skill', 'run': 'accuracy-check',
+            return {'kind': 'skill', 'run': 'check',
                     'say': f'the set was running when the session ended and its helpers are gone: EVAL todo on {ev} for '
                            'both passes (the run with metrics and raw), start their helpers, then EVAL collect, then ACC '
                            'result and the card its next names'}
-        return {'kind': 'skill', 'run': 'accuracy-check',
+        return {'kind': 'skill', 'run': 'check',
                 'say': 'the set is running: go on with the step the check\'s last result named (EVAL collect, then ACC '
                        'result), and ask no card until a result names one'}
     if pos['rescored'] and not pos['partial']:
@@ -256,7 +260,7 @@ def check_move(job, resumed=False):
     if fixes and asked.is_file() and not pos['fixes_picked']:
         job['expect'] = fixes
         return {'kind': 'question', 'run': fixes, 'say': f'question get {fixes} --options {asked}'}
-    return {'kind': 'skill', 'run': 'accuracy-check',
+    return {'kind': 'skill', 'run': 'check',
             'say': 'the check is under way: go on with the step its last result named, and ask no card until one names it'}
 
 
@@ -281,14 +285,14 @@ def apply_move(job, ev, pos):
                     and not fix_in_place(run, m['metric'], m.get('changes') or fix.get('changes')):
                 edits.append((n, m['metric']))
     if not edits:
-        return {'kind': 'skill', 'run': 'accuracy-check',
+        return {'kind': 'skill', 'run': 'check',
                 'say': 'every picked fix is applied: test the same questions again (Test again), and show its score '
                        'before the next question'}
     n, metric = edits[0]
     left = len({k for k, _ in edits}) - 1
     # The fix is read from fixes.json by the toolkit: the model wrote each request file by hand from it (validation
     # of the earlier review, 2026-12-04).
-    return {'kind': 'skill', 'run': 'accuracy-check', 'say': (
+    return {'kind': 'skill', 'run': 'check', 'say': (
         f'apply fix {n} of the picked fixes ({pos["picked"]}), {metric}: {TOOLKIT} metrics edit --run-dir "{run}" --evals '
         f'"{ev}" --fix {n}' + (f'; then {left} more, as job state names each' if left else '; then test the same '
                                                                                          'questions again'))}
@@ -337,7 +341,7 @@ def rescored_move(job, ev, scored_at):
         return move
     if isinstance(move, dict) and move.get('kind') and move.get('run') != 'job state':
         return move
-    return {'kind': 'skill', 'run': 'accuracy-check',
+    return {'kind': 'skill', 'run': 'check',
             'say': f'the test again is scored: ACC result --evals {ev}, then the card its next names'}
 
 
@@ -558,7 +562,7 @@ def state(folder, job=None):
     due = []
     if job.get('run_dir') and Path(job['run_dir']).is_dir():
         try:
-            import side_view  # noqa: E402  (a call into analytics-build: PR #275 removes it)
+            import side_view  # noqa: E402  (a call into build: PR #275 removes it)
             due = [k for k in side_view.due(Path(job['run_dir'])) if k in side_view.STEPS]
         except Exception as error:  # a chip that cannot be worked out is reported, not dropped
             warnings.append(f'Due chips could not be read: {error}')
@@ -632,7 +636,7 @@ RELAY_CHIP = ('Open your message with show_first exactly as it is: the same word
 # the relevant instruction" (Codex final round 4, the earlier review: "The [Accuracy Check skill](.../SKILL.md)
 # requires: ..." above the set's card, and improve.md linked above the fixes card): a card is the person's next step.
 # Said once, it lost to that instruction (final round 5 at 7592ae64, turn 9: a message before the fixes card and a line
-# after its print, each linking accuracy-check's SKILL.md): the relay names the instruction it answers, and the card's
+# after its print, each linking check's SKILL.md): the relay names the instruction it answers, and the card's
 # message is print alone.
 RELAY_CARD = ('With a question tool, pass ask_native to it as it is. With none, your message is print exactly as it is '
               'and nothing else: the same words and line breaks, keeping its indents, with no bullets, bold, numbers or '

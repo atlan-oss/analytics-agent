@@ -53,7 +53,7 @@ class WorkflowAuthorizationTests(unittest.TestCase):
 
 class DirectProposalPrivacyTests(unittest.TestCase):
     def test_no_helper_links_proposals_to_host_sessions(self):
-        helper = PLUGIN / 'skills/analytics-build/scripts/analytics_eval.py'
+        helper = PLUGIN / 'skills/build/scripts/analytics_eval.py'
         self.assertNotRegex(helper.read_text(), r'session_trace_id|CLAUDE_CODE_SESSION_ID|cmd_session_run')
         result = subprocess.run([sys.executable, str(helper), '--help'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
@@ -91,7 +91,7 @@ class PublicationFlowCliTests(unittest.TestCase):
             def run():
                 (root / 'authorization.json').write_text(json.dumps(auth))
                 process = subprocess.run([sys.executable,
-                    str(PLUGIN / 'skills/analytics-build/scripts/analytics_flow.py'),
+                    str(PLUGIN / 'skills/build/scripts/analytics_flow.py'),
                     '--authorization', str(root / 'authorization.json'), '--context', str(root),
                     '--workspace', 'workspace_demo', '--source', 'source_demo'],
                     text=True, capture_output=True)

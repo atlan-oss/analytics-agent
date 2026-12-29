@@ -1,6 +1,6 @@
 # Setup stages 1 and 2: Inspect and Scope
 
-`PROJECT` is the helper named in [setup](../../analytics-build/references/setup.md). Read this file on entering Inspect.
+`PROJECT` is the helper named in [setup](../../build/references/setup.md). Read this file on entering Inspect.
 
 ## 1. Inspect what is available
 
@@ -84,8 +84,8 @@ history adds actual query patterns, dimensions, joins and missing measures. A da
 an executor/schema source, not a replacement for available history. Use released workspace context only for an
 approved Atlan lookup.
 
-Refresh [the checklist](../../analytics-build/references/setup/checklist.md) so the survey step shows its source count before the build starts.
-The caller owns the conversation: `analytics-build` asks its opening questions before any
+Refresh [the checklist](../../build/references/setup/checklist.md) so the survey step shows its source count before the build starts.
+The caller owns the conversation: `build` asks its opening questions before any
 data is read, and asks which use cases to build before authoring. Use the domain the caller
 passed to select relevant source coverage.
 

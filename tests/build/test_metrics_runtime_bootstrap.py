@@ -92,7 +92,7 @@ class RuntimeBootstrap(unittest.TestCase):
             blocked = driver.setup(self.root, ['pbix'])
         self.ready.assert_called_once_with(['duckdb', 'pbix'])
         self.assertEqual(blocked['status'], 'BLOCKED')
-        self.assertIn('/analytics-agent:setup', blocked['reason'])
+        self.assertIn('Use the setup skill of Analytics Agent', blocked['reason'])
         self.assertFalse(self.receipt.exists())
         self.assertFalse(self.gate.exists())
 
@@ -104,7 +104,7 @@ class RuntimeBootstrap(unittest.TestCase):
             with self.subTest(features=features), mock.patch.object(driver, 'unpack') as unpack:
                 blocked = driver.setup(self.root, features)
                 self.assertEqual(blocked['status'], 'BLOCKED')
-                self.assertIn('/analytics-agent:setup', blocked['reason'])
+                self.assertIn('Use the setup skill of Analytics Agent', blocked['reason'])
                 self.ready.assert_called_with(sorted(['duckdb', 'powerbi', *features]))
                 unpack.assert_not_called()
                 self.assertEqual((self.receipt.read_bytes(), self.gate.read_bytes()), before)
@@ -189,9 +189,9 @@ class RuntimeBootstrap(unittest.TestCase):
         cases = [
             (101, "thread 'main' panicked at uv/src/lib.rs:2409:10:\nTokio executor failed", 'uv crashed'),
             (1, "Network connectivity is disabled, but the requested data wasn't found in the cache",
-             'building metrics on your data. Type /analytics-agent:setup,'),
+             'building metrics on your data. Use the setup skill of Analytics Agent,'),
             (1, "Failed to download a wheel: dns error: failed to lookup address information",
-             'building metrics on your data. Type /analytics-agent:setup,'),
+             'building metrics on your data. Use the setup skill of Analytics Agent,'),
             (1, 'The package has no wheels with a matching Python ABI tag', 'no compatible wheel'),
             (2, "Distribution can't be installed because it is marked as `--no-build` but has no binary distribution",
              'no compatible wheel'),
@@ -216,7 +216,7 @@ class RuntimeBootstrap(unittest.TestCase):
             self.assertIn('--offline', launch.call_args.args[0])
             self.assertTrue(launch.call_args.kwargs['capture_output'])
             self.assertEqual(code, 2)
-            self.assertIn('building metrics on your data. Type /analytics-agent:setup,', reply['reason'])
+            self.assertIn('building metrics on your data. Use the setup skill of Analytics Agent,', reply['reason'])
 
     def test_attended_prepare_keeps_sign_in_timeout(self):
         driver.setup(self.root, [])

@@ -1,6 +1,6 @@
 # Propose a metric or correction for review
 
-`/analytics-agent:metrics-generation propose` drafts a **new metric** for a missing measure
+`/analytics-agent:build propose` drafts a **new metric** for a missing measure
 or a **fix** to a published metric. Its owners review the proposal in Metric Studio.
 
 It only proposes. It never creates or saves a metric, even for someone who could. It needs

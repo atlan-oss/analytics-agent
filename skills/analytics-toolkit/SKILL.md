@@ -1,6 +1,6 @@
 ---
 name: analytics-toolkit
-description: "Analytics Agent: the Analytics Toolkit, the shared commands for a job's state, questions, sources, metrics and chips. Use when an Analytics Agent skill says to run one. Not for a request on its own (analytics-demo)."
+description: "Read and update a job's state, questions, sources, metrics and progress. Use when a bundled skill hands off to a toolkit command."
 user-invocable: false
 ---
 
@@ -13,10 +13,8 @@ current one). `TOOLKIT --help` lists them; `TOOLKIT <noun> <verb> --help` gives 
 - On Windows or when `python3` cannot run the helper, replace `python3` with
   `uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"`.
 - If `uv` is missing, tell the person to make it available on `PATH` and stop.
-- For missing Python or packages, say what task needs the tools. Ask the person to type
-  `/analytics-agent:setup` without arguments or select setup in their host. Stop.
-  Never start setup for them.
-  Normal commands use cached packages offline. Resume the saved step after preparation.
+- For missing Python or packages, load `setup` for this task: it asks once before it downloads anything.
+  Normal commands use cached packages offline. Resume the saved step after preparation, or stop after a no.
 - Run each helper command on its own and read all it returns: a script or filter of yours drops its chip.
 - A result with a block (`show_first`, a card's `print`) says how to relay it in `relay`: do
   exactly that. `needs_free_text` wants one sentence of yours, like its example, passed back with

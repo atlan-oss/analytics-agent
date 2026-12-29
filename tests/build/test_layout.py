@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'skills/analytics-build/scripts'))
+sys.path.insert(0, str(ROOT / 'skills/build/scripts'))
 import layout
 from context_state import resolve_run
 import eval_runs

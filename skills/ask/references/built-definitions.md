@@ -13,12 +13,13 @@ Use the connection that checked the build. A warehouse plan needs a fresh result
 
 Apply Ask's answer checks and use its usual card and text. Use `saved` as the card's rule source.
 Under **Based on**, say "<metric or saved query>, built here in <build name>."
-When the person asks for the team's released definition, use [released retrieval](../../analytics-build/references/retrieval.md#released-answers).
+When the person asks for the team's released definition, use [released retrieval](../../build/references/retrieval.md#released-answers).
 Do not append the build's ready question or offer to keep the rule again.
 
 ## When asked
 
-- **Make a dashboard from these answers.** Follow [the build's dashboard guide](../../analytics-build/references/dashboard.md) with the definitions and results used.
+- **Make a dashboard from these answers.** Follow [the build's dashboard guide](../../build/references/dashboard.md) with the definitions and results used.
 - **Fix this built metric.** Use [Edit](../../metrics-generation/SKILL.md) to change its rule, check it again, and answer from the corrected definition once the check passes.
 - **Fix a Trident metric someone else owns.** Follow [Propose](../../metrics-generation/references/propose.md). Nothing changes until its owners accept it.
-- **Move a whole dashboard.** Say once, "BI Migration, a separate Atlan plugin, moves all of a dashboard's numbers and checks each one." They can carry on here. [BI Migration](https://github.com/atlan-oss/bi-migration)
+- **Move a whole dashboard.** Offer to build its metrics: load `build` with that dashboard after a yes. It tests each one, and compares it with the
+  dashboard's own formula.

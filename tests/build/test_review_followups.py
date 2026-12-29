@@ -107,7 +107,7 @@ class Wording(unittest.TestCase):
         self.assertEqual(checklist._picked('Sales: Overview'), 'Overview on the Sales dashboard')
         self.assertEqual(checklist._picked('Sales: all pages'), 'all pages of the Sales dashboard')
         self.assertEqual(visuals._source_line({'tiles': 1, 'questions': 1}, 'Job Margins'), 'From 1 tile on the Job Margins dashboard')
-        sys.path.insert(0, str(SCRIPTS.parents[1] / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(SCRIPTS.parents[1] / 'check' / 'scripts'))
         import check
         gaps = {'demo': False, 'warehouse': None, 'history_used': True, 'history_unreadable': False, 'dashboard': True,
                 'report': 'Job Margins', 'pages_left_out': True, 'tables_named': True}
@@ -183,7 +183,7 @@ class OldPython(unittest.TestCase):
         import subprocess
         old, skills = self.old(), SCRIPTS.parent.parent
         with tempfile.TemporaryDirectory() as tmp:
-            for script, args in ((skills / 'accuracy-check/scripts/check.py', ['start', '--project', tmp]),
+            for script, args in ((skills / 'check/scripts/check.py', ['start', '--project', tmp]),
                                  (skills / 'eval-generation/scripts/scope.py', ['inputs', '--project', tmp])):
                 out = subprocess.run([old, str(script), *args], capture_output=True, text=True,
                                      env={**os.environ, 'PATH': tmp})
@@ -307,24 +307,24 @@ class QuietWork(unittest.TestCase):
         return ' '.join((self.SKILLS / name).read_text().split())
 
     def test_the_sources_chip_step_points_at_the_result_that_carries_it(self):
-        flow = self.text('analytics-build/references/setup/dashboard-flow.md')
+        flow = self.text('build/references/setup/dashboard-flow.md')
         self.assertNotIn('Draw the sources chip', flow)
         self.assertIn('sources chip comes with', flow)
 
     def test_the_session_writing_the_descriptions_itself_writes_no_words_between_them(self):
-        progress = self.text('analytics-build/references/setup/progress.md')
+        progress = self.text('build/references/setup/progress.md')
         start = progress.index('A host with no background subagent writes the gates in this session')
         self.assertIn('no words of your own', progress[start:start + 300])
 
     def test_scoring_the_answers_adds_no_words(self):
-        run = self.text('accuracy-check/references/run.md')
+        run = self.text('check/references/run.md')
         self.assertIn('Write nothing while their answers are scored', run)
 
     def test_the_score_guide_shows_no_before_and_after_line_to_copy(self):
         # Codex final round 13, the earlier review, turn 8: with the card drawn and `lines.before_after` empty, the
         # model wrote "With column names only: 0%. With metrics: 75%." above the score, as the guide's examples read.
         import re
-        run = self.text('accuracy-check/references/run.md')
+        run = self.text('check/references/run.md')
         self.assertIsNone(re.search(r'With column names only: \d+%', run))
         self.assertIn('<lines.before_after, where no card is drawn>', run)
 
@@ -349,7 +349,7 @@ class ColumnNamesOnly(unittest.TestCase):
         columns = self.execute('SELECT * FROM site.work LIMIT 0')
         self.assertEqual((columns['status'], columns['rows']), ('ok', []))
         self.assertIn('cost', [c['name'] for c in columns['columns']])
-        run = ' '.join((SCRIPTS.parent.parent / 'accuracy-check/references/run.md').read_text().split())
+        run = ' '.join((SCRIPTS.parent.parent / 'check/references/run.md').read_text().split())
         self.assertIn('`SELECT * FROM <table> LIMIT 0` returns its columns', run)
         self.assertNotIn('schema queries; DESCRIBE TABLE is usually the quickest.', run)
 
@@ -571,16 +571,16 @@ class CardGuides(unittest.TestCase):
 
     def test_a_guided_answer_keeps_the_run_and_executes_fresh_sql(self):
         ask = self.text('ask/SKILL.md')
-        self.assertIn('analytics-build/references/retrieval.md', ask)
-        guidance = self.text('analytics-build/references/retrieval.md')
+        self.assertIn('build/references/retrieval.md', ask)
+        guidance = self.text('build/references/retrieval.md')
         self.assertIn('PROJECT execute -', guidance)
         self.assertIn('separate parameters', guidance)
         self.assertIn('"answer": {"question":', guidance)
         self.assertIn('fresh SQL', guidance)
 
     def test_the_save_and_the_edit_name_the_result_that_carries_their_card(self):
-        self.assertNotIn('PROJECT visual saved --widget', self.text('analytics-build/references/setup/ready.md'))
-        self.assertIn('with `workspace`, the workspace\'s display name', self.text('analytics-build/references/project.md'))
+        self.assertNotIn('PROJECT visual saved --widget', self.text('build/references/setup/ready.md'))
+        self.assertIn('with `workspace`, the workspace\'s display name', self.text('build/references/project.md'))
         edit = self.text('metrics-generation/SKILL.md')
         self.assertIn('run `EDIT <that file>`', edit)
         self.assertIn('"before", "after"', edit)
@@ -664,7 +664,7 @@ class WholeResults(unittest.TestCase):
         # Probes on the direct routes (2026-11-26): "Kept locally. Let me find the gross sales metric.", "Now the m2 gate",
         # "Showing the answer card now". The conventions said so, 137 lines in; the skills' own opening is read first.
         skills = SCRIPTS.parent.parent
-        for name in ('metrics-generation/SKILL.md', 'accuracy-check/SKILL.md', 'eval-generation/SKILL.md'):
+        for name in ('metrics-generation/SKILL.md', 'check/SKILL.md', 'eval-generation/SKILL.md'):
             text = ' '.join((skills / name).read_text().split())
             # The rule itself is the toolkit's, said once (principles review of the earlier review, 2026-12-03): each opening points to it.
             self.assertIn("Your own words follow `analytics-toolkit`'s rule: speak at cards, not between steps.", text, name)
@@ -688,7 +688,7 @@ class WholeResults(unittest.TestCase):
         skills = SCRIPTS.parent.parent
         # Metrics generation run directly answered its own engine gates and drew 1 of 4 handed-over chips: its skill
         # was the only one without the rule (2026-11-26).
-        for name in ('analytics-build/SKILL.md', 'analytics-toolkit/SKILL.md', 'metrics-generation/SKILL.md'):
+        for name in ('build/SKILL.md', 'analytics-toolkit/SKILL.md', 'metrics-generation/SKILL.md'):
             text = ' '.join((skills / name).read_text().split())
             self.assertIn('Run each helper command on its own and read all it returns: a script or filter of yours drops its chip.',
                           text, name)

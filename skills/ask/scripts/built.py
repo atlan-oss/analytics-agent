@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[3]
-PROJECT = PLUGIN / "skills/analytics-build/scripts/project.py"
+PROJECT = PLUGIN / "skills/build/scripts/project.py"
 PASSED = {"executed", "example_executed"}
 
 

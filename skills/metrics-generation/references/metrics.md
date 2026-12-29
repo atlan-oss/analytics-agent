@@ -3,7 +3,7 @@
 Goal: `metric` and `sql_query` artifacts in a workspace, made from definitions people already
 trust, each one checked against Atlan Trident's contracts and previewed before it is written.
 Two entries use this file:
-- **metrics mode** (`metrics-generation`, or the `metrics` argument of `analytics-build`, which
+- **metrics mode** (`metrics-generation`, or the `metrics` argument of `build`, which
   Metrics Studio sends) starts at section 0 and stops at section 6;
 - **project setup** arrives after its combined repo survey. Preserve that route's state,
   use both model and history evidence, and return to its publication receipts and questions.
@@ -11,14 +11,14 @@ Two entries use this file:
 The plugin owns the interview and publication. Every generation run uses the isolated metrics
 module; the standard-library helpers retain validation and publication only. Below:
 - `CONTEXT` means `python3 "<build-dir>/scripts/context_contracts.py"`. Run each command as written, the whole command in the call itself, never kept in a shell variable. `<build-dir>` is the
-  `analytics-build` skill's directory (`${CLAUDE_PLUGIN_ROOT}/skills/analytics-build` in Claude
+  `build` skill's directory (`${CLAUDE_PLUGIN_ROOT}/skills/build` in Claude
   Code), which holds the shared helpers; `<metrics-dir>` is this skill's directory beside it.
 - `<context-dir>` is `.atlan-analytics/<slug>/context`.
 
 `CONTEXT` prints one JSON object. It exits 2 when BLOCKED, and 1 with `"status": "REFUSED"` when
 a check refuses an item.
 
-Setup callers follow [shared setup](../../analytics-build/references/setup.md) for ordering. They skip section 0's destination
+Setup callers follow [shared setup](../../build/references/setup.md) for ordering. They skip section 0's destination
 question when the workspace is unknown. Use provisional `PROJECT check` and `PROJECT preview`
 locally, then fetch the live schema and existing definitions and run `CONTEXT check` after choosing
 the destination. Do not report create/revise/reuse counts before that reconciliation.
@@ -126,7 +126,7 @@ and reconciled, but generation or changes require a new engine run from their so
    metrics still failed Atlan's format check after three tries, so I held them back: <names>.
    To fix one, tell me here and I'll rebuild it."
 4. **In a setup run** (its folder has `run.json`, as `PROJECT location` makes one), test with the
-   setup's own checks, as [build and check](../../analytics-build/references/setup/build-check.md#4-check-the-actual-revisions)
+   setup's own checks, as [build and check](../../build/references/setup/build-check.md#4-check-the-actual-revisions)
    section 4 says: `PROJECT check-all` on local data, `check-metric` and `check-query` on a
    warehouse. They record each result and hand over the build's last chips and its card; a
    script of your own records nothing and shows none of them.

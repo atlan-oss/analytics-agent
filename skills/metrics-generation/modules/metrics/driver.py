@@ -556,7 +556,7 @@ def _hand_over(run, command):
         elif command == 'powerbi-report' or not (folder / 'state.json').is_file():
             return fields
 
-        build = Path(__file__).resolve().parents[3] / 'analytics-build' / 'scripts'
+        build = Path(__file__).resolve().parents[3] / 'build' / 'scripts'
         sys.path.insert(0, str(build))
         import side_view
         if not guided:

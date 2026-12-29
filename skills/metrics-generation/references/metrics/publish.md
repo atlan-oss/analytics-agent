@@ -52,7 +52,7 @@ its review requests and preserve coverage limitations in the handoff, including 
 final plan reuses every artifact. A reusable total does not imply every proposed cut is covered.
 
 For setup runs, show the completed-collection review from
-[the presentation flow](../../../analytics-build/references/setup/presentation.md) if it has not been displayed. A file link, tool result or counts alone
+[the presentation flow](../../../build/references/setup/presentation.md) if it has not been displayed. A file link, tool result or counts alone
 does not count. This also applies when every artifact is being reused; no extra approval
 is required for read-only reuse. Show changed definitions again after reconciliation.
 

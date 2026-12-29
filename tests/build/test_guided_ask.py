@@ -12,8 +12,8 @@ import tests
 
 ROOT = Path(__file__).resolve().parents[2]
 ASK = ROOT / 'skills/ask/scripts/ask.py'
-PROJECT = ROOT / 'skills/analytics-build/scripts/project.py'
-CHECK = ROOT / 'skills/accuracy-check/scripts/check.py'
+PROJECT = ROOT / 'skills/build/scripts/project.py'
+CHECK = ROOT / 'skills/check/scripts/check.py'
 
 
 class GuidedAsk(unittest.TestCase):
@@ -110,13 +110,14 @@ class GuidedAsk(unittest.TestCase):
         self.assertNotIn('next', found[-1])
 
     def test_an_earlier_plugin_build_and_a_conflicting_kept_rule_both_appear(self):
-        self.build('Earlier', store='.atlan-metrics')
+        _, checked = self.build('Earlier', store='.atlan-metrics')
         self.write(self.root / '.atlan-analytics/definitions.json', {'definitions': [
             {'name': 'Sales', 'meaning': 'Number of orders', 'sql': 'SELECT COUNT(*) FROM orders'}]})
         rule, metric = self.find()['definitions']
         self.assertEqual('Earlier', metric['build'])
         self.assertIn('COUNT(*)', rule['sql'])
         self.assertIn('SUM(amount)', metric['sql'])
+        self.assertEqual(checked['rows'], self.command(metric['next']['argv'], metric['next']['input'])['rows'])
 
     def test_a_formatted_expected_value_can_hold_or_pass_a_check(self):
         for index, (expected, number, tolerance, passed) in enumerate([

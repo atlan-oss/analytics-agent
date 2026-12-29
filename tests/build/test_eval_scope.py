@@ -1,4 +1,4 @@
-"""eval-generation's scope.py decides and writes the set; accuracy-check's check.py runs any set the same way."""
+"""eval-generation's scope.py decides and writes the set; check's check.py runs any set the same way."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCOPE = ROOT / "skills/eval-generation/scripts/scope.py"
-CHECK = ROOT / "skills/accuracy-check/scripts/check.py"
-FLOW = ROOT / "skills/analytics-demo/flow.json"
-ACC = ROOT / "skills/accuracy-check/scripts/accuracy.py"
+CHECK = ROOT / "skills/check/scripts/check.py"
+FLOW = ROOT / "skills/demo/flow.json"
+ACC = ROOT / "skills/check/scripts/accuracy.py"
 sys.path.insert(0, str(ACC.parent))
 sys.path.insert(0, str(CHECK.parent))
 import check  # noqa: E402
@@ -381,7 +381,7 @@ class ScopeTest(unittest.TestCase):
             {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "approved"}]}))
         (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]))
         res = self.scope("emit", "--gen", str(gen), "--name", "revenue")
-        # One wording for the set's question: accuracy-check's (audit #17, 2026-12-03).
+        # One wording for the set's question: check's (audit #17, 2026-12-03).
         self.assertEqual(res["ask"], check.run_ask(1))
         self.assertEqual([o["label"] for o in res["ask"]["options"]], ["Test it (Recommended)", "Edit the question", "Skip for now"])
         self.assertIn("Run nothing until they pick", res["relay"])
@@ -701,7 +701,7 @@ class ScopeTest(unittest.TestCase):
         (gen / "work" / "spec.json").write_text(json.dumps({"records": [
             {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "approved"}]}))
         (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]))
-        self.job(flow=str(ROOT / "skills/analytics-demo/flow.json"), check_started=True)
+        self.job(flow=str(ROOT / "skills/demo/flow.json"), check_started=True)
         res = self.scope("emit", "--gen", str(gen), "--name", "revenue")
         self.assertEqual(res["status"], "ok")
         self.assertNotIn("ask", res)
@@ -730,7 +730,7 @@ class ScopeTest(unittest.TestCase):
         # The owner, 2026-12-03 (audit #1): after "Check how accurate it is", the written set is shown and one question,
         # "Test your agent on these 8 questions?", asks before anything runs, on the job's own card. Picking the check
         # is not the yes; CHECK load names that card, and CHECK confirm accepts only the Test recorded there.
-        flow = str(ROOT / "skills/analytics-demo/flow.json")
+        flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow, check_started=True, picks={"demo.ask.after_answer": "check"})
         res = self.load_written()
         self.assertFalse(res["confirmed"])
@@ -750,7 +750,7 @@ class ScopeTest(unittest.TestCase):
     def test_the_demos_pick_of_its_existing_questions_is_a_yes_confirm_accepts(self) -> None:
         # The owner, 2026-12-07: "use the existing questions or generate from scratch?" is the one question before the
         # sample's set loads, so picking the existing ones is the yes; another pick (or none) is not.
-        flow = str(ROOT / "skills/analytics-demo/flow.json")
+        flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow, check_started=True, check_picked="demo.check.pick_set.new")
         res = self.load_written()
         self.assertEqual(self.check("confirm", "--evals", res["evals"])["status"], "BLOCKED", "writing new ones is no yes")
@@ -767,7 +767,7 @@ class ScopeTest(unittest.TestCase):
         sets.mkdir(parents=True, exist_ok=True)
         (sets / "revenue.jsonl").write_text("".join(json.dumps({"id": i, "question": f"Question {i}?", "sql": f"SELECT {n}",
                                                                 "generated": True}) + "\n" for n, i in enumerate("abc", 1)))
-        flow = str(ROOT / "skills/analytics-demo/flow.json")
+        flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow, check_started=True)
 
         def gold(run, ev, recs):
@@ -815,7 +815,7 @@ class ScopeTest(unittest.TestCase):
         # Audit #10 (2026-12-03): a second "Check how accurate it is" in the same session loaded the set written for the
         # first, with the yes eval-generation recorded beside it, and ran it with no question. In a job's folder the card
         # asks every time, and offers new questions beside a set already scored.
-        flow = str(ROOT / "skills/analytics-demo/flow.json")
+        flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow, check_started=True, check_picked="demo.check.run_set.test")
         first = self.load_written()
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
@@ -1036,7 +1036,7 @@ class ScopeTest(unittest.TestCase):
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 0, "exec_ok": 1},
             "class": "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
-        self.job(flow=str(ROOT / "skills/analytics-demo/flow.json"))
+        self.job(flow=str(ROOT / "skills/demo/flow.json"))
         res = self.acc("result", "--evals", str(ev))
         self.assertEqual((res["next"]["kind"], res["next"]["run"]), ("question", "demo.check.score"))
         self.assertIn("3. Question c?", res["misses_text"])
@@ -1066,7 +1066,7 @@ class ScopeTest(unittest.TestCase):
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 0, "exec_ok": 1},
             "class": "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
-        flow = str(ROOT / "skills/analytics-demo/flow.json")
+        flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow)
         first = self.acc("result", "--evals", str(ev))
         self.assertEqual(first["next"]["run"], "demo.check.score")
@@ -1258,7 +1258,7 @@ class ScopeTest(unittest.TestCase):
 
     def test_each_result_that_moves_the_checks_task_list_carries_it(self) -> None:
         # Desktop session, the earlier review (2026-12-03): the task list froze for the whole check; the rule to add its
-        # items was read once, at its start, and the toolkit's tracker relay never reaches accuracy-check's results.
+        # items was read once, at its start, and the toolkit's tracker relay never reaches check's results.
         sys.path.insert(0, str(check.BUILD))
         import analytics_eval as harness
         status = lambda res: [(x["content"], x["status"]) for x in res["tasks"]]  # noqa: E731
@@ -1292,18 +1292,18 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual([c for c, _ in status(scored)][-1], "Test again")
 
     def test_each_command_a_task_names_as_its_completer_reports_that_item(self) -> None:
-        # Principles review of the earlier review (2026-12-03): the toolkit listed `EVAL collect` as accuracy-check's and as what
-        # completes "Run your agent on each question"; it is analytics-build's and reports no task. Each command the
+        # Principles review of the earlier review (2026-12-03): the toolkit listed `EVAL collect` as check's and as what
+        # completes "Run your agent on each question"; it is build's and reports no task. Each command the
         # toolkit knows (SKILL_COMMANDS) is a real subcommand whose result carries `tasks`, and each task the demo's
         # flow says it completes is in them, completed.
         sys.path.insert(0, str(check.BUILD))
         sys.path.insert(0, str(ROOT / "skills/analytics-toolkit/scripts"))
         import analytics_eval as harness
         from kit.flow import SKILL_COMMANDS
-        flow = json.loads((ROOT / "skills/analytics-demo/flow.json").read_text())
+        flow = json.loads((ROOT / "skills/demo/flow.json").read_text())
         named = {}
         for t in flow["tasks"].values():
-            if isinstance(t, dict) and str(t.get("done_by", "")).startswith("skill:accuracy-check "):
+            if isinstance(t, dict) and str(t.get("done_by", "")).startswith("skill:check "):
                 named.setdefault(t["done_by"].split(" ", 1)[1], []).append(t["text"])
         results = {"CHECK start": self.check("start", "--project", str(self.tmp))}
         results["CHECK load"] = self.load_written()   # a direct check: no job, its own list
@@ -1318,7 +1318,7 @@ class ScopeTest(unittest.TestCase):
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 1, "exec_ok": 1},
             "class": "pass", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
         results["ACC result"] = self.acc("result", "--evals", str(ev))
-        self.assertEqual(set(SKILL_COMMANDS["accuracy-check"]), set(results))
+        self.assertEqual(set(SKILL_COMMANDS["check"]), set(results))
         self.assertTrue(set(named) <= set(results), set(named) - set(results))
         for command, res in results.items():
             with self.subTest(command=command):
@@ -1358,7 +1358,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(res["lines"]["before_after"], "With your metrics: 67%. For comparison, column names only, no metrics: 100%.")
         # The owner's Desktop session, the earlier review (2026-12-04): "against 0 of 8 from column names only" read as the
         # agent failing. The score leads; the other pass is named as the comparison, in the report and the widget's words.
-        sys.path.insert(0, str(ROOT / "skills/analytics-build/scripts"))
+        sys.path.insert(0, str(ROOT / "skills/build/scripts"))
         import analytics_eval
         said = analytics_eval.compared_lines(8, 0, 8)
         self.assertEqual(said[0], "Your agent got 8 of 8 right with your metrics.")
@@ -1441,7 +1441,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-DEMO_ASSETS = ROOT / "skills/analytics-demo/assets"
+DEMO_ASSETS = ROOT / "skills/demo/assets"
 BUILT = Path(__file__).resolve().parent / "fixtures" / "built-runs"
 
 
@@ -1556,7 +1556,7 @@ class HardQuestionsFromTheSamples(unittest.TestCase):
         ev.mkdir()
         (ev / "fixes.json").write_text(json.dumps([{"misses": ["q1"], "metric": metric, "why": "Another rule",
                                                     "changes": [{"path": "description", "value": "The rule, said."}]}]))
-        acc = ROOT / "skills/accuracy-check/scripts/accuracy.py"
+        acc = ROOT / "skills/check/scripts/accuracy.py"
         res = json.loads(subprocess.run([sys.executable, str(acc), "version", "--evals", str(ev), "--run", str(run),
                                          "--metric", metric, "--head-version", "1"], capture_output=True, text=True).stdout)
         self.assertEqual((res.get("version"), (res.get("metadata") or {}).get("description")), (2, "The rule, said."), res)

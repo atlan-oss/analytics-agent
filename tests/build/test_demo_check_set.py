@@ -13,7 +13,7 @@ import test_local_project as fixtures
 from project import Project
 from context_state import resolve_run
 
-SKILL = fixtures.ROOT / 'skills/analytics-demo'
+SKILL = fixtures.ROOT / 'skills/demo'
 SAMPLES = SKILL / 'assets'
 sys.path.insert(0, str(fixtures.ROOT / 'skills/analytics-toolkit/scripts'))
 import kit.source  # noqa: E402

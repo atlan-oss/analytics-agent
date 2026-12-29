@@ -27,7 +27,7 @@ import re
 import shutil
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "analytics-build" / "scripts"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "build" / "scripts"))
 import python_version  # noqa: E402
 
 python_version.require()
@@ -569,10 +569,10 @@ def cmd_emit(a) -> dict:
     if job:
         card = _set_card(job) or "set"
         # A caller's card asks the set's question (the demo's demo.check.run_set): asked here too, the person saw it twice.
-        # The set goes through accuracy-check first: the job's state named the card after an answer, since no check had
+        # The set goes through check first: the job's state named the card after an answer, since no check had
         # loaded it, and CHECK load was skipped (validation of the earlier review, 2026-12-03). The chip's lines ride in
         # the set's card, which CHECK load and CHECK show compose.
-        return {**res, "next": f"CHECK load --project <project> --file {out} (accuracy-check), then CHECK show, then the "
+        return {**res, "next": f"CHECK load --project <project> --file {out} (check), then CHECK show, then the "
                                f"job's {card} card with CHECK show's result on stdin. Write no line of your "
                                "own about the questions or the question to come."}
     res.update(_questions_chip(gen, scope.get("run")))
@@ -607,14 +607,14 @@ def _caller_job(project: pathlib.Path, run):
 # model's own announces it ("I'll show you the set when it's ready, before anything runs.": Desktop session, the earlier review at
 # 1d64d777, 2026-12-03).
 ASK_NOW = ("Ask `ask` now, as the next thing the person sees, with its options unchanged. Run nothing until they pick. "
-           "On Test: SCOPE confirm --set <set>, then accuracy-check runs the set as it is. On Edit: accuracy-check loads "
+           "On Test: SCOPE confirm --set <set>, then check runs the set as it is. On Edit: check loads "
            "the set (CHECK load), changes it (CHECK edit, CHECK drop) and asks this same question again. On Skip for now: "
            "the set stays on this machine. Write no line of your own about the questions or the question to come: the "
            "chip says it, and the question asks it.")
 
 
 def test_ask(n: int) -> dict:
-    """The set's question, worded as accuracy-check's run_ask words it (skills can't import each other: a repo test,
+    """The set's question, worded as check's run_ask words it (skills can't import each other: a repo test,
     test_eval_scope, holds the two equal)."""
     one = n == 1
     return {"question": "Test your agent on this question?" if one else f"Test your agent on these {n} questions?",
@@ -637,7 +637,7 @@ def cmd_confirm(a) -> dict:
         raise Blocked(f"No set at {src}: write it with `emit` first.")
     dump(src.with_suffix(".confirmed.json"), {"set_key": set_key(src, rows)})
     return {"status": "ok", "set": str(src), "confirmed": True,
-            "next": "accuracy-check runs the set as it is: CHECK load --file <this set>."}
+            "next": "check runs the set as it is: CHECK load --file <this set>."}
 
 
 def _questions_chip(gen: pathlib.Path, run) -> dict:

@@ -1,6 +1,7 @@
 ---
 name: eval-generation
-description: "Analytics Agent: write an eval set to test your agent, 20 questions your team already asks, each with a known answer, kept here or saved to Atlan Trident. Use when asked to build evals or golden questions. Not for metrics (metrics-generation)."
+description: "Write 20 questions your team already asks, each with a known answer, to test an agent. Use when asked for evals, test or golden questions, or an answer key. Not for running them (check) or for metrics (metrics-generation)."
+user-invocable: false
 ---
 
 # Generate an eval set for a use case
@@ -12,7 +13,7 @@ writes the set. It runs no test: answering, scoring and acting on a score belong
 runs the set. A person can call it directly, and another skill can call it as a step; it behaves
 the same either way.
 
-Read [shared conventions](../analytics-build/references/conventions.md) first: privacy,
+Read [shared conventions](../build/references/conventions.md) first: privacy,
 read-only SQL and status reporting apply. Open this skill's files with the Read tool, one call
 per file, never chained in a shell with `echo` separators: zsh reads a word like `=====` as a
 command.
@@ -28,7 +29,7 @@ Never edit a metric, a saved query or the run's files from here.
 
 Paths. Run each command as written, the whole command in the call itself, never kept in a shell variable. Every result of `SCOPE` names it whole as `scope`.
 - `<evals-dir>` is this skill's directory (`${CLAUDE_PLUGIN_ROOT}/skills/eval-generation` in
-  Claude Code). `<build-dir>` is `analytics-build` beside it.
+  Claude Code). `<build-dir>` is `build` beside it.
 - `<run>` is the analytics run and `<gen>` the drafting folder, both as `SCOPE inputs` returns
   them. The drafting folder sits under `.atlan-analytics/evals/gen/`, outside the run: agents that answer
   from the run must never see an answer. Never use `PROJECT location` here: it names a new run.
@@ -36,9 +37,9 @@ Paths. Run each command as written, the whole command in the call itself, never 
   `python3 "<build-dir>/scripts/analytics_eval.py" <command> --dir "<gen>"`.
 - `EVALGEN` is `python3 "<evals-dir>/scripts/evalgen.py" --work "<gen>/work"` (`SCOPE inputs`
   returns it as `evalgen`). It loads cached packages offline. When it returns `blocked`,
-  say its `message` and stop. Only for missing packages, ask them to type
-  `/analytics-agent:setup` without arguments and describe the task, such as local evaluations
-  or a Power BI file. Never run setup for them. Resume the saved step after preparation.
+  say its `message` and stop. For missing packages, load `setup` for the task, such as local
+  evaluations or a Power BI file: it asks once before it downloads anything. Resume the saved
+  step after preparation, or stop after a no.
 
 ## `generate`: use case first, metric aware
 
@@ -117,12 +118,12 @@ Distinguish acceptance from a verified readback. End there.
 
 ## What comes back
 
-A result, as [conventions](../analytics-build/references/conventions.md) describes: how many
+A result, as [conventions](../build/references/conventions.md) describes: how many
 questions the set holds, the metrics it covers, where each came from, and where the set lives.
 The questions chip and the side page list each question; only where the chip's lines say no page
 is open, each question in a plain line with the metric it tests. `SCOPE emit` returns the set's
 question in `ask` and how to ask it in `relay`: when a person asked for the questions themselves,
 end on it, its text holding the chip's lines in a terminal; on Test them, `SCOPE confirm --set
-<set>`, and `accuracy-check` runs the set as it is. Its options are accuracy-check's (Test them, Edit
+<set>`, and `check` runs the set as it is. Its options are check's (Test them, Edit
 questions, Skip for now). A skill whose job holds the run (the demo's) asks it on its own card, once:
 then `emit` returns no `ask` and no chip, and its `next` is CHECK load, CHECK show, then that card.

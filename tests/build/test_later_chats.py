@@ -395,13 +395,13 @@ class AccuracyCardOpensAQuestion(unittest.TestCase):
         self.assertEqual(w.count('class="qd" data-q="2" hidden'), 1)
 
     def test_the_guide_opens_a_question_the_person_asks_for(self):
-        run = (SCRIPTS.parents[1] / 'accuracy-check' / 'references' / 'run.md').read_text()
+        run = (SCRIPTS.parents[1] / 'check' / 'references' / 'run.md').read_text()
         self.assertNotIn('each mark sends', run)
         self.assertIn('"show question 5"', run)
         self.assertIn('CHECK question --evals <evals-run> --n <N>', run)
 
     def test_a_question_opens_on_the_page_or_comes_back_whole(self):
-        sys.path.insert(0, str(SCRIPTS.parents[1] / 'accuracy-check' / 'scripts'))
+        sys.path.insert(0, str(SCRIPTS.parents[1] / 'check' / 'scripts'))
         import argparse
         import check
         tmp = tempfile.TemporaryDirectory()

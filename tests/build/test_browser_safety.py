@@ -21,7 +21,7 @@ import webbrowser
 
 os.environ['BROWSER'] = 'system-browser'
 unittest.TestLoader().discover(sys.argv[1], pattern='test_browser_safety.py')
-sys.path.insert(0, 'skills/analytics-build/scripts')
+sys.path.insert(0, 'skills/build/scripts')
 import side_page
 
 with tempfile.TemporaryDirectory() as temp:

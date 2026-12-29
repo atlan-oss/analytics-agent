@@ -8,7 +8,7 @@ import unittest
 from analytics_runtime import run_probe
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / 'skills/analytics-build/scripts'
+SCRIPTS = ROOT / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import analytics_eval
 

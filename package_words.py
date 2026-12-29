@@ -6,10 +6,10 @@ PREPARE = ROOT / "skills/setup/scripts/prepare.py"
 NAME = "Analytics Agent"
 SLUG = "analytics-agent"
 ENV_PREFIX = "ATLAN_ANALYTICS"
-SETUP = "/analytics-agent:setup"
-SETUP_ACTION = 'Type /analytics-agent:setup.'
-START_ACTION = 'Type /analytics-agent:setup to check Python and the local packages.'
-MISSING_ACTION = 'Type /analytics-agent:setup, then resume this task.'
+SETUP = "the setup skill of Analytics Agent"
+SETUP_ACTION = 'Use the setup skill of Analytics Agent.'
+START_ACTION = 'Use the setup skill of Analytics Agent to check Python and the local packages.'
+MISSING_ACTION = 'Use the setup skill of Analytics Agent, then resume this task.'
 CORE = "demos and local evaluations"
 FEATURES = {
     "duckdb": "building metrics on your data",

@@ -31,7 +31,7 @@ password, key or token. The statements for each warehouse are in
 ## 0. Reuse what state holds
 
 For a selected local project setup run, inspect its `run.json` through `project.py status`.
-If it holds `execution.kind: sqlite` or `duckdb`, use [project setup](../../analytics-build/references/project.md#2-bind-data-once) and its
+If it holds `execution.kind: sqlite` or `duckdb`, use [project setup](../../build/references/project.md#2-bind-data-once) and its
 recorded interpreter. The local executor is a connection and takes precedence over warehouse
 discovery. Rebind if its schema changed; never silently select another database or server.
 
@@ -104,7 +104,7 @@ or an export instead. Return without a tool when it is chosen.
    "<name> responded through <route>. Access to your tables is still untested."
    **Stop here.** No file or state changes. Continue only for an approved build or read.
 2. Record it in the run, as soon as the run's folder is known and before any test: with the
-   `analytics-build` helper, `PROJECT --run-dir <run-dir> warehouse --kind <kind> --via <via>
+   `build` helper, `PROJECT --run-dir <run-dir> warehouse --kind <kind> --via <via>
    --tool <tool>`, adding `--server` and `--runner` through Atlan, `--profile` through a CLI,
    `--dialect` for another warehouse and `--bulk-via` (section 6). Use `--binds native`
    when the tool schema takes separate parameters, or `--binds none` when it takes only

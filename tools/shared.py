@@ -19,15 +19,16 @@ def copies(root, scripts=None):
     if scripts is not None:
         if scripts.is_absolute() or not scripts.is_relative_to('skills') or '..' in scripts.parts:
             raise ValueError('--scripts must name a folder inside skills.')
-        return {name: scripts / name for name in (*RULES, *RUNTIME, 'prepare.py', 'shown.py')}
+        return {name: scripts / name for name in (*RULES, *RUNTIME, 'prepare.py', 'shown.py', 'drawn.py')}
     migrate = Path('skills/migrate/scripts')
     if (root / migrate).is_dir():
-        return {name: migrate / name for name in (*RULES, *RUNTIME, 'prepare.py', 'shown.py')}
+        return {name: migrate / name for name in (*RULES, *RUNTIME, 'prepare.py', 'shown.py', 'drawn.py')}
     paths = {name: Path('skills/ask/scripts') / name for name in RULES}
     if (root / 'skills/setup/scripts').is_dir():
         paths.update((name, Path(name)) for name in RUNTIME)
         paths['prepare.py'] = Path('skills/setup/scripts/prepare.py')
         paths['shown.py'] = Path('skills/build/scripts/shown.py')
+        paths['drawn.py'] = Path('skills/build/scripts/drawn.py')
     return paths
 
 

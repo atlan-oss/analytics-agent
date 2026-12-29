@@ -35,9 +35,9 @@ With the pinned engine installed in your development environment, run
 reads the engine version in `uv.lock` and finds the matching installed package or source checkout.
 
 The scripts folder receives `prepare.py`, `locked_runtime.py`, `runtime_check.py`, `metric.py`,
-`trident.py`, and `shown.py`. Without `--scripts`, the helper uses `skills/migrate/scripts` when it
+`trident.py`, `shown.py`, and `drawn.py`. Without `--scripts`, the helper uses `skills/migrate/scripts` when it
 exists. Otherwise it puts the rule scripts in `skills/ask/scripts`. With `skills/setup/scripts`
-present it also puts `prepare.py` there, `shown.py` in `skills/build/scripts`, and the two runtime
+present it also puts `prepare.py` there, `shown.py` and `drawn.py` in `skills/build/scripts`, and the two runtime
 scripts at the root.
 
 Add this `package_words.py` beside `prepare.py`. This example only reads local dashboards.

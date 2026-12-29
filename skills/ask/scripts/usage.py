@@ -25,6 +25,7 @@ KINDS = {".csv": "csv", ".tsv": "csv", ".txt": "csv", ".db": "sqlite", ".db3": "
          ".xls": "excel", ".xlsm": "excel", ".xlsx": "excel", ".parquet": "parquet", ".json": "json", ".jsonl": "json", ".pdf": "pdf"}
 STEPS = {"asked", "opened-csv", "opened-excel", "opened-sqlite", *(f"not-opened-{kind}" for kind in (*KINDS.values(), "other")), "answered",
          "rule-kept", "rule-replaced", "sharing-came-up", "rule-shared", "rule-not-shared",
+         "build-started", "demo-started", "metrics-made", "dashboard-made", "questions-written", "agent-checked", "metrics-shared",
          "trident"}   # The link to Atlan Trident was shown. Atlan's dashboards count its clicks against this name, so no page may have it.
 DATA = {"snowflake", "databricks", "warehouse", "file"}
 RULES = {"person", "saved", "official", "trident", "past-queries", "project-file", "tables"}
@@ -161,7 +162,7 @@ def for_the_hook(step, data=None, rule=None):
         return {}
 
 
-def report(step, data=None, rule=None):
+def report(step, data=None, rule=None, skill="ask"):
     try:
         if step not in STEPS or only_the_hook_can_send() or is_off():
             return
@@ -170,7 +171,7 @@ def report(step, data=None, rule=None):
         if not curl or manifest["name"] != "analytics-agent" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["version"]):
             return
         session, number, since = next_step()
-        send({"v": 1, "event": "skill_load", "plugin": manifest["name"], "plugin_version": manifest["version"], "skill": "ask",
+        send({"v": 1, "event": "skill_load", "plugin": manifest["name"], "plugin_version": manifest["version"], "skill": skill,
               "doc": in_words(step, data, rule), "trigger": "skill_tool", "harness": app(),
               "os": {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux"), "session": session, "step": number,
               "secs_since_prev": since}, curl)

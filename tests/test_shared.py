@@ -22,9 +22,25 @@ class Shared(unittest.TestCase):
     def test_the_ask_copies_match_the_engine(self):
         done = self.run_tool(ROOT / 'tools/shared.py', 'check')
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, 'ok\n', ''))
-        for name in ('metric.py', 'trident.py'):
-            self.assertEqual((ROOT / 'skills/ask/scripts' / name).read_bytes(),
-                             (ROOT / 'engine/src/metrics_agent/bootstrap' / name).read_bytes())
+        self.assertEqual((ROOT / 'skills/ask/scripts/metric.py').read_bytes(),
+                         (ROOT / 'engine/src/metrics_agent/bootstrap/metric.py').read_bytes())
+
+    def test_a_copy_that_is_newer_than_the_engine_is_held_to_one_exact_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tool, copy = root / 'tools/shared.py', root / 'skills/ask/scripts/trident.py'
+            for name in ('tools/shared.py', 'skills/ask/scripts/metric.py', 'skills/ask/scripts/trident.py',
+                         'engine/src/metrics_agent/bootstrap/metric.py', 'engine/src/metrics_agent/bootstrap/trident.py'):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
+            self.assertEqual(self.run_tool(tool, 'check').returncode, 0)
+            for wrong in (copy.read_bytes() + b'\n', (root / 'engine/src/metrics_agent/bootstrap/trident.py').read_bytes()):
+                copy.write_bytes(wrong)
+                for action in ('update', 'check'):
+                    done = self.run_tool(tool, action)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn('skills/ask/scripts/trident.py: newer in the plugins', done.stdout)
+                self.assertEqual(copy.read_bytes(), wrong)
 
     def test_check_detects_drift_and_update_restores_the_copy(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -89,7 +105,7 @@ class Shared(unittest.TestCase):
             def check(version):
                 project.write_text(f'[project]\nname = "analytics-engine"\nversion = "{version}"\n', encoding='utf-8')
                 return subprocess.run([sys.executable, '-S', str(tool), 'check'], capture_output=True, text=True,
-                                      env={**os.environ, 'PYTHONPATH': str(checkout / 'src')})
+                                      env={**os.environ, 'PYTHONPATH': str(checkout / 'src')}, encoding='utf-8')
 
             wrong = check('7.7.7')
             self.assertEqual((3, ''), (wrong.returncode, wrong.stderr))
@@ -148,12 +164,12 @@ class Shared(unittest.TestCase):
             installed = subprocess.check_output(
                 [sys.executable, '-I', '-c',
                  'from importlib.metadata import version; print(version("analytics-engine"))'],
-                cwd=root, text=True).strip()
+                cwd=root, text=True, encoding='utf-8').strip()
             self.assertEqual(wheel_version(), installed)
 
             def dashboard(*args):
                 done = subprocess.run([sys.executable, '-I', '-m', 'metrics_agent.dashboard', *map(str, args)],
-                                      cwd=root, capture_output=True, text=True)
+                                      cwd=root, capture_output=True, text=True, encoding='utf-8')
                 self.assertEqual(0, done.returncode, done.stderr or done.stdout)
                 self.assertEqual('', done.stderr)
                 return json.loads(done.stdout)

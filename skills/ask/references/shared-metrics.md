@@ -13,12 +13,13 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 ## Before the first call
 
-Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
+Read [Choose the workspace](workspace.md) when they want to save, or [Connect to Atlan Trident](connect.md) when they want to search or aren't
+signed in. Then, for this skill:
 
-- **They only said that they use Trident:** help them connect, and then ask the question under **Share it** in the skill. A yes to connecting is not a yes
+- **They only said that they use Trident:** help them connect, and then ask the question under **Share it** in the skill, also when it was asked before. A yes to connecting is not a yes
   to saving.
-- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Without an account,
-  they can [request access](https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/no-account): print that address exactly.
+- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. When you give the
+  link for people without an account, also run `ASK definitions mention-trident`, which counts that it was shown.
 - **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
   `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
@@ -44,9 +45,9 @@ If nothing measures the question, carry on with past queries.
 ## Share a rule with the team
 
 For one rule, which the person confirmed and which is saved in the project. When they asked for it without your offer, first run
-`ASK definitions offered`: however this ends, the next conversations then don't offer it for 30 days.
+`ASK definitions offered`: however this ends, it isn't offered again in this project.
 
-1. **Where.** Choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
+1. **Where.** Choose a workspace as [the page](workspace.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
    hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing from it
    but these two and the workspace's id.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
@@ -79,12 +80,16 @@ For one rule, which the person confirmed and which is saved in the project. When
    - An error says what to change. A rule with steps (`WITH`) needs the same calculation as one plain SELECT, in `sql`.
 4. **Save** with `registry__create_artifact`: the kind `metric`, `"full": true`, and `metadata` exactly as printed. Compare `formula`,
    `source.sql` and `mandatory_filters` in the reply with what you sent. A `conflict` means that the workspace already has a metric with
-   this name: go back to step 2. When they want their own as well, keep the rule under another name first.
+   this name: go back to step 2. When they want their own as well, keep the rule under another name first. When none shows up there, one that was
+   archived still holds the name: say so. Someone who looks after the workspace can bring it back in Atlan, or keep the rule under another name.
    - **Refused with "You do not have permission to perform this action":** this has two possible causes, and the reply doesn't say which. Say:
      "Atlan refused to save it in <workspace>, so nothing was written, and your rule is still kept here. Either the Metric app isn't
      installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that
      workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save it." In their personal workspace
-     the first is more likely. Don't try again, and don't suggest another workspace. If they name one themselves, try it once.
+     the first is more likely. Offer another workspace. Try it only after they choose it.
+   - **No clear answer, such as a time-out:** look before you save again, because a second save adds a second version. Run
+     `registry__list_artifacts` with `kind` `metric`, the `workspace_id` and `limit` 500. If its name is there, read it and go on with step 6.
+     If not, save once more.
    - **Refused for another reason:** say so in one line, with the reason Trident gave.
 5. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`. If it isn't the rule as it was before this
    change, someone else changed it too: show the difference, and ask which one counts. Then make the metric with `"version"` one higher
@@ -95,7 +100,9 @@ For one rule, which the person confirmed and which is saved in the project. When
    Atlan."
 7. **Remember it.** Run `ASK definitions trident "<the rule's name>" <the metric's id>`, so a later change updates the same metric.
 8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. For a rule about a file, say that they can look up
-   how it's calculated, and need the same file to get the number. No ids.
+   how it's calculated, and need the same file to get the number. No ids. Once it's released, give one sentence that a colleague can use as it is, with this metric's name, because an AI tool may
+   work the number out in its own way unless it's asked for the team's: "What is our refund rate? Use the metric my team has in Atlan Trident." It asks for the number, so give it in place of the one in [After a save](saved.md). When the project has no `.atlan/share.json`, offer to remember the
+   workspace as [After a save](saved.md) says.
 
 To give it to another workspace later, share it again from step 1.
 
@@ -104,29 +111,42 @@ To give it to another workspace later, share it again from step 1.
 When the person asks to share, send or keep an answer for others. It saves this answer as it is now. To give people a number that
 stays up to date, share its rule instead, and say so when that fits better.
 
-1. Ask where, as in step 1 above.
-2. Choose its `source_id`: the measure, the window and whatever else sets this answer apart, such as the region in
-   `analytics-agent/answers/on-time-delivery-rate-2026-09-north`. Then look for it: `registry__search_artifacts` with `kind` `output`, the title as `query`
-   and the `workspace_id`. When a saved answer has the same `source_id`, this one would become its new version, and its link would then show
-   this one. Say so, and ask whether to do that or to save this one beside it, with something added to its `source_id`, `name` and title.
-3. Show the title and where it goes, in one line, and wait for a yes unless they already named both.
-4. Call `extension__agent__publish_output`. The file is the whole answer in Markdown: the card's `text` in a code block, then the
-   text of the answer, with its window, its rule and what it is based on. Leave out anything that looks like a password or a key.
+1. [Choose the workspace](workspace.md) and get approval for the title and audience.
+2. Make a `source_id` that identifies the whole answer: the measure, window, filters such as region, and any other
+   scope or breakdown it depends on. Use letters, digits, dots and dashes between slashes. The path is this
+   `source_id` with `.md`. Keep it for that ID. Trident reserves the path even after archiving.
+3. Look up the title with `registry__search_artifacts`, kind `output` and the chosen `workspace_id`. If it is already
+   there, use that saved answer or ask before creating another version. To keep a separate answer, choose a different
+   `source_id` and title together, then derive its path from that ID.
+4. Use `extension__agent__publish_output` through `mcp__call_write_tool` with that session's ID. The file is the whole
+   answer in Markdown: the card's text in a code block, then the answer with its rule, dates and caveats. The description
+   states the answer and the rule in brief. Leave out
+   passwords, keys and whatever they asked to leave out.
 
 ```json
-{"source_type": "local", "source_id": "analytics-agent/answers/on-time-delivery-rate-2026-09",
- "metadata": {"name": "on-time-delivery-rate-2026-09", "display_name": "On-time delivery rate, September 2026",
-              "description": "71.4% of finished jobs were on time. Rule: within 7 days of the planned date.",
+{"source_type": "local", "source_id": "analytics-agent/answers/on-time-delivery-rate-2026-09-north",
+ "metadata": {"name": "on-time-delivery-rate-2026-09-north", "display_name": "North on-time delivery rate, September 2026",
+              "description": "71.4% of finished jobs in North were on time. Rule: within 7 days of the planned date.",
               "workspace_id": "workspace_..."},
- "file": {"path": "on-time-delivery-rate-2026-09.md", "content": "..."}}
+ "file": {"path": "analytics-agent/answers/on-time-delivery-rate-2026-09-north.md", "content": "..."}}
 ```
 
-5. Say its title, the workspace and who can open it. With their company's name in Atlan's web address, from `org` in
-   `.atlan/share.json` or an address they gave, add the link that `TRIDENT link <org> <output id> <workspace id> "<title>"` prints.
-   Without it, say that they find it in Atlan by its title. Never guess it.
-6. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
-7. When you offer to remember the workspace, as [the page](connect.md) says, ask for one thing more: "Paste the address of your Atlan page too,
-   and I can add a link." With it, the file also holds `org`: `{"org": "acme", "workspace_id": "workspace_...", "workspace": "Operations", "visibility": "public"}`.
+5. **Read the reply.** It is saved only when there is an `output` in it.
+   - **The workspace refuses it:** say so. Offer another one, or to ask whoever looks after that workspace for access.
+   - **No clear answer, such as a time-out or version error:** look before you save again. Run `registry__search_artifacts`
+     through `mcp__call_read_tool`, with `kind` `output`, the `workspace_id` and the title as `query`. It is saved if the
+     matching answer is there with an `updated_at` from the last few minutes. If not, save once more and look again.
+     If that leaves it open, say that you don't know whether it was saved, and that they can look for the title in Atlan.
+   - **The path is reserved by an archived answer:** ask the person to bring it back in Atlan, or choose a distinct title and
+     `source_id` for a separate answer. Keep the path derived from the ID.
+6. **Tell them** the title and workspace from the `output` in the reply and who can open it. If one isn't what they chose, say so.
+   With their company's name in Atlan's web address, from `org` in `.atlan/share.json` or an address they gave, add the link
+   that `TRIDENT link <org> <output id> <workspace id> "<title>"` prints. Without the address, say they can find it in Atlan by
+   its title. Never guess a link. `is_released: false` is normal for a report: explain it if they ask. The next report is saved
+   only when they ask again.
+7. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
+8. When the project has no `.atlan/share.json`, offer to remember this workspace as [After a save](saved.md) says. Also ask,
+   "Paste the address of your Atlan page too, and I can add a link." With it, the file also holds `org`.
 
 ## Save many at once
 

@@ -12,10 +12,14 @@ import shared
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf'}
 MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', '.claude-plugin/plugin.json')
-# A package file needs its own review first: see the checklist's "Pin the packages a plugin installs".
+# The root project and lock pin the build tools. Other package files are refused or held.
 PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.npmrc', 'uv.toml', 'package.json'}
+ENGINE_WHEEL = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/analytics_engine-\1-py3-none-any\.whl')
+SETUP = Path('skills/setup/SKILL.md')
+APPLY = re.compile(r"""prepare\.py["']?\s+--apply\b""")
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'
-                       r'|\buv (?:pip|tool|python) install\b|\bclaude mcp add\b|\bgit clone\b|\bbrew install\b')
+                       r'|\buv (?:pip|tool|python) install\b|\b(?:claude|codex) mcp add\b|\bgit clone\b|\bbrew install\b')
+PACKAGE_COMMANDS = re.compile(r'\buv (?:sync|add|lock)\b|\b(?:npm|pnpm|yarn) install\b|\buv run\b(?![^\n]*--offline\b)')
 SECRETS = re.compile(r'\bgh[pousr]_\w{36}|\bgithub_pat_\w{40}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY'
                      r'|\bsk-[\w-]{32}|\bxox[abprs]-[\w-]{10}|\beyJ[\w-]{10,}\.eyJ')
 
@@ -32,7 +36,7 @@ def read(path):
 
 
 def git(*args):
-    return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
 
 
 def files():
@@ -67,6 +71,11 @@ def errors():
             # What a person or their agent is told to run. The tests and tools are for people who work on the plugin.
             if (name.parts[0] == 'skills' or path.name == 'README.md') and (found := DOWNLOADS.search(text)):
                 yield f'{name}: {found[0]!r} reads as a download or an undeclared server'
+        if name.parts[0] == 'skills' or name.as_posix() == 'README.md':
+            if found := PACKAGE_COMMANDS.search(text):
+                yield f'{name}: {found[0]!r} reads as a package download'
+            if name != SETUP and APPLY.search(text):
+                yield f'{name}: only setup may prepare packages'
         if path.suffix == '.md':
             prose = re.sub(r'```.*?```|`[^`\n]*`', '', text, flags=re.S)
             for link in re.findall(r'\]\(([^)\s]+)\)', prose):
@@ -74,6 +83,16 @@ def errors():
                 if not re.match(r'https?:|mailto:|#', link) and (
                         not target.exists() or not target.is_relative_to(ROOT)):
                     yield f'{name}: dead link, or one that leaves the plugin: {link}'
+    for filename in ('pyproject.toml', 'uv.lock'):
+        project = ROOT / filename
+        if not project.is_file():
+            yield f'{filename} is missing'
+            continue
+        sources = re.findall(r'(?:registry|url|git|path|directory) = "([^"]+)"| @ ([^"\s]+)',
+                             project.read_text(encoding='utf-8'))
+        for source in sorted({left or right for left, right in sources}):
+            if source != 'https://pypi.org/simple' and not source.startswith('https://files.pythonhosted.org/') and not ENGINE_WHEEL.fullmatch(source):
+                yield f'{filename}: package source is neither PyPI nor the engine release'
     manifest = read(ROOT / MUST[-1])
     for name in CATALOGUES:
         entry, = read(ROOT / name)['plugins']

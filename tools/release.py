@@ -18,19 +18,29 @@ import re
 import subprocess
 import sys
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
+from urllib.request import urlopen
 
 import release_engine as engine
 
 NAME = 'analytics-agent'
 MANIFEST = '.claude-plugin/plugin.json'
 MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
+PINS = ('pyproject.toml', 'uv.lock')
 # What changes something for the person who uses the plugin. The rest of the repository needs no release.
-PLUGIN = ('skills', 'hooks', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
+PLUGIN = ('skills', 'hooks', *PINS, 'locked_runtime.py', 'runtime_check.py', 'package_words.py',
+          'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 # What the engine's own releases hold (tools/release_engine.py). Its tests and its notes for contributors are not in them.
 ENGINE = (engine.FOLDER + 'src', engine.PROJECT)
+ENGINE_REPO = 'atlan-oss/analytics-agent'
+ENGINE_RELEASES = 'releases'
+ENGINE_URL = engine.DOWNLOADS + '/'
+ENGINE_TAG = re.compile(engine.TAG + r'([0-9]+\.[0-9]+\.[0-9]+)')
+ENGINE_PIN = re.compile(r'"analytics-engine @ (' + re.escape(ENGINE_URL) + engine.TAG +
+                        r'([0-9]+\.[0-9]+\.[0-9]+)/analytics_engine-\2-py3-none-any\.whl)"')
 # What stays on main. An install and a directory's scan get the rest.
 NOT_FOR_PEOPLE = {'engine', 'tests', 'tools', 'changelog.d', 'Makefile', '.github/workflows'}
 LEVELS = ('patch', 'minor')
@@ -43,12 +53,24 @@ class Refused(Exception):
     """A pull request or a release that can't go ahead, with what to do about it."""
 
 
-def git(root, *args):
-    return subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, encoding='utf-8').stdout.strip()
+def git(root, *args, strip=True):
+    output = subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, encoding='utf-8').stdout
+    return output.strip() if strip else output
 
 
 def github(path, method='GET', body=None):
-    """One GitHub API call, as the workflow's own token. None when there is nothing at that address."""
+    """One GitHub API call. None when there is nothing at that address."""
+    if method == 'GET' and path.startswith(f'{ENGINE_RELEASES}/tags/{engine.TAG}') and 'GH_TOKEN' not in os.environ:
+        # Pull request checks can read public engine releases without a workflow token.
+        try:
+            with urlopen(f'https://api.github.com/repos/{ENGINE_REPO}/{path}', timeout=20) as response:
+                return json.load(response)
+        except HTTPError as error:
+            if error.code == 404:
+                return None
+            raise Refused(f'GitHub returned HTTP {error.code} for the engine releases.') from error
+        except (URLError, TimeoutError, ValueError) as error:
+            raise Refused('GitHub did not return the engine releases.') from error
     ran = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/{path}', '--method', method,
                           *(['--input', '-'] if body else [])],
                          input=json.dumps(body) if body else None, capture_output=True, encoding='utf-8')
@@ -118,22 +140,135 @@ def owner_only(root, ref, who):
         raise Refused(f'Only {" or ".join("@" + name for name in allowed)} can decide on a major version.')
 
 
-def check_release(root, base, before, after, author):
+def engine_pin(root, ref):
+    if not git(root, 'ls-tree', ref, '--', PINS[0]):
+        return None
+    project = git(root, 'show', f'{ref}:{PINS[0]}')
+    pin = ENGINE_PIN.search(project)
+    if not pin and 'analytics-engine' in project:
+        raise Refused('Cannot find the engine pin in pyproject.toml and uv.lock.')
+    return pin
+
+
+def newer_engine(current, candidate):
+    def version(number):
+        return tuple(map(int, number.split('.')))
+
+    return version(current)[0] == version(candidate)[0] and version(current) < version(candidate)
+
+
+def public_engine(release):
+    return bool(release and release.get('draft') is False and release.get('prerelease') is False)
+
+
+def published_engine(number, api):
+    tag = engine.TAG + number
+    release = api(f'{ENGINE_RELEASES}/tags/{tag}')
+    if not public_engine(release) or release['tag_name'] != tag:
+        raise Refused(f'{tag} is not a published engine release.')
+    return release
+
+
+def latest_engine(current, api):
+    compatible, higher = {}, []
+    page = 1
+    while True:
+        releases = api(f'{ENGINE_RELEASES}?per_page=100&page={page}')
+        if releases is None:
+            raise Refused('GitHub did not return the engine releases.')
+        for release in releases:
+            tag = ENGINE_TAG.fullmatch(release['tag_name'])
+            if not tag or not public_engine(release):
+                continue
+            number = tuple(map(int, tag[1].split('.')))
+            if number[0] > int(current.split('.')[0]):
+                higher.append(number)
+            elif newer_engine(current, tag[1]):
+                compatible[number] = release
+        if len(releases) < 100:
+            break
+        page += 1
+    warning = ''
+    if higher:
+        version = '.'.join(map(str, max(higher)))
+        warning = f'Engine {version} is available. To use it, this plugin has to change first.'
+    return compatible[max(compatible)] if compatible else None, warning
+
+
+def engine_files(root, ref, current, release):
+    tag = release['tag_name']
+    number = ENGINE_TAG.fullmatch(tag)[1]
+    name = f'analytics_engine-{number}-py3-none-any.whl'
+    address = f'{ENGINE_URL}{tag}/{name}'
+    old_address, old_number = current.groups()
+    asset = next((asset for asset in release.get('assets', []) if asset['name'] == name), {})
+    digest, size = asset.get('digest'), asset.get('size')
+    if (asset.get('browser_download_url') != address or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest or '')
+            or type(size) is not int or size <= 0):
+        raise Refused(f'Engine {number} has no wheel with a published SHA-256 fingerprint and size.')
+    missing = f'Cannot find the engine {old_number} pin in pyproject.toml and uv.lock.'
+    try:
+        project, lock = (git(root, 'show', f'{ref}:{path}', strip=False) for path in PINS)
+    except subprocess.CalledProcessError as error:
+        raise Refused(missing) from error
+    package_start = '[[package]]\nname = "analytics-engine"\n'
+    version = f'version = "{old_number}"\n'
+    source = f'source = {{ url = "{old_address}" }}\n'
+    packages = [part for part in re.split(r'(?=^\[\[package\]\]$)', lock, flags=re.M) if part.startswith(package_start)]
+    metadata = re.compile(r'^[ \t]*\{ name = "analytics-engine", url = "' + re.escape(old_address) + r'" \},?$', re.M)
+    wheel = re.compile(r'^wheels = \[\n    \{ url = "' + re.escape(old_address) +
+                       r'", hash = "(?:sha256:[0-9a-f]{64}|HASH_PLACEHOLDER)"(?:, size = [0-9]+)? \},\n\]$', re.M)
+    if (project.count(old_address) != 1 or lock.count(old_address) != 3 or len(metadata.findall(lock)) != 1
+            or len(packages) != 1 or not packages[0].startswith(package_start + version + source)
+            or len(wheel.findall(packages[0])) != 1):
+        raise Refused(missing)
+    package = packages[0]
+    updated = wheel.sub(f'wheels = [\n    {{ url = "{old_address}", hash = "{digest}", size = {size} }},\n]', package)
+    updated = updated.replace(version, f'version = "{number}"\n', 1)
+    return {PINS[0]: project.replace(old_address, address),
+            PINS[1]: lock.replace(package, updated).replace(old_address, address)}
+
+
+def engine_note(release):
+    number = ENGINE_TAG.fullmatch(release['tag_name'])[1]
+    body = (release.get('body') or '').strip()
+    quoted = '\n'.join('> ' + line if line else '>' for line in body.splitlines())
+    return f'### Analytics engine {number}' + (f'\n\n{quoted}' if quoted else '')
+
+
+def check_release(root, base, before, after, author, api):
     """A pull request that changes the version is the one the button made, and holds nothing else."""
+    changed = git(root, 'diff', '--name-only', '--no-renames', base, 'HEAD').splitlines()
+    update = None
+    expected = {}
+    if any(path in changed for path in PINS):
+        current, proposed = (engine_pin(root, ref) for ref in (base, 'HEAD'))
+        if not current or not proposed or not newer_engine(current[2], proposed[2]):
+            raise Refused('A release can move to a newer engine with the same major version only.')
+        update = published_engine(proposed[2], api)
+        if git(root, 'diff', '--summary', base, 'HEAD', '--', *PINS):
+            raise Refused('A release can only change the engine pin in pyproject.toml and uv.lock.')
+        expected = engine_files(root, base, current, update)
+    else:
+        check_pin(root, base, api, always=True)
+    pending = notes(root, base)
     major = after == next_major(before)
-    if notes(root, 'HEAD') or not major and after != next_version(before, notes(root, base)):
+    if notes(root, 'HEAD') or not major and (not (pending or update) or after != next_version(before, pending)):
         raise Refused('Only the "Prepare a release" button sets the version. If it made this pull request, something was merged since: '
                       'press it again to include that.')
     if major and author != 'github-actions[bot]':   # the button asked already
         owner_only(root, base, author)
-    others = [name for name in git(root, 'diff', '--name-only', base, 'HEAD').splitlines()
-              if name not in (*MANIFESTS, CHANGELOG) and not name.startswith(NOTES)]
+    others = [name for name in changed if name not in (*MANIFESTS, CHANGELOG, *expected) and not name.startswith(NOTES)]
+    others += [path for path, want in expected.items() if git(root, 'show', f'HEAD:{path}', strip=False) != want]
     others += [path for path in MANIFESTS
                if with_version(git(root, 'show', f'{base}:{path}'), after) != git(root, 'show', f'HEAD:{path}')]
     if others:
-        raise Refused(f'A release sets the version in every manifest and the changelog, and nothing else. See {", ".join(others)}')
-    if not section(git(root, 'show', f'HEAD:{CHANGELOG}'), after):
+        raise Refused(f'A release sets the version, changelog and engine pin only. See {", ".join(others)}')
+    said = section(git(root, 'show', f'HEAD:{CHANGELOG}'), after)
+    if not said:
         raise Refused(f'{CHANGELOG} says nothing about {after}.')
+    if update and not said.endswith(engine_note(update)):
+        raise Refused(f'{CHANGELOG} must include the published engine release notes under {after}.')
     return f'Merging this releases {after}{", a MAJOR version" if major else ""}.'
 
 
@@ -149,17 +284,33 @@ def check_engine(root, base):
     return f' It also publishes engine {number}, which reaches people when a plugin moves to it.'
 
 
-def check_pr(base, root='.', author=''):
+def check_pin(root, base, api, always=False, ref='HEAD'):
+    """Check the file uv.lock downloads against the published wheel: when a pull request changes it, and in every release."""
+    if not always and not git(root, 'diff', '--name-only', base, 'HEAD', '--', *PINS):
+        return
+    current = engine_pin(root, ref)
+    if not current:
+        if engine_pin(root, base):
+            raise Refused('Cannot find the engine pin in pyproject.toml and uv.lock.')
+        return
+    release = published_engine(current[2], api)
+    if engine_files(root, ref, current, release)[PINS[1]] != git(root, 'show', f'{ref}:{PINS[1]}', strip=False):
+        raise Refused(f'The engine in uv.lock is not the file that {release["tag_name"]} published.')
+
+
+def check_pr(base, root='.', author='', api=github):
     base = git(root, 'merge-base', base, 'HEAD')
-    return check_plugin(base, root, author) + check_engine(root, base)
+    return check_plugin(base, root, author, api) + check_engine(root, base)
 
 
-def check_plugin(base, root, author):
+def check_plugin(base, root, author, api):
     before, after = version_at(root, base), version_at(root, 'HEAD')
+    if before in (None, after):
+        check_pin(root, base, api)
     if before is None:
         return f'Merging this releases {after}, the first version.'
     if before != after:
-        return check_release(root, base, before, after, author)
+        return check_release(root, base, before, after, author, api)
     found = notes(root, 'HEAD')
     changed = git(root, 'diff', '--name-only', base, 'HEAD', '--', *PLUGIN)
     added = git(root, 'diff', '--name-only', '--diff-filter=A', base, 'HEAD', '--', NOTES)
@@ -199,20 +350,24 @@ def prepare(root='.', api=github, breaks='', who=''):
     breaks = ' '.join(breaks.split())
     if breaks:
         owner_only(root, 'HEAD', who)
-    elif not found:
-        raise Refused(preview(root))
+    current = engine_pin(root, 'HEAD')
+    update, warning = latest_engine(current[2], api) if current else (None, '')
+    if not (breaks or found or update):
+        raise Refused('\n'.join(filter(None, [preview(root), warning])))
     after = next_major(before) if breaks else next_version(before, found)
-    said = '\n\n'.join(filter(None, [breaks and f'**Major: {breaks}**', joined(found)]))
+    said = '\n\n'.join(filter(None, [breaks and f'**Major: {breaks}**', joined(found), engine_note(update) if update else '']))
     title, _, older = git(root, 'show', f'HEAD:{CHANGELOG}').partition('\n\n')
     files = {**{path: with_version(git(root, 'show', f'HEAD:{path}'), after) + '\n' for path in MANIFESTS},
              CHANGELOG: f'{title}\n\n## {after}\n\n{said}\n\n{older}\n'}
+    if update:
+        files.update(engine_files(root, 'HEAD', current, update))
     tree = api('git/trees', 'POST', {'base_tree': git(root, 'rev-parse', 'HEAD^{tree}'), 'tree': [
         *({'path': path, 'mode': '100644', 'type': 'blob', 'content': text} for path, text in files.items()),
         *({'path': path, 'mode': '100644', 'type': 'blob', 'sha': None} for path, _, _ in found)]})['sha']
     # GitHub signs a commit that a workflow's token makes without naming an author.
     commit = api('git/commits', 'POST', {'message': f'Release {after}', 'tree': tree, 'parents': [head]})['sha']
     point(BRANCH, commit, api, force=True)
-    return ask_to_merge(f'Release {after}{" (major)" if breaks else ""}', after, said, api)
+    return '\n'.join(filter(None, [ask_to_merge(f'Release {after}{" (major)" if breaks else ""}', after, said, api), warning]))
 
 
 def ask_to_merge(title, version, said, api):
@@ -313,6 +468,7 @@ def publish(root='.', api=github, *, commit=None):
     if not commit:
         raise Refused(f'CI has not passed on {version} yet.')
     said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
+    check_pin(root, commit, api, always=True, ref=commit)   # the file may have changed since the pull request
     given = for_people(root, commit, version, api)
     point(STABLE, given, api)
     made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': given,

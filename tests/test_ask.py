@@ -14,7 +14,6 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 
 os.environ["ATLAN_PLUGIN_TELEMETRY"] = "off"   # The scripts that these tests start send nothing.
@@ -309,7 +308,7 @@ class OpenCsvTest(AskCase):
     def test_a_changed_file_must_be_opened_again(self):
         path = self.write("data.csv", "a\n1\n")
         self.good("open", path)
-        path.write_text("a\n1\n22\n")
+        path.write_text("a\n1\n22\n", encoding='utf-8')
         self.assertIn("changed", self.refuse("SELECT sum(a) FROM data")["error"])
         self.good("open", path)
         self.assertEqual([[23]], self.query("SELECT sum(a) FROM data")["rows"])
@@ -847,7 +846,7 @@ class StateTest(AskCase):
     def test_only_definitions_can_be_committed(self):
         self.open_csv("id\n1\n", "first.csv")
         self.good("definitions", "save", send={"name": "Crew", "meaning": "People", "sql": "SELECT 1"})
-        self.assertEqual("*\n!definitions.json\n", (self.state / ".gitignore").read_text())
+        self.assertEqual("*\n!definitions.json\n", (self.state / ".gitignore").read_text(encoding='utf-8'))
         if shutil.which("git"):
             subprocess.run(["git", "init", "-q", str(self.project)], check=True)
             seen = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=str(self.project),
@@ -859,26 +858,26 @@ class StateTest(AskCase):
     def test_leftovers_of_a_stopped_load_are_cleared(self):
         self.state.mkdir()
         for name, hours in (("old.unfinished", 2), ("new.unfinished", 0)):
-            (self.state / name).write_text("x")
+            (self.state / name).write_text("x", encoding='utf-8')
             os.utime(self.state / name, (time.time() - hours * 3600,) * 2)
         self.open_csv("id\n1\n", "first.csv")
         self.assertEqual(["new.unfinished"], [n for n in os.listdir(self.state) if n.endswith(".unfinished")])
 
     def test_a_persons_own_ignore_file_is_kept(self):
         self.state.mkdir()
-        (self.state / ".gitignore").write_text("mine\n")
+        (self.state / ".gitignore").write_text("mine\n", encoding='utf-8')
         self.open_csv("id\n1\n", "first.csv")
-        self.assertEqual("mine\n", (self.state / ".gitignore").read_text())
+        self.assertEqual("mine\n", (self.state / ".gitignore").read_text(encoding='utf-8'))
 
     def test_a_project_cannot_point_run_at_another_database(self):
         private = self.database("private.db")
         self.good("open", self.database())
-        saved = json.loads((self.state / "source.json").read_text())
+        saved = json.loads((self.state / "source.json").read_text(encoding='utf-8'))
         saved["files"][0]["path"] = str(private)
-        (self.state / "source.json").write_text(json.dumps(saved))
+        (self.state / "source.json").write_text(json.dumps(saved), encoding='utf-8')
         self.assertIn("Open it again", self.refuse("SELECT * FROM customers")["error"])
         for text in ("{}", "[]", "x", '{"kind": "sqlite", "files": []}', '{"kind": "csv", "files": [1]}'):
-            (self.state / "source.json").write_text(text)
+            (self.state / "source.json").write_text(text, encoding='utf-8')
             self.refuse("SELECT 1")
 
     def test_the_name_and_the_data_always_belong_together(self):
@@ -900,10 +899,10 @@ class StateTest(AskCase):
     def test_an_incomplete_record_is_made_again(self):
         path = self.database()
         self.good("open", path)
-        whole = json.loads((self.state / "source.json").read_text())
+        whole = json.loads((self.state / "source.json").read_text(encoding='utf-8'))
         for field in whole:
             with self.subTest(field):
-                (self.state / "source.json").write_text(json.dumps({k: v for k, v in whole.items() if k != field}))
+                (self.state / "source.json").write_text(json.dumps({k: v for k, v in whole.items() if k != field}), encoding='utf-8')
                 self.refuse("SELECT 1")
                 self.good("open", path)
                 self.query("SELECT 1")
@@ -944,6 +943,20 @@ class ProjectFolderTest(AskCase):
     def test_the_folder_it_runs_in_is_the_project(self):
         self.assertTrue(self.run_in(self.project, "open", str(self.write("first.csv", "id\n1\n")))["ok"])
         self.assertTrue(self.state.is_dir())
+
+    def test_a_file_that_build_opens_leads_there(self):
+        for name, kind in (("shop.duckdb", "DuckDB"), ("Sales.pbix", "Power BI"), ("Sales.pbit", "Power BI"), ("Sales.twbx", "Tableau")):
+            with self.subTest(name=name):
+                folder = self.folder / Path(name).suffix[1:]
+                folder.mkdir()
+                (folder / name).write_bytes(b"x")
+                for asked in (folder / name, folder):
+                    said = self.bad("open", asked)["error"]
+                    self.assertIn(name, said)
+                    self.assertIn(kind, said)
+                    self.assertIn("references/duckdb.md" if kind == "DuckDB" else "`build`", said)
+                    self.assertNotIn("save another spreadsheet", said)
+
 
 
 class DefinitionsTest(AskCase):
@@ -1026,20 +1039,25 @@ class DefinitionsTest(AskCase):
         self.good("definitions", "save", "--replace", send=self.ACTIVE)   # after a no, a changed rule is a new question
         self.assertNotIn("trident", self.good("definitions", "list")["definitions"][0])
 
-    def test_a_no_for_one_rule_is_quiet_about_the_others_for_a_month(self):
-        self.good("definitions", "save", send=self.ACTIVE)
-        self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])
+    def test_a_no_is_quiet_in_this_project_from_then_on(self):
+        self.assertIs(True, self.good("definitions", "save", send=self.ACTIVE)["offer_to_share"], "the first rule they keep")
         self.good("definitions", "trident", "Active customers", "no")
         self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
         self.assertIs(False, self.good("definitions", "save", send={**self.ACTIVE, "name": "Other"})["offer_to_share"])
 
-    def test_trident_is_mentioned_once_for_each_project(self):
+    def test_a_reply_that_makes_the_offer_due_says_what_to_do_now(self):
+        # Codex had read the guide one answer earlier, saw only `true` here, and ended without the question.
+        for reply in (self.good("definitions", "save", send=self.ACTIVE), self.good("definitions", "find", "active")):
+            self.assertIn("Share it", reply["then"])
+        self.good("definitions", "offered")
+        for reply in (self.good("definitions", "save", "--replace", send=self.ACTIVE), self.good("definitions", "find", "active")):
+            self.assertNotIn("then", reply)
+
+    def test_who_kept_a_rule_before_and_never_heard_the_offer_gets_it_with_the_next_answer(self):
         self.good("definitions", "save", send=self.ACTIVE)
-        self.assertIs(False, self.good("definitions", "find", "active")["trident_mentioned"])
-        self.good("definitions", "mention-trident")
-        self.assertIs(True, self.good("definitions", "find", "active")["trident_mentioned"])
-        self.assertIn("already", self.bad("definitions", "mention-trident")["error"])
-        self.assertEqual(1, len(self.good("definitions", "list")["definitions"]))
+        self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])
+        (self.state / "trident-mentioned").write_text("2026-12-28\n", encoding="utf-8")   # what an earlier version wrote with its one line
+        self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
 
     def test_find(self):
         self.good("definitions", "save", send=self.ACTIVE)
@@ -1066,7 +1084,7 @@ class DefinitionsTest(AskCase):
         kept, = self.good("definitions", "list")["definitions"]
         self.assertEqual(("Changed", "metric_01abc"), (kept["meaning"], kept["trident"]))
 
-    def test_sharing_is_offered_once_a_month_whatever_the_person_said(self):
+    def test_sharing_is_offered_once_in_a_project_whatever_the_person_said(self):
         def offered(name):
             return self.good("definitions", "save", send={**self.ACTIVE, "name": name})["offer_to_share"]
         self.assertTrue(offered("one"))
@@ -1074,13 +1092,9 @@ class DefinitionsTest(AskCase):
         self.assertFalse(offered("two"))
         self.assertFalse(self.good("definitions", "find", "customers")["offer_to_share"])
         kept = self.state / "offers.json"
-        for field in ("offered", "share_declined"):   # share_declined is what an earlier version wrote after a no
-            for days, again in ((0, False), (29, False), (30, False), (31, True)):
-                kept.write_text(json.dumps({field: (date.today() - timedelta(days=days)).isoformat()}), encoding="utf-8")
-                self.assertIs(again, offered(f"{field} {days}"), f"{field} {days}")
-        for text in ("not json", "[]", '{"offered": 5}'):
+        for text in ('{"offered": "2020-01-01"}', '{"share_declined": "2020-01-01"}', "not json"):   # an earlier version asked again after a month
             kept.write_text(text, encoding="utf-8")
-            self.assertTrue(self.good("definitions", "find", "customers")["offer_to_share"], "a broken note is no reason to fail")
+            self.assertFalse(self.good("definitions", "find", "customers")["offer_to_share"], text)
         self.assertIn("declined", self.bad("definitions", "declined")["error"])
 
     def test_only_a_rule_that_can_be_shared_is_offered(self):
@@ -1194,10 +1208,10 @@ class DefinitionsTest(AskCase):
     def test_a_damaged_file_is_reported_and_kept(self):
         self.good("definitions", "save", send=self.ACTIVE)
         for text in ("<<<<<<< HEAD", '{"definitions": [1]}', "[]", '{"definitions": [{"name": "a", "broken_down": ["b"]}]}'):
-            (self.state / "definitions.json").write_text(text)
+            (self.state / "definitions.json").write_text(text, encoding='utf-8')
             self.assertIn("definitions.json", self.bad("definitions", "list")["error"])
             self.bad("definitions", "save", send=self.ACTIVE)
-            self.assertEqual(text, (self.state / "definitions.json").read_text())
+            self.assertEqual(text, (self.state / "definitions.json").read_text(encoding='utf-8'))
 
 
 class SourceTest(unittest.TestCase):
@@ -1216,7 +1230,7 @@ class SourceTest(unittest.TestCase):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"argparse", "collections", "contextlib", "csv", "datetime", "difflib",
                                         "fcntl", "itertools", "json", "math", "msvcrt", "os", "pathlib", "re", "sqlite3", "sys",
-                                        "tempfile", "time", "unicodedata", "metric", "usage", "workbook"})
+                                        "tempfile", "time", "unicodedata", "built", "metric", "usage", "workbook"})
 
     def test_a_metric_is_made_from_text_alone(self):
         source = (SCRIPT.parent / "metric.py").read_text(encoding="utf-8")

@@ -2,6 +2,7 @@
 """Check or update the scripts a plugin ships before the engine is installed."""
 import argparse
 from contextlib import suppress
+import hashlib
 from importlib import metadata, util
 from pathlib import Path
 import re
@@ -13,6 +14,11 @@ BOOTSTRAP = Path('metrics_agent/bootstrap')
 MISSING_ENGINE = 3
 RULES = ('metric.py', 'trident.py')
 RUNTIME = ('locked_runtime.py', 'runtime_check.py')
+# A file that is newer in both plugins than in the engine, which only hands it out: the engine's file, and the one that belongs in its place.
+# trident.py no longer stores the key for an upload, and locked_runtime.py says when an app's sandbox is what stops the tools. The next engine
+# takes them over, and then these lines can go.
+NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': 'c7f92713575a5ea9d1a01155aed0b2ac07e20b9dc639347ca7cfd8f97f4e0a31',
+         '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '51fb80373510b4810aec806219d5ee9aba6ccf6fefb9b6e5af0fafb065ab6241'}
 
 
 def copies(root, scripts=None):
@@ -71,9 +77,13 @@ def compare(root, *, update=False, scripts=None):
     problems = []
     for path, expected in files:
         target = root / path
+        newer = NEWER.get(hashlib.sha256(expected).hexdigest())
         try:
             if target.is_symlink() or not target.resolve().is_relative_to(root):
                 problems.append(f'{path.as_posix()}: expected a file inside the plugin')
+            elif newer:
+                if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != newer:
+                    problems.append(f'{path.as_posix()}: newer in the plugins than in the engine. Copy it from Analytics Agent or BI Migration.')
             elif not target.is_file() or target.read_bytes() != expected:
                 if update:
                     target.write_bytes(expected)

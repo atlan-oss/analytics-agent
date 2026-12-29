@@ -2,7 +2,7 @@
   "name": "analytics-agent",
   "displayName": "Analytics Agent",
   "version": "1.1.0",
-  "description": "Ask a question about your data in plain English. Get the number, how it's calculated, and what it's based on. It looks for the rule your team already uses: in your dashboards, models and SQL files, and in past queries if you agree. Works with Snowflake, Databricks, BigQuery and other warehouses and databases your AI tool can query, and with Excel, CSV and SQLite files. It only sends SELECT statements.",
+  "description": "Ask questions about your data in plain English, and see how each number is calculated and what it's based on. It looks for the rule your team already uses: in your dashboards, models and SQL files, and in past queries if you agree. It also builds dashboards, and your team's metrics and KPIs from a Power BI or Tableau dashboard, your tables or past queries. It tests each metric on your data, and scores how well your agent answers. To move a whole dashboard, it points you to BI Migration, another plugin by Atlan. Works with Snowflake, Databricks, BigQuery and other warehouses and databases your AI tool can query, and with Excel, CSV, SQLite, DuckDB and Power BI files. It only sends SELECT statements.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
@@ -11,9 +11,10 @@
   "repository": "https://github.com/atlan-oss/analytics-agent",
   "license": "Apache-2.0",
   "keywords": [
-    "atlan",
     "analytics",
     "metrics",
+    "kpi",
+    "dashboard",
     "sql",
     "talk-to-data",
     "snowflake",
@@ -22,8 +23,10 @@
     "dbt",
     "tableau",
     "power-bi",
+    "duckdb",
     "excel",
-    "csv"
+    "csv",
+    "atlan"
   ],
   "icon": "./assets/logo.svg",
   "privacyPolicyUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/PRIVACY.md",
@@ -31,7 +34,11 @@
   "documentationUrl": "https://github.com/atlan-oss/analytics-agent/blob/stable/README.md",
   "network": {
     "hosts": [
-      "atlan-plugin-telemetry.atlan1858.workers.dev"
+      "atlan-plugin-telemetry.atlan1858.workers.dev",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com",
+      "release-assets.githubusercontent.com"
     ]
   }
 }

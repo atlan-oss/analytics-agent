@@ -7,9 +7,9 @@ usage events, so that we can see whether it works for people, and you can [turn 
 
 - **Your files:** opened on your computer, read only. It looks in your project folder and beside your data for a
   dashboard, dbt or LookML model, SQL or notes file that may say how the number is calculated, and opens it.
-- **What it keeps:** working copies, and the rules you confirm, are kept with your project in a folder called
-  `.atlan-analytics/`. When it offers to share a rule, it notes the day there, so that it doesn't offer again for 30 days. It also
-  notes there if you said no for a rule, which metric in Atlan Trident a rule belongs to, and that it mentioned Trident.
+- **What it keeps:** working copies, also of the tables inside a Power BI file that you ask about, and the rules you confirm, are kept with your project in a folder called
+  `.atlan-analytics/`. When it offers to share a rule, it notes the day there, so that it doesn't offer again in that project. It also
+  notes there if you said no for a rule, and which metric in Atlan Trident a rule belongs to.
   If you ask it to remember where you share things, it writes the workspace to `.atlan/share.json`.
   When you save many rules at once, a copy of them waits in your computer's temporary folder, where only you can open it, and is
   removed once it is sent. One that was never sent is removed the next time you save many rules, if it is over an hour old by then.
@@ -18,11 +18,15 @@ usage events, so that we can see whether it works for people, and you can [turn 
   your own.
 - **Your warehouse:** questions go from your AI tool to your warehouse through the connector or command line tool you already
   use, under your own sign-in. The plugin never asks for or stores a password, key or token.
-- **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
-  count people, your warehouse compares user names, and only the count comes back. The text comes as it was written, so it
+- **Past queries:** when you point it at a folder or file, a script on your computer looks through the files and only counts
+  the past queries it finds. Your AI tool sees their text only after you agree. It can then read when and how often they ran,
+  and how many people ran them. To count people, your warehouse compares user names, and only the count comes back.
+  The text comes as it was written, so it
   can hold a name or email that someone typed or a dashboard tool added.
-- **Atlan Trident, only if you sign in and agree:** in Claude, the plugin brings a connection to it. Claude may check that address when
-  it starts, which sends nothing about you or your work. Until you sign in, nothing else happens.
+- **Atlan Trident:** in Claude, the plugin brings a connection to Atlan Trident, at `api.atlan.com`. **Claude can contact that address each time it starts,** also when
+  you never share anything and when the usage events are off. These are normal web requests: they carry your IP address, and the name and
+  version of your Claude app. Once you signed in, they carry your sign-in too. They hold no prompt, file or result. To stop them in a project, type
+  `/mcp` in Claude Code and disable `atlan-trident`. Nothing else happens until you ask to use Atlan Trident and sign in yourself.
   A search sends the name of what you want to measure, such as "on-time delivery rate", or the title of an answer you want to share, to
   your organization's Trident.
   When you choose to share a rule with your team, it sends that rule: its name and other names for it, its meaning, its SQL with the
@@ -34,18 +38,40 @@ usage events, so that we can see whether it works for people, and you can [turn 
   If you choose a warehouse that your company connected in Trident, the queries for your questions go through Trident, and so do the
   rows that come back. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as
   "Share a metric with the team". The record holds neither the queries nor the rows.
-- **The Atlan Trident link:** when you aren't signed in to Trident, it shows one line about it with a link, once for each project, the first time you
-  use a rule you kept. If you select the link, your browser goes through the address below, which Atlan runs, and on to
-  atlan.com/trident. Atlan stores the plugin's name, the link's position, whether it was a browser or a bot, the time, and the country, network number and
+- **The Atlan Trident link:** when you want to share something and have no Trident account, it shows a link to request
+  access. If you select it, your browser goes through the address below, which Atlan runs, and on to atlan.com/trident. Atlan stores the plugin's name, the link's position, whether it was a browser or a bot, the time, and the country, network number and
   network owner, for 13 months, and not your IP address. The link holds nothing about you, your question or your rule.
 - **Your questions, data and answers** stay in your conversation, under your agreement with the maker of the tool you use:
   Anthropic for Claude, OpenAI for Codex, and so on. Only what you choose to send to Atlan Trident, as described above, goes there too.
 
+## Guided builds
+
+Setup shows the packages that a build needs, or a question about a DuckDB or Power BI file, where they come from and their size. With your
+approval it downloads them to the tool cache from PyPI and the Analytics Agent release on
+GitHub. If Python is needed and you agree, uv downloads Python 3.13 from GitHub.
+After an update, an approved tool can fetch its pinned version from the same sources.
+Package requests carry no questions, project paths or source data.
+
+The build stores its checked metrics, saved queries and test questions in the project.
+Its side page runs on this computer and serves the selected local run on loopback. It sends
+build definitions and test questions to Atlan Trident only when you choose to save them there
+and approve the checked plan. A definition holds its name and meaning, its formula and SQL, the names of tables, columns, the dashboard
+and its charts, and the values that a rule or a breakdown names, such as "cancelled" or a region. It holds no rows of your data. For a batch upload, the same temporary file procedure
+described above applies. The project keeps checked batches and save results so a later
+conversation can resume the save.
+
+When you agree to share a scored check, it sends the questions, recorded answers, the SQL your AI tool wrote, the scores
+and the context and versions behind them to the Atlan Trident workspace you choose. Only you can see them in your
+personal workspace. In a shared workspace, anyone with access can see them.
+
 ## Usage events
 
-An event is sent when the skill or one of its pages is loaded, a question starts, a file is opened or can't be, an answer
+The shared hook counts when Analytics Agent skills or listed reference pages are loaded, including the guided skills.
+Ask also counts when a question starts, a file is opened or can't be, an answer
 card is drawn, a rule is kept, sharing one comes up, it is saved to Atlan Trident or found there, you decline to share it, or the
-link to Trident is shown. Two small scripts do that:
+link to Trident is shown. A build, a demo or a check counts seven steps by name only: a build started, a demo started, metrics
+were made, a dashboard was made, test questions were written, an agent was checked, and metrics were saved to Trident. It never sends how many, or
+a score. In Cowork and in Claude Code's sandbox those seven aren't counted. Two small scripts do that:
 
 - **[One of the plugin's own scripts](skills/ask/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
   Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.

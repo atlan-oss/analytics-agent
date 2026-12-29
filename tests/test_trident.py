@@ -11,7 +11,10 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
+
+from tests import BROWSER
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/ask/scripts/trident.py"
 TEAM = "workspace_01team"
@@ -30,12 +33,12 @@ class TridentTest(unittest.TestCase):
     def answer(self, status):
         curl = self.folder / "bin/curl"
         curl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" > "{self.folder}/args"\ncat > "{self.folder}/config"\n'
-                        f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n')
+                        f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n', encoding='utf-8')
         curl.chmod(0o755)
 
     def run_it(self, *arguments, **settings):
         done = subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=self.folder / "project", capture_output=True,
-                              encoding="utf-8", timeout=30, env={"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin",
+                              encoding="utf-8", timeout=30, env={"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "BROWSER": BROWSER,
                                                                  "TMPDIR": str(self.folder / "temp"), "HOME": str(self.folder), **settings})
         self.assertEqual("", done.stderr)
         return json.loads(done.stdout), done.stdout
@@ -55,24 +58,34 @@ class TridentTest(unittest.TestCase):
         self.assertEqual((len(body), hashlib.sha256(body).hexdigest(), TEAM),
                          tuple(ready["request"][field] for field in ("size_bytes", "sha256", "workspace_id")))
         self.assertEqual(["m0", "m1", "m2"], [item["name"] for item in json.loads(body)["items"]])
-        self.assertIn("https://api.atlan.com" + LINK, (self.folder / "args").read_text())
+        self.assertIn("https://api.atlan.com" + LINK, (self.folder / "args").read_text(encoding='utf-8'))
         self.assertEqual([], list((self.folder / "temp").rglob("*.json")), "nothing is left behind")
 
-    def test_the_secret_shows_nowhere(self):
+    def test_the_key_is_stored_and_shown_nowhere(self):
+        """Trident takes only the announced file with it, so it can be worked out from that file when it's needed."""
         ready, printed = self.run_it("prepare", self.items(), TEAM)
+        waiting = [file for file in (self.folder / "temp").rglob("*") if file.is_file()]
+        self.assertEqual(["body.json"], [file.name for file in waiting])
+        body = waiting[0].read_bytes()
         sent, also = self.run_it("send", ready["upload"], LINK)
-        secret = (self.folder / "config").read_text().split("upload-token: ")[1].split('"')[0]
-        self.assertRegex(secret, "^[0-9a-f]{64}$")
-        self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(secret.encode()).hexdigest())
-        for text in (printed, also, (self.folder / "args").read_text()):
-            self.assertNotIn(secret, text)
+        key = (self.folder / "config").read_text(encoding="utf-8").split("upload-token: ")[1].split('"')[0]
+        self.assertRegex(key, "^[0-9a-f]{64}$")
+        self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(key.encode()).hexdigest())
+        self.assertNotIn(key.encode(), body)
+        for text in (printed, also, (self.folder / "args").read_text(encoding="utf-8")):
+            self.assertNotIn(key, text)
+
+    def test_the_same_items_get_another_key_each_time(self):
+        first, second = (self.run_it("prepare", self.items(), TEAM)[0]["request"] for _ in range(2))
+        self.assertEqual(first["sha256"], second["sha256"])
+        self.assertNotEqual(first["upload_token_sha256"], second["upload_token_sha256"])
 
     def test_an_upload_that_was_never_sent_is_removed_later(self):
         temp, hours_ago = self.folder / "temp", time.time() - 2 * 3600
         old, new = (self.run_it("prepare", self.items(), TEAM)[0]["upload"] for _ in range(2))
         for name in ("someone-elses", "atlan-upload-file", "outside"):
-            (temp / name).mkdir() if name != "atlan-upload-file" else (temp / name).write_text("x")
-        (temp / "outside/kept").write_text("x")
+            (temp / name).mkdir() if name != "atlan-upload-file" else (temp / name).write_text("x", encoding='utf-8')
+        (temp / "outside/kept").write_text("x", encoding='utf-8')
         (temp / "atlan-upload-link").symlink_to(temp / "outside", target_is_directory=True)
         for name in (old, "someone-elses", "atlan-upload-file", "outside"):
             os.utime(temp / name, (hours_ago, hours_ago))
@@ -112,7 +125,7 @@ class TridentTest(unittest.TestCase):
 
     def metric(self, **definition):
         """The share of tickets that were refunded, from a small database: 2 of 5 real ones, and 1 of 4 in September."""
-        with sqlite3.connect(self.folder / "project/tickets.sqlite") as data:
+        with closing(sqlite3.connect(self.folder / "project/tickets.sqlite")) as data, data:
             data.executescript("""create table if not exists shows(id, city); delete from shows; insert into shows values (1, 'Rome');
                 create table if not exists tickets(id, show, status, sold); delete from tickets;
                 insert into tickets values (1, 1, 'refunded', '2026-09-02'), (2, 1, 'sold', '2026-09-30'), (3, 9, 'sold', '2026-09-10'),
@@ -127,7 +140,7 @@ class TridentTest(unittest.TestCase):
         path.write_text(json.dumps({"items": items}), encoding="utf-8")
         reply, _ = self.run_it("sql", str(path), *dates)
         self.assertTrue(reply["ok"], reply)
-        with sqlite3.connect(self.folder / "project/tickets.sqlite") as data:
+        with closing(sqlite3.connect(self.folder / "project/tickets.sqlite")) as data, data:
             return [data.execute(query["sql"]).fetchone()[0] for query in reply["queries"]]
 
     def test_a_metric_can_be_run_before_it_is_saved(self):

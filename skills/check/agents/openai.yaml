@@ -1,0 +1,4 @@
+interface:
+  display_name: "Check your agent"
+  short_description: "Test your agent on questions with known answers"
+  default_prompt: "Use $check to test our agent on the test questions in this project."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Analytics Toolkit"
+  short_description: "The commands the Analytics Agent skills run"
+  default_prompt: "Use $analytics-toolkit to show where this job stands."

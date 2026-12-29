@@ -1,0 +1,4 @@
+interface:
+  display_name: "Eval Generation"
+  short_description: "Write test questions, with known answers, from what your team asks"
+  default_prompt: "Use $eval-generation to write test questions for our agent from what our team already asks."

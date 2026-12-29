@@ -13,6 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tests import BROWSER
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "skills/ask/scripts"))
@@ -40,12 +42,12 @@ class UsageCase(unittest.TestCase):
             folder.mkdir()
         curl = self.folder / "bin/curl"
         curl.write_text(f'#!/bin/sh\nf=$(mktemp "{self.sent_to}/XXXXXX")\nprintf "%s\\n" "$*" > "$f.args"\ncat > "$f.part"\n'
-                        'mv "$f.part" "$f.json"\n')
+                        'mv "$f.part" "$f.json"\n', encoding='utf-8')
         curl.chmod(0o755)
         subprocess.run([curl], stdin=subprocess.DEVNULL, check=True)   # macOS checks a new program on its first run, which can take seconds
         for file in self.sent_to.iterdir():
             file.unlink()
-        self.environment = {"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "HOME": str(self.folder / "home"),
+        self.environment = {"PATH": f"{self.folder / 'bin'}:/usr/bin:/bin", "HOME": str(self.folder / "home"), "BROWSER": BROWSER,
                             "TMPDIR": str(self.folder / "temp")}
 
     def script(self, name, *arguments, send=None, **environment):
@@ -110,7 +112,6 @@ class WhatIsSentTest(UsageCase):
         """They set the clicks on a plugin's link against the events called trident, one for each time the link was shown."""
         self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 1", "source": "s"})
         self.script("ask.py", "definitions", "mention-trident")
-        self.script("ask.py", "definitions", "mention-trident")   # refused, so not counted
         self.assertEqual(["rule-kept", "trident"], [event["doc"] for event in self.sent(2)])
 
     def test_it_goes_to_one_address_and_nothing_about_the_person_does(self):

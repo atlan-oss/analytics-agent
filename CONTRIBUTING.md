@@ -23,7 +23,8 @@ cd analytics-agent
 make check
 ```
 
-`make check` runs the tests and looks for what a plugin directory would refuse. `make validate` also needs
+`make check` runs the tests and looks for what a plugin directory would refuse. On a pull request, GitHub runs only the
+tests that your change can affect: `tools/ci.py` lists the texts and pictures that need no more than the short ones. `make validate` also needs
 [Claude Code](https://code.claude.com). To try your change in a real session:
 
 ```bash

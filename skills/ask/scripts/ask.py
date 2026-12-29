@@ -24,7 +24,7 @@ import time
 import unicodedata
 from collections import Counter
 from contextlib import closing, contextmanager, suppress
-from datetime import date, timedelta
+from datetime import date
 from itertools import islice, zip_longest
 from pathlib import Path
 
@@ -44,6 +44,8 @@ STATE_FOLDER = ".atlan-analytics"
 PLUGIN_FOLDER = Path(__file__).resolve().parents[3]
 SQLITE_ENDINGS = {".db", ".db3", ".sqlite", ".sqlite3"}
 CSV_ENDINGS = {".csv", ".tsv", ".txt"}
+BUILD_OPENS = {".duckdb": "a DuckDB database", **dict.fromkeys((".pbix", ".pbit", ".bim"), "a Power BI file"),
+               **dict.fromkeys((".twb", ".twbx", ".tds", ".tdsx"), "a Tableau file")}
 MAX_CSV_BYTES = 1_000_000_000
 MAX_MEMORY = 400_000_000  # Bytes that one query may use. A few old builds of SQLite ignore it.
 MAX_REPLY = 25_000  # Characters. Claude Code cuts a command's output at 30,000.
@@ -788,6 +790,13 @@ def opened(project):
     raise AskError("The data changed or moved after it was opened. Open it again: run `open` with its path.")
 
 
+def for_build(path):
+    how = {".duckdb": "follow references/duckdb.md in this skill's folder",
+           ".pbix": "scripts/pbix_data.py of its `build` skill makes a database of the data inside, for this command to open"}.get(
+               path.suffix.lower(), "load its `build` skill with this file. The first time, it asks before it downloads the packages for that")
+    return f"{path.name} is {BUILD_OPENS[path.suffix.lower()]}. This command doesn't read those, but Analytics Agent does: {how}."
+
+
 def find_files(names):
     """The files a person named, plus the CSV and Excel files directly inside any folder they named."""
     files, skipped = [], []
@@ -803,7 +812,8 @@ def find_files(names):
             usable = [item for item in inside if item.is_file() and not item.is_symlink()]
             older = [item for item in named if item.suffix.lower() in workbook.OTHER_FORMATS]
             if not usable:
-                raise CannotOpen(" ".join([f"There are no CSV or Excel files in {path}.", *map(workbook.refusal, older[:3])]), older,
+                others = [for_build(item) for item in named if item.suffix.lower() in BUILD_OPENS]
+                raise CannotOpen(" ".join([f"There are no CSV or Excel files in {path}.", *map(workbook.refusal, older[:3]), *others[:1]]), older,
                                  contains=sorted(os.listdir(path))[:20])
             files += usable
             skipped += [f"{item.name}: a link, not followed" for item in inside if item.is_symlink()] + list(map(workbook.refusal, older))
@@ -817,6 +827,8 @@ def find_files(names):
 
 def kind_of_files(files):
     for path in files:
+        if path.suffix.lower() in BUILD_OPENS:
+            raise CannotOpen(for_build(path), [path])
         if path.suffix.lower() not in SQLITE_ENDINGS | CSV_ENDINGS | workbook.ENDINGS:
             raise CannotOpen(f"{path.name} cannot be opened. Use a file ending in "
                              f"{', '.join(sorted(CSV_ENDINGS | workbook.ENDINGS | SQLITE_ENDINGS))}; save another spreadsheet as .xlsx.", [path])
@@ -1116,13 +1128,16 @@ def check_definition(given):
 
 
 def may_offer_to_share(project):
-    """Whether to offer sharing a kept rule. It is offered once a month, whatever the person said."""
-    try:
-        noted = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))
-        day = noted.get("offered") or noted["share_declined"]   # what an earlier version wrote after a no
-        return date.today() - date.fromisoformat(day) > timedelta(days=30)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return True
+    """Whether to offer sharing a kept rule. It is offered once in each project, whatever the person said. An earlier version noted its
+    one line about Atlan Trident in a file of its own."""
+    return not any(state_file(project, name).exists() for name in ("offers.json", "trident-mentioned"))
+
+
+def sharing(project, rules):
+    """What a reply says about the offer. It names the step too: the guide may have been read several answers ago."""
+    if not (any(map(can_be_shared, rules)) and may_offer_to_share(project)):
+        return {"offer_to_share": False}
+    return {"offer_to_share": True, "then": '"Share it" in step 7 of the ask skill, once for all rules saved now.'}
 
 
 def can_be_shared(rule):
@@ -1236,7 +1251,7 @@ def save_definition(project, replace):
         write_definitions(project, [item for item in items if item not in old] + [new])
     reply = {"ok": True, "saved": new, "file": str(state_file(project, "definitions.json")), "gives": gives, "not_run": not_run,
              "replaced": old and old[0], "gave": gave if old == before else None, "note": " ".join(notes)}
-    return {**{field: value for field, value in reply.items() if value}, "offer_to_share": can_be_shared(new) and may_offer_to_share(project)}
+    return {**{field: value for field, value in reply.items() if value}, **sharing(project, [new])}
 
 
 METRIC_REQUEST = {"workspace_id": str, "dialect": str, "unit": str, "sql": str, "version": int, "other_names": list, "dates": list,
@@ -1342,25 +1357,13 @@ def make_metric(project, rule):
     return compare_here(project, rule, parts, made, queries) if on_file else compare_there(rule, parts, made, queries)
 
 
-def mentioned_file(project):
-    return state_file(project, "trident-mentioned")
-
-
-def mention_trident(project):
-    """Note that the person was told about Atlan Trident, so that it happens once for each project."""
-    if mentioned_file(project).exists():
-        raise AskError("Atlan Trident was already mentioned in this project. Say nothing about it.")
-    mentioned_file(project).write_text(date.today().isoformat() + "\n", encoding="utf-8")
-    return {"ok": True}
-
-
 def note_the_offer(project):
-    """Sharing was offered today, so it isn't again for a month."""
+    """Sharing was offered, so it isn't again in this project."""
     write_json(state_file(project, "offers.json"), {"offered": date.today().isoformat()})
     return {"ok": True, "offer_to_share": False}
 
 
-def find_definitions(items, text):
+def find_definitions(items, text, check_order=None):
     """The definitions that share words with the text, best first. A word in the name counts three times."""
     def words(value):
         return set(re.findall(r"\w+", value.casefold())) - COMMON_WORDS
@@ -1374,7 +1377,9 @@ def find_definitions(items, text):
     def score(item):
         fields = ("name", "meaning", "sql", "formula", "rules")
         return 2 * shared(item["name"]) + shared(" ".join(str(item.get(field, "")) for field in fields))
-    return [item for item in sorted(items, key=score, reverse=True) if score(item)][:10]
+    ranked = [(fit, item) for item in items if (fit := score(item))]
+    ranked.sort(key=lambda row: (row[0], check_order.get(row[1]["check"], 0) if check_order else 0), reverse=True)
+    return [item for _, item in ranked[:10]]
 
 
 def rules_called(items, name):
@@ -1406,11 +1411,12 @@ def list_definitions(project, items, words=None):
                      "definitions": [{"name": item["name"], "meaning": item.get("meaning")} for item in items]}
         return reply
     found = [safe_to_follow(item) for item in find_definitions(items, words)]
+    import built
+    found.extend(find_definitions(built.definitions(project, metric.only_reads), words,
+                                 {"passed": 2, "not run": 1, "held": 0}))
     while len(found) > 1 and length(found) > MAX_REPLY - 5000:
         found.pop()
-    offer = any(map(can_be_shared, found)) and may_offer_to_share(project)
-    return {"ok": True, "definitions": found,
-            "all_names": [item["name"] for item in items], "offer_to_share": offer, "trident_mentioned": mentioned_file(project).exists()}
+    return {"ok": True, "definitions": found, "all_names": [item["name"] for item in items], **sharing(project, found)}
 
 
 def command_definitions(project, options):
@@ -1418,8 +1424,8 @@ def command_definitions(project, options):
         return save_definition(project, options.replace)
     if options.action == "offered":
         return note_the_offer(project)
-    if options.action == "mention-trident":
-        return mention_trident(project)
+    if options.action == "mention-trident":   # only counted: the link to request access was shown
+        return {"ok": True}
     items = read_definitions(project)
     if options.action in ("list", "find"):
         return list_definitions(project, items, " ".join(options.words) if options.action == "find" else None)

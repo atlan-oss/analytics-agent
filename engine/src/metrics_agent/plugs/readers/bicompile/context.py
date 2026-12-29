@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from datetime import date
 import re
 
-from metrics_agent.plugs.readers.numeric_sql import aggregate, day as sql_day, quotient
+from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day as sql_day, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit
-from .context_values import SCALAR_VALUES, blank_as_lowest, lookup_value, percentile, require, scalar_value, top_rows
+from .context_values import SCALAR_VALUES, blank_as_lowest, direction, lookup_value, percentile, require, scalar_value, top_rows
 from .units import _date_set_range, _date_step, _kept_rows, without_booleans
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
 from .joins import _NO_BOOLEAN, _bare, _card_ends, _edge_pairs, _join_day, _test_pred, _typed_filter
@@ -903,9 +903,9 @@ class Scalar(_Parser):
             self.plan.flush(rows.frame)
             label = rows.columns[col]
             term = self.plan.normalized(col, label)
-            direction = blank_as_lowest("ASC" if head == "FIRSTNONBLANK" else "DESC", self.dialect)
+            order = blank_as_lowest("ASC" if head == "FIRSTNONBLANK" else "DESC", self.dialect)
             pos = self.plan.name("pos")
-            rank = f"RANK() OVER (PARTITION BY {', '.join(self.frame.keys)} ORDER BY {term} {direction})"
+            rank = f"RANK() OVER (PARTITION BY {', '.join(self.frame.keys)} ORDER BY {term} {order})"
             ranked = self.plan.relation(f"SELECT r.*, {rank} AS {pos} FROM {rows.frame.relation} r WHERE ({value}) IS NOT NULL")
             rows.frame.relation = self.plan.relation(f"SELECT * FROM {ranked} WHERE {pos} = 1")
             return rows
@@ -1174,7 +1174,7 @@ class Scalar(_Parser):
             expr = f"SUM(CASE WHEN {value} IS NOT NULL THEN {w} END)"
         elif name in _ITERATOR_STATS:
             require(kind == "num" and not rows.weight, f"{name} requires distinct numeric rows")
-            expr = f"{_ITERATOR_STATS[name]}({value})"
+            expr = aggregate(_ITERATOR_STATS[name], value, self.dialect)
         elif name in ("SUMX", "AVERAGEX"):
             require(kind in (None, "num"), name + " of a nonnumeric value")
             expr = f"SUM(({value}) * {w})"
@@ -1371,6 +1371,7 @@ class Scalar(_Parser):
             return out
         self.i = end + 1
         require(args, f"{name} needs an argument")
+        require(self.dialect != "sqlite" or not up.startswith(("STDEV", "VAR")), "SQLite has no function for a standard deviation or a variance.")
         if up in ("PERCENTILE.INC", "PERCENTILE.EXC", "PRODUCT", "GEOMEAN"):
             col = self.plan.key(args[0])
             require(self.plan.kind(col) == "num", f"{up} requires a numeric column")
@@ -1410,10 +1411,9 @@ class Scalar(_Parser):
             order, key_kind = self.row_scalar(rows, args[3])
             require(not rows.weight and kind == "str" and key_kind == "str" and value == order,
                     "CONCATENATEX needs distinct text members ordered by their value")
-            direction = args[4][0][1].upper() if len(args) == 5 and len(args[4]) == 1 else "DESC"
-            require(direction in ("ASC","DESC"), "CONCATENATEX order")
+            way = direction(args, 4, "ASC")
             sep = self.sub().read(args[2])
-            sort = f"{self._text_key(order)} {direction} NULLS " + ("FIRST" if direction == "ASC" else "LAST")
+            sort = f"{self._text_key(order)} {way} NULLS " + ("FIRST" if way == "ASC" else "LAST")
             v = f"COALESCE({value}, '')"
             if self.dialect in ("duckdb","postgres","bigquery"):
                 expr = f"STRING_AGG({v}, {sep} ORDER BY {sort})"
@@ -1486,12 +1486,11 @@ class Scalar(_Parser):
             self.frame.relation = self.plan.relation(f"SELECT f.*, {target} AS {target_label} FROM {self.frame.relation} f")
             on = self.plan.frame_match("r", "f", self.frame.keys)
             source = self.plan.relation(f"SELECT r.*, f.{target_label} FROM {rows.frame.relation} r JOIN {self.frame.relation} f ON {on}")
-            order = args[3][0][1].upper() if len(args) > 3 and len(args[3]) == 1 else "DESC"
-            ties = args[4][0][1].upper() if len(args) == 5 and len(args[4]) == 1 else "SKIP"
-            require(order in ("DESC", "ASC", "0", "1") and ties in ("SKIP", "DENSE"), "RANKX order or ties")
+            order = direction(args, 3, "DESC")
+            ties = "".join(v for _, v in args[4]).upper().strip('"') if len(args) == 5 and args[4] else "SKIP"
+            require(ties in ("SKIP", "DENSE"), "RANKX ties")
             v = f"COALESCE({value}, 0)"
-            cmp = "<" if order in ("ASC", "1") else ">"
-            wins = f"{v} {cmp} COALESCE({target_label}, 0)"
+            wins = comes_before(v, f"COALESCE({target_label}, 0)", order)
             count = f"COUNT(DISTINCT CASE WHEN {wins} THEN {v} END)" if ties == "DENSE" else (
                 f"SUM(CASE WHEN {wins} THEN {rows.weight or '1'} ELSE 0 END)")
             pos = self.plan.collect(self.frame, source, [(k, k) for k in self.frame.keys], count)
@@ -1565,7 +1564,7 @@ class Scalar(_Parser):
             require(up != "COUNT" or kind != "bool", "COUNT of a boolean")
             expr, kind = f"NULLIF(COUNT({raw}), 0)", "num"
         elif up == "COUNTBLANK":
-            expr, kind = f"CASE WHEN COUNT(*) > 0 THEN COUNT(*) - COUNT({raw}) END", "num"
+            expr, kind = f"NULLIF(COUNT(CASE WHEN {raw} IS NULL THEN 1 END), 0)", "num"
         else:
             require(kind == "num" or up in ("MIN", "MAX") and kind == "date", f"{name} over {kind}")
             require(up != "MEDIAN" or self.dialect in ("duckdb", "snowflake", "databricks"), f"MEDIAN on {self.dialect}")

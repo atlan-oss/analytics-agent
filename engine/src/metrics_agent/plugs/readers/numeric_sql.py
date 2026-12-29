@@ -21,7 +21,15 @@ def quotient(left, right, dialect, scaled=False):
 def aggregate(name, value, dialect):
     if name == "AVG" and dialect in ("tsql", "redshift", "trino", "presto"):
         value = f"CAST({value} AS {_FLOAT[dialect]})"
+    if dialect == "tsql":
+        name = {"STDDEV_SAMP": "STDEV", "STDDEV_POP": "STDEVP", "VAR_SAMP": "VAR", "VAR_POP": "VARP"}.get(name, name)
     return f"{name}({value})"
+
+
+def comes_before(value, other, order):
+    """Whether a value comes before another one in a rank. They can be one measure worked out twice, and a database may add decimals up
+    in another order each time. A difference in the last digits is that, and no difference."""
+    return f"{value} {'<' if order == 'ASC' else '>'} {other} {'-' if order == 'ASC' else '+'} ABS({other}) * 1E-12"
 
 
 def power(left, right, dialect):

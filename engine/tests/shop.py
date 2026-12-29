@@ -206,7 +206,7 @@ def _filter(table, name, operator, value):
 def write_report(folder, formulas, tiles, kind='tables'):
     """A Power BI project over `tables` or `queries`, or one `flat table` or its `flat queries`, or with queries behind the tables that
     `kind` names. Each tile is (title, the name of its formula or of several, its (table, column) breakdown, several or None,
-    its filters)."""
+    its filters), and after those the kind of visual where it isn't a card or a bar chart: `tableEx` or `pivotTable`."""
     return save_report(folder, _model(formulas, kind), tiles)
 
 
@@ -223,16 +223,19 @@ def save_report(folder, model, tiles):
     save('Shop.Report/definition.pbir', {'version': '4.0', 'datasetReference': {'byPath': {'path': '../Shop.SemanticModel'}}})
     save('Shop.Report/definition/pages/pages.json', {'pageOrder': ['all'], 'activePageName': 'all'})
     save('Shop.Report/definition/pages/all/page.json', {'name': 'all', 'displayName': 'All'})
-    for number, (title, names, breakdown, filters) in enumerate(tiles):
-        shown = {'Y' if breakdown else 'Values': {'projections': [
+    for number, (title, names, breakdown, filters, *drawn) in enumerate(tiles):
+        kind = drawn[0] if drawn else 'barChart' if breakdown else 'card'
+        shown = {'Y' if kind == 'barChart' else 'Values': {'projections': [
             {'field': _field('Measure', 'Orders', name), 'queryRef': f'Orders.{name}', 'nativeQueryRef': name}
             for name in ([names] if isinstance(names, str) else names)]}}
         if breakdown:
-            shown['Category'] = {'projections': [{'field': _field('Column', *by), 'queryRef': '.'.join(by), 'nativeQueryRef': by[1]}
+            shown['Category' if kind == 'barChart' else 'Rows'] = {'projections': [{'field': _field('Column', *by), 'queryRef': '.'.join(by), 'nativeQueryRef': by[1]}
                                                  for by in ([breakdown] if isinstance(breakdown[0], str) else breakdown)]}
+        if kind == 'tableEx' and breakdown:
+            shown = {'Values': {'projections': shown['Rows']['projections'] + shown['Values']['projections']}}
         save(f'Shop.Report/definition/pages/all/visuals/v{number}/visual.json', {
             'name': f'v{number}', 'position': {'x': 0, 'y': number, 'z': number, 'height': 9, 'width': 9},
-            'visual': {'visualType': 'barChart' if breakdown else 'card', 'query': {'queryState': shown}, 'visualContainerObjects': {
+            'visual': {'visualType': kind, 'query': {'queryState': shown}, 'visualContainerObjects': {
                 'title': [{'properties': {'text': {'expr': {'Literal': {'Value': f"'{title}'"}}}}}]}},
             'filterConfig': {'filters': [_filter(*each) for each in filters]}})
     return folder / 'Shop.pbip'

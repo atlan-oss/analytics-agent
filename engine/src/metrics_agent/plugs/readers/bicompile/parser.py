@@ -1163,11 +1163,9 @@ class _Parser(_Dates):
         lit = re.compile(r"^(?:-?\d+(?:\.\d+)?|'(?:[^']|'')*')$")
         if subject is not None and lit.match(subject.strip()) \
                 and all(lit.match(w.strip()) for w, _ in branches):
-            norm = lambda v: v.strip().strip("'") if v.strip().startswith("'") else float(v)
-            try:
-                hit = next((t for w, t in branches if norm(w) == norm(subject)), None)
-            except ValueError:
-                hit = None
+            # A text is compared as it is written, quotes and all, and a number digit by digit.
+            norm = lambda v: v.strip() if v.strip().startswith("'") else Decimal(v.strip())
+            hit = next((t for w, t in branches if norm(w) == norm(subject)), None)
             return f"({hit})" if hit is not None else (f"({other})" if other else "NULL")
         parts = ["CASE"] + ([subject] if subject is not None else [])
         parts += [f"WHEN {w} THEN {t}" for w, t in branches]

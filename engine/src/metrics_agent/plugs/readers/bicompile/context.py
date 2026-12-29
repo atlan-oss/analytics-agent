@@ -20,6 +20,10 @@ from .windows import exact_numbers
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
 
+# A database without Infinity or NaN, which `a / b` gives in Power BI where b is zero or blank.
+_NO_INFINITY = {"sqlite": "SQLite", "tsql": "SQL Server"}
+
+
 @dataclass(frozen=True)
 class Filter:
     column: tuple
@@ -53,6 +57,7 @@ class Plan:
         self.unit, self.model, self.rules, self.dialect = unit, model, rules, dialect
         self.used = ["engine.dax_filter_context"]
         self.variable_types, self.divisions = {}, {}
+        self.by_zero, self.notes, self.without_value = {}, [], set()
         self.key_types = {"card": "counter"}
         self.key_compare = _emit_for(rules.operator("null_safe_eq", dialect) or {}, dialect)
         self.ctes, self.serial = [], 0
@@ -553,13 +558,20 @@ class Plan:
                     and all(f.column != c for f in self.page[c[0]])]
         filters += self.binds(frame, labels, "group")
         unique = _unique_aliases(unit)
-        values = {}
+        values, listed = {}, {}     # listed: when a measure divides by zero. Power BI lists that row too.
         branches = []
         root = frame.relation
         for i, m in enumerate(unit["measures"]):
             p = Scalar(self, frame, filters, [])
+            p.by_zero = []
             sql = p.read(tokenize(m["formula"]))
             name = unique.get(m["name"], _measure_alias(m["name"]))
+            if p.by_zero:
+                listed[name] = " OR ".join(dict.fromkeys(p.by_zero))
+                sql = f"CASE WHEN {listed[name]} THEN NULL ELSE {sql} END"
+                self.without_value.add(m["name"])
+                self.notes.append(f"Power BI shows Infinity or NaN for {m['name']!r} where it divides by zero or by a blank. "
+                                  f"{_NO_INFINITY[self.dialect]} can't hold that, so there is no value there.")
             require(name.lower() not in {g.lower() for g in names}, "Duplicate output name")
             values[name] = sql
             if frame.relation != root and i + 1 < len(unit["measures"]):
@@ -576,6 +588,10 @@ class Plan:
                     label = self.name("v")
                     cols.append(f"{expression} AS {label}")
                     values[name] = f"b{i}.{label}"
+                    if name in listed:
+                        flag = self.name("v")
+                        cols.append(f"CASE WHEN {listed[name]} THEN 1 ELSE 0 END AS {flag}")
+                        listed[name] = f"b{i}.{flag} = 1"
                 leaf = self.relation(f"SELECT {', '.join(cols)} FROM {relation}")
                 if i:
                     on = self.frame_match("b0", f"b{i}", frame.keys)
@@ -588,7 +604,7 @@ class Plan:
         select += [f"{sql} AS {_legal(n)}" for n, sql in values.items()]
         result = f"SELECT {', '.join(select)} FROM {frame.relation}"
         if groups and unit.get("blank_rows") == "hidden":
-            result += " WHERE " + " OR ".join(f"({sql}) IS NOT NULL" for sql in values.values())
+            result += " WHERE " + " OR ".join([*(f"({sql}) IS NOT NULL" for sql in values.values()), *listed.values()])
         projections = []
         for table, (name, _) in self.projections.items():
             cols = ["t.*", *(f"{v} AS {_legal(c)}" for (t, c), v in self.computed.items() if t == table)]
@@ -622,6 +638,15 @@ class Scalar(_Parser):
         self.plan, self.frame, self.filters, self.rows = plan, frame, filters, rows
         self.variables, self.stack = variables or {}, stack
         self.number_types, self.divisions = {}, plan.divisions
+        # In a database without Infinity: when a division that this value reaches has a zero or a blank below. None where a missing value
+        # would change other numbers, such as in a sum over rows.
+        self.by_zero, self.parts = None, []
+
+    def divides_by_zero(self, conditions, guard=None):
+        if conditions:
+            require(self.by_zero is not None, f"A division for each row, or in a filter or a rank, can be Infinity in Power BI. {_NO_INFINITY.get(self.dialect)} "
+                                              "can't hold that, and leaving it out would change the other numbers.")
+            self.by_zero.extend(f"(({guard}) AND {c})" if guard else c for c in conditions)
 
     def sub(self, **kw):
         return Scalar(self.plan, kw.get("frame", self.frame), kw.get("filters", self.filters),
@@ -662,6 +687,7 @@ class Scalar(_Parser):
             start = next((rel for n, rel in reversed(checkpoints.items()) if n in reads), root)
             frame = self.frame if start == self.frame.relation else Frame(start, self.frame.keys)
             parser = self.sub(frame=frame, variables=variables)
+            parser.by_zero = []
             value = parser.read(tokens)
             self.i = stop
             self.plan.flush(frame)
@@ -669,15 +695,23 @@ class Scalar(_Parser):
             as_number = kind == "bool" and self.dialect in _NO_BOOLEAN
             if as_number:
                 value = f"CASE WHEN {value} THEN 1 WHEN NOT ({value}) THEN 0 END"
+            made, taken = f"{value} AS {alias}", f"d.{alias}"
+            if parser.by_zero:
+                flag = self.plan.name("v")
+                made += f", CASE WHEN {' OR '.join(dict.fromkeys(parser.by_zero))} THEN 1 ELSE 0 END AS {flag}"
+                taken += f", d.{flag}"
+                self.plan.by_zero[alias] = [f"{flag} = 1"]
             if frame is self.frame or frame.relation == start:
-                self.frame.relation = self.plan.relation(f"SELECT f.*, {value} AS {alias} FROM {self.frame.relation} f")
+                self.frame.relation = self.plan.relation(f"SELECT f.*, {made} FROM {self.frame.relation} f")
             else:
                 # A variable only needs the frame up to the last variable its definition reads.
                 keys = ", ".join(frame.keys)
-                defined = self.plan.relation(f"SELECT {keys}, {value} AS {alias} FROM {frame.relation}")
+                defined = self.plan.relation(f"SELECT {keys}, {made} FROM {frame.relation}")
                 on = self.plan.frame_match("f", "d", frame.keys)
-                self.frame.relation = self.plan.relation(f"SELECT f.*, d.{alias} FROM {self.frame.relation} f JOIN {defined} d ON {on}")
+                self.frame.relation = self.plan.relation(f"SELECT f.*, {taken} FROM {self.frame.relation} f JOIN {defined} d ON {on}")
             variables[name.lower()] = (f"({alias} = 1)" if as_number else alias, kind)
+            if parser.by_zero:
+                self.plan.by_zero[variables[name.lower()][0]] = self.plan.by_zero[alias]
             self.plan.variable_types[alias] = parser._row_number_type(value)
             self.plan.divisions[alias] = division_in(value, self.plan.divisions)
             checkpoints[name.lower()] = self.frame.relation
@@ -715,8 +749,37 @@ class Scalar(_Parser):
                 self.currency_results.add(fixed)
                 self.used.append("engine.dax_currency_arithmetic")
                 return self.typed(fixed, "num")
+        if op == "/" and self.dialect in _NO_INFINITY and not (self._literal_kind(b) == "num" and self._nonzero(b)):
+            a, b = self._number_operand(a), self._number_operand(b)
+            zero = f"({a} IS NOT NULL AND COALESCE({b}, 0) = 0)"
+            if self.error_conds is None:
+                self.divides_by_zero([zero])
+            else:
+                self.error_conds.append(zero)
+            return self.typed(quotient(a, f"NULLIF({b}, 0)", self.dialect), "num")
         value = super()._dax_op(op, a, b)
         return self.typed(value, "num" if op in ("*", "/", "^") else "str" if op == "&" else "bool")
+
+    def _switch(self):
+        held, self.parts = self.parts, []
+        sql = super()._switch()
+        (first, by_zero), *rest = self.parts
+        self.parts = held
+        self.divides_by_zero(by_zero)
+        if any(by_zero for _, by_zero in rest):
+            # A condition counts where none before it is met, and a result where its own is the first.
+            tests = [t if first.upper() == "TRUE" else f"{first} IS NULL" if t == "NULL" else f"{first} = {t}" for t, _ in rest[:len(rest) // 2 * 2:2]]
+            for i, (_, by_zero) in enumerate(rest):
+                before = " ".join(f"WHEN {t} THEN {n}" for n, t in enumerate(tests[:(i + 1) // 2], 1))
+                self.divides_by_zero(by_zero, before and f"CASE {before} ELSE 0 END = {(i + 1) // 2 * (i % 2)}")
+        return sql
+
+    def _switch_part(self):
+        held, self.by_zero = self.by_zero, []
+        value = self.expr()
+        self.parts.append((value, self.by_zero))
+        self.by_zero = held
+        return value
 
     def transition(self):
         ctx = self.filters[:]
@@ -753,11 +816,14 @@ class Scalar(_Parser):
                 return self.typed(f"({value})", sub._blank_kind(value))
             if key not in self.frame.measures:
                 sub = self.sub(filters=ctx, rows=[], variables={}, stack=(*self.stack, name))
+                sub.by_zero = []
                 value = sub.read(tokenize(self.plan.model["measures"][name]))
                 wrapped = f"({value})"
                 self.plan.variable_types[wrapped] = sub._row_number_type(value)
-                self.frame.measures[key] = (wrapped, sub._blank_kind(value))
-            return self.typed(*self.frame.measures[key])
+                self.frame.measures[key] = (wrapped, sub._blank_kind(value), sub.by_zero)
+            value, kind, by_zero = self.frame.measures[key]
+            self.divides_by_zero(by_zero)
+            return self.typed(value, kind)
         if k in ("qualified", "quoted_qualified"):
             col = self.plan.key([self.take()])
             for row in reversed(self.rows):
@@ -776,6 +842,7 @@ class Scalar(_Parser):
             self.take()
             ref, kind = self.variables[v.lower()]
             require(not isinstance(ref, Rows), f"Table variable {v} used as a scalar")
+            self.divides_by_zero(self.plan.by_zero.get(ref))
             return self.typed(ref, kind)
         return super()._atom()
 
@@ -1293,6 +1360,7 @@ class Scalar(_Parser):
             p = self.sub(filters=filters, rows=[])
             if table:
                 return p.table_rows(args[0])
+            p.by_zero = self.by_zero
             value = p.read(args[0])
             return self.typed(f"({value})", p._blank_kind(value))
         finally:
@@ -1317,14 +1385,14 @@ class Scalar(_Parser):
                 p = self.sub(frame=Frame(self.frame.relation, self.frame.keys)) if unused else self.sub()
                 if self.error_conds is not None:
                     p.error_conds = []
+                p.by_zero = []
                 value = p.read(arg)
+                guard = None if i == 0 else (values[0] if i == 1 else f"NOT COALESCE({values[0]}, FALSE)") if up == "IF" else (
+                    " AND ".join(f"({v}) IS NULL" for v in values))
+                if not unused:
+                    self.divides_by_zero(p.by_zero, guard)
                 if p.error_conds and not unused:
-                    if i == 0:
-                        self.error_conds.extend(p.error_conds)
-                    else:
-                        guard = (values[0] if i == 1 else f"NOT COALESCE({values[0]}, FALSE)") if up == "IF" else (
-                            " AND ".join(f"({v}) IS NULL" for v in values))
-                        self.error_conds.extend(f"(({guard}) AND ({c}))" for c in p.error_conds)
+                    self.error_conds.extend(f"(({guard}) AND ({c}))" if guard else c for c in p.error_conds)
                 if up == "IF" and i == 0:
                     flag = self.constant_flag(value)
                 values.append(value)
@@ -1588,7 +1656,8 @@ class Scalar(_Parser):
         return self.typed(value, kind)
 
 
-def compile_in_context(unit, model, rules, dialect):
+def compile_in_context(unit, model, rules, dialect, without_value=None):
+    """`without_value` collects the measures that have none where they divide by zero."""
     if not model or not dax_unit(unit):
         return Compiled(reason="Filter context requires DAX measures and a model")
     token = _DIALECT.set(dialect)
@@ -1598,8 +1667,13 @@ def compile_in_context(unit, model, rules, dialect):
             if unit.get("totals") or any(f.get("stage") == "measure" and
                     (not f.get("measure") or f.get("value") is None or f.get("negated")) for f in unit["filters"]):
                 return refused
-            return _kept_rows(unit, refused, rules, dialect, {"measures": model["measures"]},
-                              lambda sub: compile_in_context(sub, model, rules, dialect))
+            missing = set()
+            kept = _kept_rows(unit, refused, rules, dialect, {"measures": model["measures"]},
+                              lambda sub: compile_in_context(sub, model, rules, dialect, missing))
+            tested = {f["measure"].lower() for f in unit["filters"] if f.get("stage") == "measure"}
+            if any(name.lower() in tested or name.startswith("tested measure ") for name in missing):
+                return Compiled(reason=f"The visual keeps the rows by a measure that divides by zero. Power BI has Infinity there, and {_NO_INFINITY[dialect]} can't hold that.")
+            return kept
         plan = Plan(unit, model, rules, dialect)
         sql = plan.run()
         totals = []
@@ -1610,7 +1684,11 @@ def compile_in_context(unit, model, rules, dialect):
             part = Plan(dict(unit, totals=[], group_by=cols, group_by_tables=tables), model, rules, dialect)
             totals.append(dict(total, sql=part.run(plan.groups), reason=None))
             plan.used.extend(part.used)
-        return without_booleans(Compiled(sql=sql, coverage=TRANSLATED, totals=totals, rules_used=list(dict.fromkeys(plan.used))), dialect)
+            plan.notes.extend(part.notes)
+        if without_value is not None:
+            without_value |= plan.without_value
+        return without_booleans(Compiled(sql=sql, coverage=TRANSLATED, totals=totals, rules_used=list(dict.fromkeys(plan.used)),
+                                         gotchas=list(dict.fromkeys(plan.notes))), dialect)
     except (CompileError, KeyError, IndexError, RecursionError) as error:
         return Compiled(reason=TOO_DEEP if isinstance(error, RecursionError) else str(error) or "Unresolved DAX expression")
     finally:

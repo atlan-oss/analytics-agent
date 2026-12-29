@@ -473,8 +473,8 @@ rules:
 
   # DAX `/` is IEEE division (seen live): x / BLANK and x / 0 are Infinity or -Infinity,
   # 0 / 0 and 0 / BLANK are NaN, BLANK / y is BLANK. SQL raises on a zero divisor, so a
-  # divisor that is not a non-zero literal is spelled out; a dialect without the row is
-  # refused by name.
+  # divisor that is not a non-zero literal is spelled out. SQL Server's FLOAT holds neither, and
+  # SQLite turns NaN into NULL. There context.py gives the whole measure no value.
   - id: dax.divide_operator
     match: {language: dax, function: "/"}
     emit:
@@ -483,16 +483,22 @@ rules:
         (CASE WHEN {0} IS NULL THEN NULL WHEN COALESCE({1}, 0) = 0 THEN CAST(CASE WHEN {0} > 0
         THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE) ELSE {0} / {1} END)
       dialect_templates:
-        postgres: >-
+        postgres: &double_precision >-
           (CASE WHEN {0} IS NULL THEN NULL WHEN COALESCE({1}, 0) = 0 THEN CAST(CASE WHEN {0} > 0
           THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE PRECISION)
           ELSE {0} / {1} END)
+        redshift: *double_precision
+        trino: >-
+          (CASE WHEN {0} IS NULL THEN NULL WHEN COALESCE({1}, 0) = 0 THEN CASE WHEN {0} > 0
+          THEN infinity() WHEN {0} < 0 THEN -infinity() ELSE nan() END ELSE {0} / {1} END)
         # IEEE_DIVIDE is the IEEE division itself (x / 0 is +/-inf, 0 / 0 NaN).
         bigquery: "(CASE WHEN {0} IS NULL THEN NULL ELSE IEEE_DIVIDE({0}, COALESCE({1}, 0)) END)"
-    dialects: [snowflake, duckdb, databricks, postgres, bigquery]
+    dialects: [snowflake, duckdb, databricks, postgres, bigquery, redshift, trino]
     no_form:
       tsql: >-
         FLOAT holds no infinity or NaN, which DAX's division by zero gives
+      sqlite: >-
+        SQLite holds no NaN, which DAX's division by zero can give
     tier: stable
     evidence: dax
 

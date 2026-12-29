@@ -225,6 +225,16 @@ def _zero(kind, dialect):
     return day("1899-12-30", dialect) if kind == "date" else _ZERO.get(kind)
 
 
+def _outside_brackets(sql: str) -> str:
+    depth, out = 0, []
+    for ch in sql:
+        depth += ch == "("
+        if not depth:
+            out.append(ch)
+        depth -= ch == ")"
+    return "".join(out)
+
+
 class _Parser(_Dates):
     """Recursive descent over the subset above. Emits SQL text, not an AST.
 
@@ -724,6 +734,8 @@ class _Parser(_Dates):
             return f"{a} {'AND' if op == '&&' else 'OR'} {b}"
         if op in ("^", "*", "/"):
             a, b = self._number_operand(a), self._number_operand(b)
+        if op == "/" and " / " in _outside_brackets(b):       # DIVIDE(b, 2) comes without brackets
+            b = f"({b})"
         if op == "^":
             return power(a, b, self.dialect)
         lit_a, lit_b = self._literal_kind(a), self._literal_kind(b)
@@ -2371,11 +2383,11 @@ class _Parser(_Dates):
             raise CompileError("The errors in each possible SWITCH branch cannot be determined.")
         self.expect("lparen")
         at = self.i
-        args: list[str] = [self.expr()]
+        args: list[str] = [self._switch_part()]
         first = self.t[at:self.i]
         while self.peek()[0] == "comma":
             self.take()
-            args.append(self.expr())
+            args.append(self._switch_part())
         self.expect("rparen")
         if len(args) < 3:
             raise CompileError("SWITCH needs an expression and at least one value/result pair")
@@ -2402,6 +2414,9 @@ class _Parser(_Dates):
         self.used.append("engine.dax_switch")
         head = "CASE" if conditions else f"CASE {args[0]}"
         return f"({head}\n{whens}" + (f"\n  ELSE {rest}" if rest is not None else "") + "\nEND)"
+
+    def _switch_part(self) -> str:
+        return self.expr()
 
     def _weekday(self) -> str:
         """Tableau's `DATEPART('weekday', d, 'start')`: 1 on the week's first day. The first
@@ -3265,7 +3280,8 @@ class _Parser(_Dates):
             args = [emit["divided"].replace("{0}", args[0]), *args[1:]]
         if self.dialect == "sqlite" and len(args) == 2:
             *args, unit = digits_on_sqlite(*args)
-        return _apply(emit, args, "ROUND") + unit
+        sql = _apply(emit, args, "ROUND")
+        return f"({sql}{unit})" if unit else sql
 
     # -- levels of detail -----------------------------------------------------------------
     def _lod(self, outer: str | None) -> str:

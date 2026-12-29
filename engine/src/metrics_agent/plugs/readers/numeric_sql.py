@@ -3,12 +3,12 @@
 """The arithmetic, text and dates that the BI readers write, in the form each database has."""
 
 _FLOAT = {"tsql": "FLOAT", "redshift": "DOUBLE PRECISION", "trino": "DOUBLE",
-          "presto": "DOUBLE", "sqlite": "REAL", "snowflake": "DOUBLE"}
+          "presto": "DOUBLE", "sqlite": "REAL", "snowflake": "DOUBLE", "databricks": "DOUBLE"}
 
 
 def quotient(left, right, dialect, scaled=False):
     """A division as Power BI and Tableau work it out, in floating-point numbers. The databases in `_FLOAT` cut a whole number, or round a
-    decimal after a few digits: on Snowflake 3 / 1234567 is 0.000002."""
+    decimal after a few digits: on Snowflake 3 / 1234567 is 0.000002, and Databricks' AVG of a decimal column keeps four digits more than it."""
     if dialect == "postgres":
         left = f"({left}) * 1.0"
     elif dialect in _FLOAT:

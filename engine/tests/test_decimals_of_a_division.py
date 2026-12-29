@@ -161,5 +161,18 @@ class Tableau(unittest.TestCase):
                             self.assertTrue(close(row[-1], wanted['abc'.index(row[0])] if by else wanted), (row, wanted))
 
 
+class Databricks(unittest.TestCase):
+    """A decimal divided by a decimal stays a decimal there, and its scale is cut down to six when the digits run out (Databricks' page on `/`, Spark's
+    migration guide on decimal operations). AVG keeps four decimals more than the column (Databricks' page on `avg`). All read 29 December 2026."""
+
+    def test_it_divides_in_floating_point(self):
+        for formula, language in (("DIVIDE(SUM(sales[q]),SUM(sales[p]))", "dax"), ("AVERAGE(sales[q])", "dax"), ("SUM([q]) / SUM([p])", "tableau-calc"), ("AVG([q])", "tableau-calc")):
+            with self.subTest(formula):
+                made = bicompile.compile_unit({"unit_id": "u", "warehouse_tables": ["sales"], "group_by": [], "measures": [{"name": "answer", "formula": formula, "formula_language": language}], "filters": [], "top_n": None, "join_graph": []},
+                                              RULES, "databricks", columns={"sales": {"q", "p"}})
+                for node in sqlglot.parse_one(made.sql, read="databricks").find_all(exp.Div, exp.Avg):
+                    self.assertTrue(in_floating_point(node.this), made.sql)
+
+
 if __name__ == "__main__":
     unittest.main()

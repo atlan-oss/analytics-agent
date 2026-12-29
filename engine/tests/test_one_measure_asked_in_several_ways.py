@@ -335,6 +335,19 @@ class OtherFindings(unittest.TestCase):
         with shop.database(duckdb) as con:
             self.assertEqual(ask(con, got["shallow"][0][1])[1][0][0], 8 * sum(o.amount or 0 for o in shop.ORDERS))
         self.assertIn("too large to run", got["deep"])
+        self.assertIn("doesn't change that", got["deep"])
+
+    def test_a_formula_with_many_steps_inside_one_another(self):
+        """It is left out with a reason that says so, and the measure beside it still has its number."""
+        formulas = {"forty": "ABS(" * 40 + "SUM(Orders[Amount])" + ")" * 40, "many": "ABS(" * 250 + "SUM(Orders[Amount])" + ")" * 250,
+                    "s0": "SUM(Orders[Amount])", **{f"s{i}": f"[s{i-1}]+1" for i in range(1, 301)}, "ten": "ABS(" * 10 + "SUM(Orders[Amount])" + ")" * 10}
+        got = translated(formulas, [(name, name, None, []) for name in ("forty", "many", "s300", "ten")] + [("beside", [SECOND, "many"], None, [])])
+        with shop.database(duckdb) as con:
+            self.assertEqual(ask(con, got["ten"][0][1])[1][0][0], sum(o.amount or 0 for o in shop.ORDERS))
+        for name in ("forty", "many", "s300", "beside"):
+            with self.subTest(name):
+                self.assertIn("more steps inside one another", got[name])
+                self.assertNotIn("Error", got[name])
 
     def test_tableau_compares_constants_exactly(self):
         for formula, wanted in (("CASE \"O'\" WHEN \"O\" THEN 7 ELSE 2 END", 2), ("CASE \"O'\" WHEN \"O'\" THEN 7 ELSE 2 END", 7), ("CASE 'x' WHEN \"x\" THEN 7 ELSE 2 END", 7),

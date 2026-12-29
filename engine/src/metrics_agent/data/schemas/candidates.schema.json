@@ -392,6 +392,10 @@
                           "null"
                         ]
                       },
+                      "relationships": {
+                        "type": "array",
+                        "items": {"type": "object"}
+                      },
                       "column_aliases": {
                         "type": "object",
                         "additionalProperties": {

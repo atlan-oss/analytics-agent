@@ -15,7 +15,11 @@ RULES = ('metric.py', 'trident.py')
 RUNTIME = ('locked_runtime.py', 'runtime_check.py')
 
 
-def copies(root):
+def copies(root, scripts=None):
+    if scripts is not None:
+        if scripts.is_absolute() or not scripts.is_relative_to('skills') or '..' in scripts.parts:
+            raise ValueError('--scripts must name a folder inside skills.')
+        return {name: scripts / name for name in (*RULES, *RUNTIME, 'prepare.py', 'shown.py')}
     migrate = Path('skills/migrate/scripts')
     if (root / migrate).is_dir():
         return {name: migrate / name for name in (*RULES, *RUNTIME, 'prepare.py', 'shown.py')}
@@ -54,10 +58,10 @@ def source(root):
     raise LookupError(f'{ENGINE} {version} is not installed.')
 
 
-def compare(root, *, update=False):
+def compare(root, *, update=False, scripts=None):
     try:
         canonical = source(root)
-        files = [(path, (canonical / name).read_bytes()) for name, path in copies(root).items()]
+        files = [(path, (canonical / name).read_bytes()) for name, path in copies(root, scripts).items()]
     except LookupError as error:
         return MISSING_ENGINE, [str(error)]
     except (OSError, ValueError) as error:
@@ -82,7 +86,9 @@ def compare(root, *, update=False):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('action', choices=('check', 'update'))
-    status, problems = compare(ROOT, update=cli.parse_args().action == 'update')
+    cli.add_argument('--scripts', type=Path, help='copy all bootstrap files into this folder under skills')
+    args = cli.parse_args()
+    status, problems = compare(ROOT, update=args.action == 'update', scripts=args.scripts)
     print('\n'.join(problems) or 'ok')
     if not (ROOT / 'engine/src' / BOOTSTRAP).is_dir():
         with suppress(LookupError, OSError, ValueError):

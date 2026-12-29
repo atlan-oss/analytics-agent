@@ -103,6 +103,7 @@ def parameterized(candidate):
 
 
 def pair(card, keys, references, dialect):
+    """Pair totals even when their joins differ so the comparison can show what each returns."""
     from sqlglot import exp
     from sqlglot.errors import OptimizeError
 

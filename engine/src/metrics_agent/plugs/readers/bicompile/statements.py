@@ -14,6 +14,8 @@ from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
 from .common import (  # noqa: F401
     CompileError,
     Result,
+    Text,
+    capitals,
     _calls_table_calc,
 )
 
@@ -34,9 +36,7 @@ def _literal(value: Any, dialect: str | None = None) -> str:
             return "1" if value else "0"
         return "TRUE" if value else "FALSE"
     text = str(value)
-    if re.fullmatch(r"-?\d+(\.\d+)?", text):
-        return text
-    return _quote(text, dialect)
+    return text if _number_like(value) else _quote(text, dialect)
 
 
 def _literal_list(values: Any, dialect: str | None = None) -> str:
@@ -502,7 +502,7 @@ def _selected_native(ctx, role, column, dialect):
             values = [values]
         if not values or any(not isinstance(v, str) or not v for v in values):
             raise CompileError("disconnected selector needs nonempty text members")
-        literals = ", ".join(_quote(v.upper(), dialect) for v in values)
+        literals = ", ".join(_quote(capitals(v, dialect), dialect) for v in values)
         where.append(f"{key} IN ({literals})")
     predicate = "\nWHERE " + " AND ".join(where) if where else ""
     source = src["sql"].strip().rstrip(";")
@@ -913,7 +913,9 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                         unit, m, ranks[m["name"]], rules, dialect, again, measures, renames)))
                 elif m["name"] in ranks:
                     parts.append((dict(unit, measures=[m]), _rank_statement(
-                        unit, m, ranks[m["name"]], rules, dialect, again, renames)))
+                        unit, m, ranks[m["name"]], rules, dialect, again, renames,
+                        exact_numbers(_expanded_tokens(" + ".join(filter(None, (ranks[m["name"]]["expr"], ranks[m["name"]]["value"]))), measures),
+                                      lambda table, column: column_type(types, table, column)))))
                 elif m["name"] in treatas:
                     parts.append((dict(unit, measures=[m]), _treatas_statement(
                         unit, m, treatas[m["name"]], again, renames=renames,
@@ -2140,8 +2142,7 @@ def _labelled(expr: str, labels: list[dict], dialect: str | None) -> str:
         v = lab.get("value")
         test = f"{expr} IS NULL" if v is None else f"{expr} = {_literal(v, dialect)}"
         whens.append(f"WHEN {test} THEN {_quote(str(lab.get('label') or ''), dialect)}")
-    numeric = any(lab.get("value") is not None and _NUM_LIT.fullmatch(str(lab["value"]))
-                  for lab in labels)
+    numeric = any(lab.get("value") is not None and _number_like(lab["value"]) for lab in labels)
     rest = as_text(expr, dialect) if numeric else expr
     return "CASE " + " ".join(whens) + f" ELSE {rest} END"
 
@@ -3554,14 +3555,14 @@ def _crossfilter_count(measure: dict, table_of: dict, types: dict, renames: dict
             r"(?i)^(string|text|varchar|char|nvarchar|nchar)\b", types.get((model, col), "")):
         return None
     literal = val[1:-1].replace('""', '"')
-    # Statement filters infer numbers and dates from text. Empty text in DAX matches BLANK.
-    if not literal or literal != literal.rstrip() or _NUM_LIT.fullmatch(literal) or _DATE_LIT.fullmatch(literal):
+    # Empty text in DAX matches BLANK.
+    if not literal or literal != literal.rstrip():
         return None
     column = renames.get((_bare(physical), col), _column_ref(ref))
     if column.lower() not in columns.get(physical, set()):
         return None
     return ({**measure, "formula": f"CALCULATE({_text_of(args[0])}, {_text_of(cross)})"},
-            {"column": column, "table": physical, "op": "eq", "value": literal})
+            {"column": column, "table": physical, "op": "eq", "value": Text(literal)})
 
 
 def _counts_source_values(measure: dict, source: str, measures, table_of) -> bool:
@@ -3982,7 +3983,7 @@ def _member_grain(formula: str, measures: dict[str, str], table_of: dict[str, st
         # TOPN(n, members, order by[, ASC | DESC]): the n members first by the expression
         # (DESC when not said), every member tied with the n-th kept, in the row's context.
         tparts = _split_top(tin)
-        if len(tparts) not in (3, 4):
+        if len(tparts) not in (3, 4) or bare_aggregate(tparts[2]):
             return None
         nt = _text_of(tparts[0]).replace(" ", "")
         if not nt.isdigit() or int(nt) < 1:
@@ -4464,8 +4465,8 @@ from .joins import (  # noqa: E402
     _join_day,
     _JoinPlan,
     _NOT_WALKED,
-    _DATE_LIT,
-    _NUM_LIT,
+    _number_like,
+    column_type,
     _bare,
     _blank_in,
     _blank_member_test,
@@ -4501,6 +4502,8 @@ from .bounds import (  # noqa: E402
 from .windows import (  # noqa: E402
     _rank_form,
     _rank_statement,
+    bare_aggregate,
+    exact_numbers,
     _window_form,
     _window_statement,
 )

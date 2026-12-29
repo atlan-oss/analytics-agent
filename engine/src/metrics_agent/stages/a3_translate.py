@@ -577,6 +577,7 @@ def body(ctx: stage.Ctx) -> None:
                     # The bounded block C3 reads. Carried on the candidate so C3 needs no
                     # second artifact and no file read.
                     "bi_context": u.get("bi_context"),
+                    **({"relationships": u["join_graph"]} if u.get("join_graph") else {}),
                     # The columns the compiler numbered because two measures' names give one
                     # alias (`cost_usd`, `cost_usd_2`): what reads a column back to its measure
                     # (`bi_tags.definitions`) must use this map, not the bare alias.

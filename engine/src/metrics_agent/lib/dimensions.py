@@ -66,39 +66,41 @@ def entity_rename(tree, entity: str, metric_alias: str) -> dict[str, str]:
     are rewritten: a joined table keeps its own, or the join reads the fact table on both
     sides and computes something else entirely.
     """
-    bare = _bare(entity)
-    return {a: metric_alias for a, t in S.alias_map(tree).items()
-            if _bare(t) == bare and a != metric_alias}
+    aliases = S.alias_map(tree)
+    key = entity.lower()
+    tables = set(aliases.values())
+    matches = {key} if key in tables else {table for table in tables if table.endswith(f".{key}")}
+    if len(matches) != 1:
+        return {}
+    table = matches.pop()
+    source = tree.args.get("from_")
+    if source is not None and isinstance(source.this, S.exp.Table):
+        alias = source.this.alias_or_name.lower()
+        if aliases.get(alias) == table:
+            return {alias: metric_alias} if alias != metric_alias else {}
+    return {a: metric_alias for a, t in aliases.items() if t == table and a != metric_alias}
 
 
-def cardinality_of(bi_rel: list[dict]):
-    """Look a join's cardinality up in the BI model's declared relationships.
-
-    A SQL JOIN says nothing about multiplicity — `INNER` is not `many_to_one`. Power BI states
-    it outright on the TMDL relationship and `powerbi.py:260` already parses it; this is the
-    only place that fact was being thrown away. Matched on the BARE table names because the
-    BI model names logical tables and the SQL names physical ones.
-
-    Lives here, beside `declare_joins`, which is its only consumer. It was D3's before the
-    card gate replaced that stage.
-    """
-    index: dict[frozenset, str] = {}
-    for r in bi_rel or []:
-        a, b = (str(r.get("from_table") or "").split(".")[-1].lower(),
-                str(r.get("to_table") or "").split(".")[-1].lower())
+def cardinality_of(parent: dict, join: dict) -> str:
+    """Use only relationships carried by the statement's own model."""
+    bi = (parent.get("provenance") or {}).get("bi") or {}
+    matching = set()
+    for r in bi.get("relationships") or []:
+        if (r.get("model") is not None and r["model"] != bi.get("model")
+                or r.get("is_active") is False or r.get("kind") not in (None, "relationship")):
+            continue
+        pairs = r.get("columns") or [r]
+        if any(not p.get("from_column") or not p.get("to_column") for p in pairs):
+            continue
+        a, b = (str(r.get(k) or "").lower() for k in ("from_table", "to_table"))
+        keys = frozenset((str(p["from_column"]).lower(), str(p["to_column"]).lower()) for p in pairs)
         card = str(r.get("cardinality") or "").strip().lower()
-        if a and b and card:
-            index.setdefault(frozenset({a, b}), card)
-
-    def lookup(parent: dict, join: dict) -> str:
-        right = str(join.get("table") or "").split(".")[-1].lower()
-        for tbl in parent.get("tables", []) or []:
-            hit = index.get(frozenset({right, str(tbl).split(".")[-1].lower()}))
-            if hit:
-                return hit
-        return ""
-
-    return lookup
+        card = {"m:1": "many_to_one", "1:1": "one_to_one"}.get(card, card)
+        if join["keys"] == (a, b, keys):
+            matching.add(card)
+        elif card == "one_to_one" and join["keys"] == (b, a, frozenset((y, x) for x, y in keys)):
+            matching.add(card)
+    return matching.pop() if len(matching) == 1 else UNKNOWN
 
 
 def observed_by_column(parents: Iterable[dict]) -> dict[str, list[str]]:
@@ -115,7 +117,7 @@ def observed_by_column(parents: Iterable[dict]) -> dict[str, list[str]]:
     return out
 
 
-def declare_joins(parents: Iterable[dict], dialect: str, cardinality_of=None, *,
+def declare_joins(parents: Iterable[dict], dialect: str, *,
                   entity: str = "", metric_alias: str = "m") -> tuple[list[dict], dict[str, str]]:
     """Every join across the family, declared once. -> (joins, {alias: join_name}).
 
@@ -124,7 +126,8 @@ def declare_joins(parents: Iterable[dict], dialect: str, cardinality_of=None, *,
     such declaration exists it is admitted as `unknown` rather than inferred from a join type,
     which says nothing about multiplicity.
     """
-    joins: dict[str, dict] = {}
+    joins = {}
+    taken: set[str] = set()
     alias_to_name: dict[str, str] = {}
     for parent in parents:
         try:
@@ -133,27 +136,28 @@ def declare_joins(parents: Iterable[dict], dialect: str, cardinality_of=None, *,
             continue
         rename = entity_rename(tree, entity, metric_alias) if entity else {}
         for j in S.join_clauses(tree, dialect, rename):
-            name = _slug(_bare(j["table"]))
-            existing = joins.get(name)
-            if existing and existing["to"] != j["table"]:
-                # Two different tables with the same bare name. Disambiguate rather than let
-                # one silently win — `name` must be unique within the definition (r2 rule 5).
-                name = _slug(j["table"])
-            card = UNKNOWN
-            if cardinality_of is not None:
-                card = cardinality_of(parent, j) or UNKNOWN
-            if name not in joins:
-                joins[name] = {
+            key = j["table"], j["alias"], j["sql"]
+            card = cardinality_of(parent, j)
+            if key not in joins:
+                base = _slug(_bare(j["table"]))
+                name = base if base not in taken else _slug(j["alias"])
+                if name in taken:
+                    name = _slug(j["table"])
+                while name in taken:
+                    name += "_"
+                taken.add(name)
+                joins[key] = {
                     "name": name,
                     "to": j["table"],
                     "sql": j["sql"],
+                    "alias": j["alias"],
                     "cardinality": card,
                     "origin": f"verified_query:{parent.get('vq_id', '')}",
                 }
-            elif joins[name]["cardinality"] == UNKNOWN and card != UNKNOWN:
-                joins[name]["cardinality"] = card
-            if j["alias"]:
-                alias_to_name[j["alias"]] = name
+            elif joins[key]["cardinality"] != card:
+                joins[key]["cardinality"] = UNKNOWN
+            name = joins[key]["name"]
+            alias_to_name[j["alias"]] = name
             alias_to_name.setdefault(_bare(j["table"]), name)
     return sorted(joins.values(), key=lambda x: x["name"]), alias_to_name
 
@@ -234,7 +238,7 @@ def _merge_all(groups: list[list[dict]]) -> list[dict]:
     merged = _merge_on(flat, "canon")
     # merge_observations keys on the qualified SQL and keeps roles; the extras (values, ops,
     # captions) are unioned here because they are this module's concern, not sqlshape's.
-    extra: dict[str, dict] = {}
+    extra: dict[tuple[str, str], dict] = {}
     for o in flat:
         key = o["canon"]
         slot = extra.setdefault(key, {"ops": set(), "values": set(), "caption": None})
@@ -297,6 +301,8 @@ def build(fam_members: list[dict], parents_by_vq: dict[str, dict], *, entity: st
                  + _bi_observations(parent, metric_alias))
         for o in batch:
             o["canon"] = _canon(o, alias_to_bare, dialect, entity)
+            join_name = alias_to_join.get(o.get("qualifier"), "")
+            o["canon"] = (join_name, o["canon"])
         groups.append(batch)
 
     merged = _merge_all(groups)

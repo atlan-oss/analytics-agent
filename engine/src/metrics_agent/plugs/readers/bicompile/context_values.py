@@ -7,6 +7,8 @@ import re
 from metrics_agent.plugs.readers.numeric_sql import quotient
 
 from .common import CompileError
+from .expressions import _call_head, _split_top
+from .windows import bare_aggregate
 
 
 def require(condition, why):
@@ -100,6 +102,34 @@ def lookup_value(parser, args):
     count = plan.collect(parser.frame, source, binds, f"COUNT(DISTINCT {plan.normalized(result, raw)})"
                          + f" + CASE WHEN COUNT(*) > COUNT({raw}) THEN 1 ELSE 0 END")
     return parser.typed(f"CASE WHEN {count} = 1 THEN {value} ELSE {alt} END", kind)
+
+
+def rank_window(parser, args, order, ties):
+    """RANKX for a row of the visual that is itself one of the members it is ranked among: one window over the members' values, so that
+    none is worked out twice and compared with itself. None for any other rank."""
+    plan, (head, inner) = parser.plan, _call_head(args[0])
+    cols = _split_top(inner) if head in ("ALL", "ALLSELECTED") else []
+    if (parser.rows or len(args) > 2 and args[2] or bare_aggregate(args[1]) or not cols or any(len(c) != 1 or "qualified" not in c[0][0] for c in cols)
+            or any(k == "func" and v.lower() in parser.variables for k, v in args[1])):
+        return None
+    cols = [plan.key(c) for c in cols]
+    shown = {f.column: f.sql for f in parser.filters if f.origin == "group"}
+    if not set(cols) <= shown.keys() or any(f.origin == "rows" or f.column in cols and f.origin in ("row", "predicate") for f in parser.filters):
+        return None
+    gone = {plan.labels[c] for c in cols}
+    keys = [k for k in parser.frame.keys if k not in gone]
+    filters = [f for f in parser.filters if not (f.origin == "group" and f.column in cols)]
+    plan.flush(parser.frame)
+    around = dict.fromkeys([*keys, *(f.sql for f in filters if f.origin == "group")])
+    rest = plan.relation(f"SELECT DISTINCT {', '.join(around)} FROM {parser.frame.relation}")
+    inside = parser.sub(frame=type(parser.frame)(rest, tuple(keys)), filters=filters)
+    rows = inside.table_rows(args[0])
+    value, kind = inside.row_scalar(rows, args[1])
+    require(kind == "num" and not rows.weight, "RANKX needs a numeric expression")
+    place = f"{'DENSE_RANK' if ties == 'DENSE' else 'RANK'}() OVER (PARTITION BY {', '.join(keys)} ORDER BY COALESCE({value}, 0) {order}) AS place"
+    members = [f"{plan.normalized(c, rows.columns[c])} AS member{i}" for i, c in enumerate(cols)]
+    ranked = plan.relation(f"SELECT {', '.join([*keys, *members, place])} FROM {rows.frame.relation}")
+    return parser.typed(plan.collect(parser.frame, ranked, [*((k, k) for k in keys), *((f"member{i}", shown[c]) for i, c in enumerate(cols))], "MIN(place)"), "num")
 
 
 def top_rows(parser, rows, args):

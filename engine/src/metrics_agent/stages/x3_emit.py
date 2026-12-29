@@ -26,6 +26,7 @@ import json
 import pathlib
 import re
 import sys
+from collections import Counter
 
 
 from metrics_agent.lib import artifacts  # noqa: E402
@@ -84,7 +85,7 @@ OPTIONAL = ("grain", "exclusions", "filters", "mandatory_filters", "joins", "dim
 
 
 def _evidence(m: dict, sources: list[dict], stmts: dict, dialect: str,
-              bi_rel: list[dict], cands: dict, columns=None, *, max_values: int) -> dict:
+              cands: dict, columns=None, *, max_values: int) -> dict:
     """The joins and dimension observations the source statements evidence.
 
     Advisory, and never blocking: a statement the parser cannot read contributes nothing and
@@ -99,8 +100,7 @@ def _evidence(m: dict, sources: list[dict], stmts: dict, dialect: str,
     parents = {s["vq_id"]: stmts[s["vq_id"]] for s in sources if s["vq_id"] in stmts}
     try:
         joins, alias_to_join = dims.declare_joins(
-            parents.values(), dialect, cardinality_of=dims.cardinality_of(bi_rel),
-            entity=entity)
+            parents.values(), dialect, entity=entity)
         # THE CANDIDATE, NOT THE NAME. `build` reads two things off each member: the SQL
         # alias of the aggregate, so a projection beside it is not mistaken for a dimension,
         # and `parameter_filters` — D1's name for a predicate whose VALUE varies across the
@@ -129,7 +129,10 @@ def _evidence(m: dict, sources: list[dict], stmts: dict, dialect: str,
     # invites them to copy it across and be refused for it, so the aliases are resolved here:
     # the metric's own to the entity, each join's to the table it joins to.
     to_table = {j["name"]: j["to"] for j in joins}
-    rename = {"m": entity, **{a: to_table.get(n, n) for a, n in alias_to_join.items()}}
+    joined = Counter(j["to"] for j in joins)
+    role_aliases = {j["alias"] for j in joins if joined[j["to"]] > 1}
+    rename = {"m": entity, **{a: a if a in role_aliases else to_table.get(n, n)
+                              for a, n in alias_to_join.items()}}
     # And every alias the parent statements themselves declare: `declare_joins` rewrites the
     # entity's alias to `m`, but a statement that aliases a joined table `t` keeps it, and the
     # ON clause carries it into the declared join.
@@ -145,6 +148,9 @@ def _evidence(m: dict, sources: list[dict], stmts: dict, dialect: str,
         return re.sub(r"\b([A-Za-z_]\w*)\.(?=\w)",
                       lambda mo: f"{rename.get(mo.group(1), mo.group(1))}.", str(text or ""))
 
+    def loose(text):
+        return any(ref.split(".", 1)[0].lower() not in role_aliases for ref in _unqualified(text))
+
     # WHAT CANNOT BE QUALIFIED IS NOT OFFERED. An alias this statement never declared — a
     # compiled body naming a table the layer does not carry — leaves a reference the card gate
     # refuses. Handing the author a join they would be refused for copying is worse than
@@ -153,9 +159,12 @@ def _evidence(m: dict, sources: list[dict], stmts: dict, dialect: str,
     withheld = []
     kept_joins, kept_dims = [], []
     for j in joins:
+        j.pop("alias")
         j["sql"] = qualify(j["sql"])
-        (kept_joins if not _unqualified(j["sql"]) else withheld).append(
-            j if not _unqualified(j["sql"]) else f"join {j['name']}")
+        if loose(j["sql"]):
+            withheld.append(f"join {j['name']}")
+        else:
+            kept_joins.append(j)
     keep_names = {j["name"] for j in kept_joins}
     for d in declared:
         d["sql"] = qualify(d["sql"])
@@ -164,7 +173,7 @@ def _evidence(m: dict, sources: list[dict], stmts: dict, dialect: str,
         # thing the author cannot read off the SQL at a glance.
         for k in [k for k in d if k.startswith("_") and k != "_roles"]:
             d.pop(k)
-        if _unqualified(d["sql"]):
+        if loose(d["sql"]):
             withheld.append(f"dimension {d['name']}")
         elif d.get("required_join") and d["required_join"] not in keep_names:
             withheld.append(f"dimension {d['name']} (its join could not be qualified)")
@@ -190,7 +199,7 @@ def _emit(ctx: stage.Ctx) -> None:
     columns = _catalogue(ctx, stmts)
     max_values = ctx.policy.get("metrics.dimensions.max_values_per_dimension")
 
-    dialect, bi_rel = _dialect_and_relationships(merged, stmts)
+    dialect = _dialect.of(merged, "merged_metrics.json")
     # The BI units the statements were compiled from: a unit over a native query hands the
     # card its FROM clause ready-made (`derived_source`).
     qu = ctx.run / "question_units.json"
@@ -274,7 +283,7 @@ def _emit(ctx: stage.Ctx) -> None:
             # Handing that over is the difference between the author reading SQL and the
             # author transcribing it.
             "evidence": {k: v for k, v in
-                         _evidence(m, sources, stmts, dialect, bi_rel, cands, columns,
+                         _evidence(m, sources, stmts, dialect, cands, columns,
                                    max_values=max_values).items()
                          if k != "report"},
         })
@@ -498,7 +507,7 @@ def _ingest(ctx: stage.Ctx) -> None:
     # would append one estate's definition onto the other's.
     run_inputs = ctx.read("run_inputs.json", "run_inputs.schema.json")
     scope = run_inputs["scope"]
-    dialect, bi_rel = _dialect_and_relationships(merged, stmts)
+    dialect = _dialect.of(merged, "merged_metrics.json")
     # Every table the run is bounded to is a table, not an alias, by any name SQL resolves it by:
     # a card may join one its own statements did not read (a dimension's table).
     estate_tables = _table_names((run_inputs.get("bounded_tables") or {}).get("tables") or [])
@@ -601,7 +610,7 @@ def _ingest(ctx: stage.Ctx) -> None:
                                         "the metric population and joins.")
                 for k, v in got.items():
                     completed[k] = completed.get(k, 0) + v
-                problems.extend(f"{where}: {x}" for x in _declared.unreachable(a))
+                problems.extend(f"{where}: {x}" for x in _declared.unreachable(a, dialect=dialect))
                 declared_of[nm] = decls[0]
                 keys_of[nm] = {_declared.key_of(d) for d in decls}
 
@@ -933,7 +942,7 @@ def _ingest(ctx: stage.Ctx) -> None:
                                         f"dimension — the card contract refuses the reference.")
 
             cards.append(_project(a, m, stmts,
-                                  _evidence_for(m, stmts, dialect, bi_rel, cands, columns,
+                                  _evidence_for(m, stmts, dialect, cands, columns,
                                                 max_values=max_values), scope, dialect,
                                   policy=ctx.policy, cands=cands, expr_of=expr_of))
 
@@ -1279,18 +1288,6 @@ def _name_by_declaration(cards: list[dict], declared_of: dict) -> dict[str, str]
     return renamed
 
 
-def _dialect_and_relationships(merged: dict, stmts: dict) -> tuple[str, list[dict]]:
-    """The dialect the layer was read in, and every relationship the BI model declares.
-
-    Cardinality is the one field a SQL statement cannot answer, so it comes from the model
-    that states it outright. Both halves of this stage derive them identically — the bundle
-    the author reads and the projection that records what they chose have to agree.
-    """
-    return (_dialect.of(merged, "merged_metrics.json"),
-            [r for o in stmts.values()
-             for r in (((o.get("provenance") or {}).get("bi") or {}).get("relationships") or [])])
-
-
 def _catalogue(ctx: stage.Ctx, stmts: dict):
     """The warehouse's own column metadata, for the datatypes and descriptions a dimension
     needs and SQL cannot supply.
@@ -1329,13 +1326,13 @@ def _candidates_by_vq(ctx: stage.Ctx) -> dict:
     return out
 
 
-def _evidence_for(m: dict, stmts: dict, dialect: str, bi_rel: list[dict],
+def _evidence_for(m: dict, stmts: dict, dialect: str,
                   cands: dict, columns, *, max_values: int) -> dict:
     """The same parse the bundle showed the author, recomputed so the projection can attach
     WHY each dimension is one. Deterministic: same layer, same answer."""
     sources = [{"vq_id": s.get("vq_id"), "sql": (stmts.get(s.get("vq_id")) or {}).get("sql")}
                for s in (m.get("sources") or []) if s.get("vq_id") in stmts]
-    return _evidence(m, sources, stmts, dialect, bi_rel, cands, columns, max_values=max_values)
+    return _evidence(m, sources, stmts, dialect, cands, columns, max_values=max_values)
 
 
 def _fault(faults: dict, card: str, where: str, why: str, hint: str = "") -> None:

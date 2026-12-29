@@ -18,7 +18,7 @@ plugin's file count:
 
 - `dax.json`: DAX measures, one case per construct.
 - `dax_large_model_patterns.json`: the patterns a large semantic model needed, each also
-  value-checked on DuckDB in `tools/tests/test_compiler_unit_fallback.py`.
+  value-checked on DuckDB in `engine/tests/test_compiler_unit_fallback.py`.
 - `tableau.json`: Tableau calculations, pills and table calculations.
 - `core.json`: what the compiler does whatever the formula language: filters, joins, grouping,
   SQL measures and declared time intelligence.

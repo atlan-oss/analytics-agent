@@ -1541,6 +1541,42 @@ def merge_observations(obs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(by_sql.values(), key=lambda d: (d["name"], d["sql"]))
 
 
+def directed_join_keys(join: exp.Join) -> tuple | None:
+    """Physical table and column pairs from a preceding table to the table being joined."""
+    scope = join.parent
+    on = join.args.get("on")
+    if not isinstance(scope, exp.Select) or on is None or not isinstance(join.this, exp.Table):
+        return None
+    source = scope.args.get("from_")
+    if source is None:
+        return None
+    prior = [source.this]
+    for earlier in scope.args.get("joins") or []:
+        if earlier is join:
+            break
+        prior.append(earlier.this)
+    tables = {table.alias_or_name.lower(): table for table in prior if isinstance(table, exp.Table)}
+    right = join.this.alias_or_name.lower()
+    ctes = {cte.alias_or_name.lower() for cte in join.root().find_all(exp.CTE)}
+    keys, left = set(), None
+    on = on.unnest()
+    for part in on.flatten() if isinstance(on, exp.And) else (on,):
+        if not isinstance(part, exp.EQ) or not all(
+                isinstance(col, exp.Column) for col in (part.left, part.right)):
+            return None
+        a, b = part.left, part.right
+        if a.table.lower() == right:
+            a, b = b, a
+        alias = a.table.lower()
+        if alias not in tables or b.table.lower() != right or (left is not None and left != alias):
+            return None
+        left = alias
+        keys.add((a.name.lower(), b.name.lower()))
+    if (_qualified(tables[left]) in ctes or _qualified(join.this) in ctes):
+        return None
+    return _qualified(tables[left]), _qualified(join.this), frozenset(keys)
+
+
 def join_clauses(tree: exp.Expression, dialect: str,
                  rename: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Every JOIN in the statement, verbatim, with the alias it introduces.
@@ -1561,6 +1597,7 @@ def join_clauses(tree: exp.Expression, dialect: str,
             "table": table,
             "alias": alias,
             "sql": _renamed(j, rename or {}).sql(dialect=dialect),
+            "keys": directed_join_keys(j),
             "on": sorted({_col_name(c) for c in on.find_all(exp.Column)}) if on else [],
             "type": (j.side or j.kind or "inner").lower(),
         })

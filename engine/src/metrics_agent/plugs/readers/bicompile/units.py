@@ -12,6 +12,7 @@ from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
 from .common import (  # noqa: F401
     CompileError,
     Result,
+    capitals,
 )
 
 _BOUND = re.compile(r"\(SELECT (MIN|MAX)\(cs\.[^)]+\) FROM ([^\s)]+) cs\)")
@@ -41,6 +42,7 @@ def compile_unit(unit: dict, rules, dialect: str, *, table_sql: dict[str, str] |
     view's own calculations (`visual_matrix`) is read off the view's matrix, each level of it
     compiled here (readers/visualcalc.py)."""
     inner = kw.pop("_inner", False)
+    unit = typed_unit(unit, kw.get("types"))
     if _DIALECT.get() != dialect:
         token = _DIALECT.set(dialect)
         try:
@@ -362,7 +364,7 @@ def _bridge_filter_card(unit, kw, rules, dialect):
         where = " WHERE " + " AND ".join(predicates) if predicates else ""
         # DISTINCT preserves one BLANK row. COUNT(*) distinguishes that singleton
         # from an empty set, and includes it when mixed with a nonblank member.
-        query = (f"SELECT CASE WHEN COUNT(*) = 1 THEN MIN(choice) ELSE {_quote(value.upper(), dialect)} END "
+        query = (f"SELECT CASE WHEN COUNT(*) = 1 THEN MIN(choice) ELSE {_quote(capitals(value, dialect), dialect)} END "
                  f"FROM (SELECT DISTINCT {member} AS choice FROM {tables[1]} opt{where}) choices")
         value = _SelectedBridgeText(query)
     filters.append({"stage": "dimension", "column": col, "table": tables[1],
@@ -2209,6 +2211,7 @@ from .joins import (  # noqa: E402
     _expanded_tokens,
     _filter_reads_column,
     _foldable,
+    typed_unit,
     _hide_blank_rows_after,
     _limit,
     _plan_filters,

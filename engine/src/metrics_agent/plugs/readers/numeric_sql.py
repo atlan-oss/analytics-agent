@@ -26,10 +26,11 @@ def aggregate(name, value, dialect):
     return f"{name}({value})"
 
 
-def comes_before(value, other, order):
-    """Whether a value comes before another one in a rank. They can be one measure worked out twice, and a database may add decimals up
-    in another order each time. A difference in the last digits is that, and no difference."""
-    return f"{value} {'<' if order == 'ASC' else '>'} {other} {'-' if order == 'ASC' else '+'} ABS({other}) * 1E-12"
+def comes_before(value, other, order, exact):
+    """Whether a value comes before another one in a rank. Whole numbers and decimals are compared as they are. Floating-point numbers can be
+    one measure worked out twice, and a database may add them up in another order each time: a difference in the last digits is that, and
+    no difference."""
+    return f"{value} {'<' if order == 'ASC' else '>'} {other}" + ("" if exact else f" {'-' if order == 'ASC' else '+'} ABS({other}) * 1E-12")
 
 
 def power(left, right, dialect):

@@ -506,7 +506,7 @@ def _emit_for(rule: dict, dialect: str | None) -> dict:
         return emit
     # Specialize the rule before its arguments (which can contain native SQL) are placed.
     def numeric(template):
-        for divisor in ("{1}", "NULLIF({1}, 0)"):
+        for divisor in ("{1}", "NULLIF({1}, 0)") if emit.get("fractional") else ():
             template = template.replace("{0} / " + divisor, quotient("{0}", divisor, dialect))
         return template.replace("AVG({0})", aggregate("AVG", "{0}", dialect))
     out = {**emit, "template": numeric(template)}

@@ -4,6 +4,10 @@ another keeps six more decimals than its first number, and is rounded there. So 
 The rounding is on docs.snowflake.com/en/sql-reference/operators-arithmetic (read 29 December 2026): the result has max(S1, min(S1 + 6, 12))
 decimals. AVG(x) keeps as many as SUM(x) / COUNT(x) (Snowflake's release notes of May 2019). Both are copied into DuckDB here, and the
 statements that the engine writes for Snowflake are run with them."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import tempfile
 import unittest
 
 import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
@@ -12,10 +16,13 @@ import sqlglot
 from sqlglot import exp
 
 import shop
+from engine_steps import Runner
 import test_one_measure_asked_in_several_ways as ways
+import test_tableau_filter_forms as forms
 from metrics_agent.lib import rules
-from metrics_agent.plugs.readers import bicompile
+from metrics_agent.plugs.readers import bicompile, powerbi_rdl
 from metrics_agent.plugs.readers.mquery_steps import read_table
+from metrics_agent.plugs.readers.tableau import TableauReader
 from test_power_query_steps import COLS, m
 
 RULES = rules.load(bicompile.RULES)
@@ -134,6 +141,49 @@ class PowerQuery(unittest.TestCase):
                 self.assertEqual(sorted(float(row[-1]) for row in rows), wanted)
 
 
+class PaginatedReports(unittest.TestCase):
+    """Their `/` divides in floating-point numbers too, and their Avg is an average in floating-point numbers."""
+
+    def statement(self, expression, dialect, table):
+        source = (Path(__file__).parent / "fixtures/powerbi/Sales.rdl").read_text(encoding="utf-8")
+        self.assertIn("=Sum(Fields!amount.Value)", source)
+        with tempfile.TemporaryDirectory() as folder:
+            report = Path(folder) / "Sales.rdl"
+            report.write_text(source.replace("=Sum(Fields!amount.Value)", expression).replace("shop.sales.orders_flat", table), encoding="utf-8")
+            run = Runner(Path(folder) / "run")
+            run.stage("s0_inputs.py", "--dialect", dialect, "--bi", str(report), "--bi-vendor", "powerbi-paginated")
+            for step in ("a1_parse_bi", "a2_question_units", "a3_translate"):
+                run.stage(step)
+            made, = run.read("bi_candidates.json")["candidates"]
+            return made["sql"]
+
+    def test_the_same_number_on_every_database(self):
+        rows = [("Bikes", 3), ("Bikes", 1), ("Bikes", 1), ("Gear", 4), ("Gear", 3)]
+        cases = {"=Sum(Fields!amount.Value) / Count(Fields!amount.Value)": [5 / 3, 7 / 2], "=100 * Sum(Fields!amount.Value) / 7": [500 / 7, 100], "=Avg(Fields!amount.Value)": [5 / 3, 7 / 2],
+                 "=(Max(Fields!amount.Value) - Min(Fields!amount.Value)) / Max(Fields!amount.Value) * 1000000": [2e6 / 3, 1e6 / 4]}
+        for expression, wanted in cases.items():
+            for dialect in ("sqlite", "duckdb", "snowflake"):
+                con = sqlite3.connect(":memory:") if dialect == "sqlite" else duckdb.connect()
+                with self.subTest(expression, dialect=dialect), closing(con):
+                    con.execute("CREATE TABLE orders_flat (category VARCHAR, amount BIGINT, status VARCHAR)")
+                    con.executemany("INSERT INTO orders_flat VALUES (?, ?, 'Paid')", rows)
+                    sql = self.statement(expression, dialect, "main.orders_flat")
+                    if dialect == "snowflake":
+                        for macro in MACROS:
+                            con.execute(macro)
+                        sql = rounding(sql)
+                    got = [value for _, value in sorted(con.execute(sql).fetchall())]
+                    self.assertTrue(all(close(*each) for each in zip(got, wanted, strict=True)), (got, wanted))
+
+    def test_databases_that_cut_or_round(self):
+        for dialect in ("tsql", "redshift", "trino", "snowflake", "databricks"):
+            with self.subTest(dialect=dialect):
+                sql, _ = powerbi_rdl.translate("=Sum(Fields!a.Value) / Sum(Fields!b.Value) + Avg(Fields!a.Value)", {"a": "a", "b": "b"}, dialect)
+                for node in sqlglot.parse_one(f"SELECT {sql}", read=dialect).find_all(exp.Div, exp.Avg):
+                    self.assertTrue(in_floating_point(node.this), sql)
+        self.assertEqual(powerbi_rdl.translate("=Sum(Fields!a.Value) / Sum(Fields!b.Value)", {"a": "a", "b": "b"}, "postgres")[0], "(SUM(a)) * 1.0 / (SUM(b))")
+
+
 class Tableau(unittest.TestCase):
     def test_small_rates_and_whole_parts(self):
         rows = [("a", 3, 1234567), ("a", 0, 5), ("a", 1, 7), ("b", 1, 99999999), ("b", 1, 3), ("b", 0, 1), ("c", 19999999, 0)]
@@ -159,6 +209,19 @@ class Tableau(unittest.TestCase):
                         self.assertTrue(made.sql, made.reason)
                         for row in con.execute(rounding(made.sql, decimals)).fetchall():
                             self.assertTrue(close(row[-1], wanted['abc'.index(row[0])] if by else wanted), (row, wanted))
+
+
+class AggregatedExtracts(unittest.TestCase):
+    def test_an_average_in_an_extract(self):
+        """Tableau can keep one row per region with the average in it. SQL Server gives the average of whole numbers as a whole number."""
+        for dialect in ("tsql", "redshift", "trino", "snowflake", "databricks", "duckdb"):
+            with self.subTest(dialect=dialect), tempfile.TemporaryDirectory() as folder:
+                book = Path(folder) / "w.twb"
+                book.write_text(forms._workbook(forms._aggregated(forms._ds(), "Avg"), forms._sheet("sum", rows="", insts=forms._inst("amount", "Sum", "sum:amount:qk"), measure="sum:amount:qk")), encoding="utf-8")
+                tables = TableauReader().parse(book, dialect=dialect)["tables"]
+                sql, = [table["source_lineage"]["statement"] for table in tables if "AVG(" in str(table["source_lineage"].get("statement"))]
+                average = sqlglot.parse_one(sql, read=dialect).find(exp.Avg)
+                self.assertEqual(in_floating_point(average.this), dialect != "duckdb", sql)
 
 
 class Databricks(unittest.TestCase):

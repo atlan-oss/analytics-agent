@@ -72,6 +72,7 @@ from metrics_agent.plugs.readers.bicompile import FormulaCompiler  # noqa: E402
 from metrics_agent.lib import bi_tags as _bi_tags  # noqa: E402
 from metrics_agent.plugs.readers import mquery as _mquery  # noqa: E402
 from metrics_agent.lib import sqlshape as _sqlshape  # noqa: E402
+from metrics_agent.plugs.readers.numeric_sql import aggregate  # noqa: E402
 
 # Tableau's order of operations. A CONTEXT filter narrows the population BEFORE a later
 # TOP N or LOD is computed; a DIMENSION filter does not. Collapsing them into one WHERE
@@ -724,7 +725,7 @@ def _physical(ds: ET.Element, *, vcs: list[tuple[str, "VirtualConnection"]] | No
                     out["database"], out["schema"] = db, schema
                 out["object_kind"] = "table"
                 out["object"] = _qualify(_bracket_join(table), db, schema)
-                agg = _aggregated_extract(ds, out["object"])
+                agg = _aggregated_extract(ds, out["object"], dialect)
                 if isinstance(agg, str):
                     out["refusal"] = agg
                 elif agg:
@@ -752,7 +753,7 @@ _EXTRACT_TYPES = {"integer": "integer", "real": "real", "string": "string", "dat
                   "datetime": "datetime", "boolean": "boolean"}
 
 
-def _aggregated_extract(ds: ET.Element, table: str) -> dict | str | None:
+def _aggregated_extract(ds: ET.Element, table: str, dialect: str) -> dict | str | None:
     """An extract made with "Aggregate data for visible dimensions": its rows are one per
     combination of the data source's visible dimension columns, each listed measure
     aggregated as its `<aggregation derivation>` says (Tableau's documented semantics; the
@@ -790,7 +791,7 @@ def _aggregated_extract(ds: ET.Element, table: str) -> dict | str | None:
             return (f"an aggregated extract that rolls {a.get('column')!r} up as "
                     f"{a.get('derivation')!r}: only Sum, Min, Max, Avg, Count and CountD "
                     "are written as a statement (a date rolled up to a level is not)")
-        measured[col.lower()] = form.format(c=ident(col)) + f" AS {ident(col)}"
+        measured[col.lower()] = (aggregate("AVG", ident(col), dialect) if form.startswith("AVG") else form.format(c=ident(col))) + f" AS {ident(col)}"
         # COUNT and COUNTD hold a whole number whatever the column's type.
         kind = ("integer" if form.startswith("COUNT") else local_type.get(col.lower()))
         measured_out.append((col, "measure", kind))

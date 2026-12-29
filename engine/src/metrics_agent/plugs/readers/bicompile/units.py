@@ -99,10 +99,13 @@ def condition_gap(sql: str, dialect: str) -> bool:
         tree = sqlglot.parse_one(sql, read=dialect)
     except sqlglot.errors.SqlglotError:
         return False
+    conditions = (E.Predicate, E.Connector, E.Not, E.Escape)
+    values = (E.Column, E.Literal, E.Case, E.Coalesce, E.If, E.AggFunc, E.Subquery)
     for node in tree.walk():
         if isinstance(node, E.Boolean):
             return True
-        if isinstance(node, E.Paren) or node.parent is None:
+        # The LIKE of an ESCAPE and the right side of `= ANY (...)` are parts of a condition.
+        if isinstance(node, (E.Paren, E.Any, E.All)) or node.parent is None or isinstance(node.parent, E.Escape):
             continue
         top = node
         while isinstance(top.parent, E.Paren):
@@ -112,9 +115,30 @@ def condition_gap(sql: str, dialect: str) -> bool:
                   or isinstance(parent, E.Join) and top.arg_key == "on"
                   or isinstance(parent, E.If) and top.arg_key == "this"
                   and not (isinstance(parent.parent, E.Case) and parent.parent.this))
-        if tested != isinstance(node, (E.Predicate, E.Connector, E.Not)):
+        # A function that isn't known here, such as CONTAINS or FREETEXT, can be a condition.
+        if isinstance(node, values if tested else conditions):
             return True
     return False
+
+
+def _truth_as_numbers(sql: str, dialect: str) -> str:
+    """TRUE and FALSE as 1 and 0 where a value stands, and as a test that always or never holds
+    where a condition does."""
+    from sqlglot.dialects.dialect import Dialect  # noqa: PLC0415 - loaded by A3 already
+    from sqlglot.errors import SqlglotError  # noqa: PLC0415
+    try:
+        tokens = Dialect.get_or_raise(dialect).tokenize(sql)
+    except SqlglotError:
+        return sql
+    before = {"EQ", "NEQ", "GT", "GTE", "LT", "LTE", "THEN", "ELSE", "SELECT", "DISTINCT", "COMMA"}
+    for i in reversed(range(len(tokens))):
+        if tokens[i].token_type.name not in ("TRUE", "FALSE"):
+            continue
+        near = [tokens[j].token_type.name if 0 <= j < len(tokens) else "" for j in (i - 2, i - 1, i + 1)]
+        number = "1" if tokens[i].token_type.name == "TRUE" else "0"
+        value = near[1] in before or near[:2] == ["IN", "L_PAREN"] or near[2] == "ALIAS"
+        sql = sql[:tokens[i].start] + (number if value else f"(1 = {number})") + sql[tokens[i].end + 1:]
+    return sql
 
 
 def without_booleans(res, dialect: str):
@@ -124,9 +148,9 @@ def without_booleans(res, dialect: str):
         return res
     reason = (f"This formula needs a true/false value inside the query, and "
               f"{'SQL Server' if dialect == 'tsql' else 'Oracle'} has no true/false value.")
-    res.sql = _conditions_as_numbers(res.sql)
+    res.sql = _truth_as_numbers(_conditions_as_numbers(res.sql), dialect)
     for total in getattr(res, "totals", None) or []:
-        total["sql"] = _conditions_as_numbers(total.get("sql"))
+        total["sql"] = total.get("sql") and _truth_as_numbers(_conditions_as_numbers(total["sql"]), dialect)
         if total["sql"] and condition_gap(total["sql"], dialect):
             total.update(sql=None, reason=reason)
     if condition_gap(res.sql, dialect):
@@ -149,6 +173,11 @@ def _conditions_as_numbers(sql: str | None) -> str | None:
         if not depth and re.search(r",\s*(TRUE|FALSE)\s*$", whole):
             condition, other = whole.rsplit(",", 1)
             empty = 1 if other.strip() == "TRUE" else 0
+            if re.fullmatch(r'\s*(?:(?:\w+|"[^"]*"|\[[^\]]*\])\.?)+\s*', condition):      # a yes/no column, which is a number
+                test = f"COALESCE({condition}, {empty})"
+                compared = re.match(r"\s*(=|<>|IN\b)", sql[end:])
+                sql = f"{sql[:m.start()]}{test if compared else f'({test} = 1)'}{sql[end:]}"
+                continue
             test = f"CASE WHEN {condition} THEN 1 WHEN NOT ({condition}) THEN 0 ELSE 1 END" if empty else f"CASE WHEN {condition} THEN 1 ELSE 0 END"
             sql = f"{sql[:m.start()]}({test} = 1){sql[end:]}"
     return sql

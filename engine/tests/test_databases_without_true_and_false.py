@@ -87,6 +87,47 @@ class DatabasesWithoutTrueAndFalse(unittest.TestCase):
             with self.subTest(sql):
                 self.assertFalse(condition_gap(sql, "tsql"))
 
+    def test_sql_that_a_person_wrote_for_sql_server_passes(self):
+        for sql in ("SELECT a FROM t WHERE CONTAINS(b, 'x') AND FREETEXT(c, 'y')", "SELECT a FROM t WHERE b LIKE '10!%' ESCAPE '!'",
+                    "SELECT total = SUM(a), IIF(MAX(b) > 1, 1, 0) AS c FROM t WITH (NOLOCK) GROUP BY d", "SELECT TOP (5) a FROM t WHERE NOT b LIKE 'x%'",
+                    "SELECT a FROM t WHERE b = ANY (SELECT c FROM u) OR b > ALL (SELECT c FROM u)", "SELECT a FROM t WHERE ISNULL(b, 0) = 1 AND c IS NOT NULL",
+                    "SELECT a FROM t CROSS APPLY (SELECT MAX(x) AS m FROM u WHERE u.id = t.id) v WHERE v.m BETWEEN 1 AND 2"):
+            with self.subTest(sql):
+                self.assertFalse(condition_gap(sql, "tsql"))
+
+    def test_true_and_false_become_a_number_or_a_test(self):
+        from metrics_agent.plugs.readers.bicompile.units import _truth_as_numbers
+        for sql, expected in (
+                ("SELECT 1 AS x FROM t WHERE t.a = TRUE AND t.b <> FALSE", "SELECT 1 AS x FROM t WHERE t.a = 1 AND t.b <> 0"),
+                ("SELECT 1 AS x FROM t WHERE a IN (TRUE, FALSE)", "SELECT 1 AS x FROM t WHERE a IN (1, 0)"),
+                ("SELECT 1 AS x FROM t WHERE COALESCE(a, FALSE) = TRUE", "SELECT 1 AS x FROM t WHERE COALESCE(a, 0) = 1"),
+                ("SELECT 1 AS x FROM t WHERE TRUE AND (FALSE OR a = 1)", "SELECT 1 AS x FROM t WHERE (1 = 1) AND ((1 = 0) OR a = 1)"),
+                ("SELECT TRUE AS x, CASE WHEN TRUE THEN 2 END AS y FROM t", "SELECT 1 AS x, CASE WHEN (1 = 1) THEN 2 END AS y FROM t"),
+                ("SELECT 'TRUE' AS x, [TRUE] FROM t -- TRUE", "SELECT 'TRUE' AS x, [TRUE] FROM t -- TRUE")):
+            with self.subTest(sql):
+                self.assertEqual(_truth_as_numbers(sql, "tsql"), expected)
+
+    def test_a_yes_no_column_that_may_be_empty(self):
+        from metrics_agent.plugs.readers.bicompile.units import _conditions_as_numbers
+        for sql, expected in (("WHERE COALESCE(t.[Is Open], FALSE)", "WHERE (COALESCE(t.[Is Open], 0) = 1)"),
+                              ('WHERE COALESCE(t."Is Open", FALSE) = TRUE', 'WHERE COALESCE(t."Is Open", 0) = TRUE'),
+                              ("WHERE NOT COALESCE(a = 2, FALSE)", "WHERE NOT (CASE WHEN a = 2 THEN 1 ELSE 0 END = 1)")):
+            with self.subTest(sql):
+                self.assertEqual(_conditions_as_numbers(sql), expected)
+
+    def test_a_yes_no_column_in_a_formula(self):
+        for formula in ("CALCULATE(SUM(Orders[amount]), Orders[is_open] = TRUE())", "CALCULATE(SUM(Orders[amount]), Orders[is_open] <> FALSE())",
+                        "CALCULATE(SUM(Orders[amount]), Orders[is_open] IN {TRUE()})"):
+            unit = {"unit_id": "u", "warehouse_tables": ["orders"], "group_by": [], "join_graph": [], "top_n": None, "filters": [],
+                    "measures": [{"name": "answer", "formula": formula, "formula_language": "dax"}]}
+            for dialect in ("tsql", "oracle"):
+                with self.subTest(formula=formula, dialect=dialect):
+                    got = bicompile.compile_unit(unit, RULES, dialect, columns={"orders": {"amount", "is_open"}}, table_of={"orders": "orders"},
+                                                 types={("orders", "is_open"): "boolean", ("orders", "amount"): "double"})
+                    self.assertTrue(got.sql, got.reason)
+                    self.assertNotRegex(got.sql, r"\b(TRUE|FALSE)\b")
+                    self.assertRegex(got.sql, r"is_open\)?(, 0\))? (?:=|<>|IN) \(?[01]\b")
+
     def test_what_has_no_form_is_refused_by_name(self):
         from metrics_agent.sockets import TRANSLATED, Compiled
         from metrics_agent.plugs.readers.bicompile.units import without_booleans

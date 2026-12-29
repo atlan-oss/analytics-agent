@@ -1,7 +1,7 @@
 # Use what was built here
 
 Run `ASK definitions find "<measure>"` from the project folder before asking for a source the build already uses.
-It reads builds kept here or saved to Atlan Trident, including runs kept by the earlier plugin.
+It reads builds kept here or saved to Atlan Trident, older ones too.
 Look at what each result counts. Choose the newest matching build whose check passed, before one that has not run, and name it in the answer.
 When a kept rule and a built definition, or two builds, measure the same thing with different rules, explain the
 difference and ask which counts. If a matching definition was held back or failed, say why.

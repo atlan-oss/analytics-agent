@@ -1,5 +1,4 @@
 # Checks the structure of a metric on this computer.
-# Rechecked against an internal repository at 7d5bda651b7404de3aedf69d6907e46a9e4783b6.
 # No network operations; structural validity is not execution support.
 """Native Atlan Trident draft-4 definitions and one-shot, verified draft imports.
 

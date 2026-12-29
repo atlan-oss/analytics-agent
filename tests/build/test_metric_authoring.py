@@ -58,8 +58,19 @@ class CardExecution(unittest.TestCase):
         with self.assertRaises(ValueError):
             metrics.edit_metric(self.run, {'name': 'cost', 'changes': [{'path': 'source.sql', 'value': '(SELECT nope FROM nowhere)'}]})
         self.assertEqual(self.run.read(self.run.context / 'metrics.json')[0]['definition']['version'], 3)
+        self.assertEqual(self.run.checks_due()['due'], 0, 'the old rule keeps its own test')
         with self.assertRaises(ValueError):
             metrics.edit_metric(self.run, {'name': 'cost', 'changes': [{'path': 'version', 'value': 9}]})
+
+    def test_a_rule_that_fails_on_the_warehouse_leaves_the_old_test(self):
+        self.save(self.card())
+        self.run.bind_warehouse('sqlite', 'test-query')
+        self.run.check_metric({'name': 'cost'})
+        self.run.check_metric({'name': 'cost', 'result': {'rows': [[14.75]]}})
+        metrics.edit_metric(self.run, {'name': 'cost', 'changes': [{'path': 'source.sql', 'value': '(SELECT nope FROM nowhere)'}]})
+        with self.assertRaisesRegex(ValueError, 'old rule stays'):
+            metrics.edit_metric(self.run, {'name': 'cost', 'result': {'error': 'no such table: nowhere'}})
+        self.assertEqual(self.run.checks_due()['due'], 0)
 
     def test_a_refused_query_or_edit_leaves_the_run_progress_as_it_was(self):
         import json, subprocess, progress

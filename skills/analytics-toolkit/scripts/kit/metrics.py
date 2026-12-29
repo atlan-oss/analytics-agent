@@ -400,8 +400,7 @@ def edit_metric(run, request):
     old = body['definition']
     was = _checked(run, kind, body)
     checks = run.context / 'candidate-checks.json'
-    prior = current_check((run.read(checks) if not metric and checks.exists() else {}).get('sql_query:' + body['name']),
-                          digest(old)) or None
+    prior = current_check((run.read(checks) if checks.exists() else {}).get(kind + ':' + body['name']), digest(old)) or None
     old_text = {k: body.get(k) for k in ('description', 'display_name') if metric or k in body}
     version = int((old.get('version') if metric else
                    ((old.get('extensions') or {}).get('atlan_analytics') or {}).get('edit_version')) or 1)
@@ -422,13 +421,12 @@ def edit_metric(run, request):
     except ValueError as error:
         _restore_rule(body, old, old_text)
         run.write(path, bodies)
-        if not metric:
-            _restore_query_check(run, body['name'], prior)
+        _restore_check(run, kind + ':' + body['name'], prior)
         raise ProjectError(f'The new rule failed its test, so the old rule stays: {error}')
     if isinstance(checked, dict) and checked.get('status') == 'run_on_warehouse':
         # A warehouse check only names its statement: the change waits for its rows before it counts or shows a card.
         run.write(waiting, {'name': body['name'], 'was': was, 'kept': str(kept), 'old_text': old_text,
-                            'version': version, 'changes': changes, **({} if metric else {'prior_check': prior}),
+                            'version': version, 'changes': changes, 'prior_check': prior,
                             'words': {k: request[k] for k in CARD_WORDS if request.get(k)}})
         again = "this metric's name again" if metric else '"name": ' + json.dumps('sql_query:' + body['name'])
         return {'status': 'run_on_warehouse', 'name': body['name'], 'version': version + 1, 'sql': checked.get('sql'),
@@ -495,8 +493,7 @@ def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
                                digest(body['definition']))
         _restore_rule(body, run.read(kept)['definition'], pending.get('old_text') or {})
         run.write(path, bodies)
-        if kind == 'sql_query':
-            _restore_query_check(run, body['name'], pending.get('prior_check'))
+        _restore_check(run, kind + ':' + body['name'], pending.get('prior_check'))
         waiting.unlink()
         why = '; '.join(str(e) for e in record.get('errors') or []) or 'it did not pass'
         raise ProjectError(f'The new rule failed its test on the warehouse, so the old rule stays: {why}')
@@ -585,18 +582,18 @@ def _apply_card(card, changes):
             card[field] = change['value']
 
 
-def _restore_query_check(run, name, prior):
+def _restore_check(run, key, prior):
+    """The old rule is back, so its own test is too."""
     import progress
     path = run.context / 'candidate-checks.json'
-    if path.is_file():
-        checks = run.read(path)
-        key = 'sql_query:' + name
+    with run.store.lock():
+        checks = run.read(path) if path.is_file() else {}
         if prior is None:
             checks.pop(key, None)
         else:
             checks[key] = prior
         run.write(path, checks)
-        progress.update_checks(run)
+    progress.update_checks(run)
 
 
 def _restore_rule(body, definition, old_text):

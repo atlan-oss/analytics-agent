@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+from metrics_agent.plugs.readers.numeric_sql import comes_before
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED
 from .common import CompileError, Result
 
@@ -506,7 +507,7 @@ def _rank_statement(unit: dict, m: dict, rank: dict, rules, dialect: str, again,
         res.reason = f"measure {m['name']!r}: the ranked values did not compile"
         return res
     sv, bv = f"COALESCE(s.{s_vals[0]}, 0)", f"COALESCE(b.{b_vals[0]}, 0)"
-    beats = f"{bv} {'>' if rank['order'] == 'DESC' else '<'} {sv}"
+    beats = comes_before(bv, sv, rank["order"])
     if rank["ties"] == "DENSE":
         count = f"COUNT(DISTINCT CASE WHEN {beats} THEN {bv} END)"
     else:

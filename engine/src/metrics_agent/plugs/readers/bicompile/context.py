@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 import re
 
-from metrics_agent.plugs.readers.numeric_sql import aggregate, day as sql_day, quotient
+from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day as sql_day, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit
@@ -1490,8 +1490,7 @@ class Scalar(_Parser):
             ties = "".join(v for _, v in args[4]).upper().strip('"') if len(args) == 5 and args[4] else "SKIP"
             require(ties in ("SKIP", "DENSE"), "RANKX ties")
             v = f"COALESCE({value}, 0)"
-            cmp = "<" if order == "ASC" else ">"
-            wins = f"{v} {cmp} COALESCE({target_label}, 0)"
+            wins = comes_before(v, f"COALESCE({target_label}, 0)", order)
             count = f"COUNT(DISTINCT CASE WHEN {wins} THEN {v} END)" if ties == "DENSE" else (
                 f"SUM(CASE WHEN {wins} THEN {rows.weight or '1'} ELSE 0 END)")
             pos = self.plan.collect(self.frame, source, [(k, k) for k in self.frame.keys], count)

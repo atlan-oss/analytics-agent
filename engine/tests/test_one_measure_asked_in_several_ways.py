@@ -277,6 +277,25 @@ class OtherFindings(unittest.TestCase):
                     con.execute("CREATE TABLE sales AS SELECT * FROM (VALUES (1,'a'),(7,'b'),(3,'b')) t(x, tag)")
                     self.assertEqual(con.execute(got.sql).fetchall(), [("b", 7)])
 
+    def test_a_row_is_not_ahead_of_itself(self):
+        """A rank works its measure out twice, for the row and in the list. A database may add decimals up in another order each time, and
+        then the last digit differs. Here the row's value loses it on the way through a division and back."""
+        ways = {"down": "", "up": ",ASC", "dense": ",DESC,DENSE"}
+        parts = (19, 25, 38, 111)
+        formulas = {f"{name} {n}": f"RANKX(ALL(Products[Category]),[Revenue],DIVIDE([Revenue],{part})*{part}{more})" for name, more in ways.items() for n, part in enumerate(parts)}
+        tiles = [(f"{name}|{beside}", [name, beside] if beside else name, CATEGORY, [], "tableEx") for name in formulas for beside in ("", SECOND)]
+        got = translated(formulas, tiles)
+        sums = {category: sum(o.amount or 0 for o in shop.ORDERS if shop.LISTED["Products"][o.product][2] == category) for category in ("Bikes", "Gear", "Tools")}
+        again = [(value, value / part * part) for value in sums.values() for part in parts]
+        self.assertTrue(any(one < other for one, other in again) and any(one > other for one, other in again))
+        with shop.database(duckdb) as con:
+            for title, each in got.items():
+                name = title.split("|")[0]
+                names, rows = ask(con, each[0][1])
+                ranks = {next(value for value in row if value in sums): row[names.index(name.replace(" ", "_"))] for row in rows}
+                with self.subTest(formulas[name], beside=title.split("|")[1]):
+                    self.assertEqual([ranks[category] for category in sorted(sums, key=sums.get)], [1, 2, 3] if name.startswith("up") else [3, 2, 1])
+
     def test_functions_on_sqlite(self):
         """SQLite runs what it is given, or the function is refused by its name."""
         rows = {"orders": shop.ORDERS, "products": shop.PRODUCTS, "customers": shop.CUSTOMERS, "dates": shop.CALENDAR}

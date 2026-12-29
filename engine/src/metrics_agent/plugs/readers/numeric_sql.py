@@ -26,6 +26,12 @@ def aggregate(name, value, dialect):
     return f"{name}({value})"
 
 
+def comes_before(value, other, order):
+    """Whether a value comes before another one in a rank. They can be one measure worked out twice, and a database may add decimals up
+    in another order each time. A difference in the last digits is that, and no difference."""
+    return f"{value} {'<' if order == 'ASC' else '>'} {other} {'-' if order == 'ASC' else '+'} ABS({other}) * 1E-12"
+
+
 def power(left, right, dialect):
     # SQL Server gives the result the type of the first argument: 2 to the power 0.5 would be 1.
     return f"POWER({f'CAST({left} AS FLOAT)' if dialect == 'tsql' else left}, {right})"

@@ -1049,7 +1049,6 @@ class DefinitionsTest(AskCase):
         # Codex had read the guide one answer earlier, saw only `true` here, and ended without the question.
         for reply in (self.good("definitions", "save", send=self.ACTIVE), self.good("definitions", "find", "active")):
             self.assertIn("Share it", reply["then"])
-            self.assertIn("definitions offered", reply["then"])
         self.good("definitions", "offered")
         for reply in (self.good("definitions", "save", "--replace", send=self.ACTIVE), self.good("definitions", "find", "active")):
             self.assertNotIn("then", reply)

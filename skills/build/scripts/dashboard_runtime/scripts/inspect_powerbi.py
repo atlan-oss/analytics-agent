@@ -250,6 +250,7 @@ def inspect(path, *, locked=False):
     return sanitize(out)
 
 if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')   # Windows would use its own code page
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('file',type=Path)
     parser.add_argument('--output',type=Path,required=True)

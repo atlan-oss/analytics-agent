@@ -1135,8 +1135,7 @@ def sharing(project, rules):
     """What a reply says about the offer. It names the step too: the guide may have been read several answers ago."""
     if not (any(map(can_be_shared, rules)) and may_offer_to_share(project)):
         return {"offer_to_share": False}
-    return {"offer_to_share": True, "then": 'Once the person has their answer, run `definitions offered` and end with the one question from "Share it" in '
-                                            "the ask skill's SKILL.md. Once for all rules saved now."}
+    return {"offer_to_share": True, "then": '"Share it" in step 7 of the ask skill, once for all rules saved now.'}
 
 
 def can_be_shared(rule):

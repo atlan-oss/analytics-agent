@@ -3137,4 +3137,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdin, sys.stdout):   # Windows would use its own code page
+        stream.reconfigure(encoding="utf-8")
     sys.exit(main())

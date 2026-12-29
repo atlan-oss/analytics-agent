@@ -9,6 +9,7 @@ import json
 import io
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -245,6 +246,21 @@ class WindowsOutput(unittest.TestCase):
     """Windows writes a console or a pipe in its code page (cp1252), which cannot hold the chips' marks."""
     SCRIPTS = ANALYTICS / 'skills'
     MARK = '\u25a4'
+
+    def test_every_command_the_guides_name_can_write_any_name_on_windows(self):
+        # `analytics_eval.py --help` stopped with an error there, and a metric named in Japanese would have stopped a reply.
+        named = {found for page in self.SCRIPTS.rglob('*.md') for found in re.findall(r'(\w+\.py)', page.read_text(encoding='utf-8'))}
+        scripts = [path for path in self.SCRIPTS.rglob('*.py') if path.name in named and 'engine' not in path.parts
+                   and '__main__' in path.read_text(encoding='utf-8')]
+        self.assertGreater(len(scripts), 8)
+        for path in scripts:
+            with self.subTest(script=path.name):
+                done = subprocess.run([sys.executable, str(path), '--help'], capture_output=True, stdin=subprocess.DEVNULL,
+                                      env={**os.environ, 'PYTHONUTF8': '0', 'PYTHONIOENCODING': 'cp1252'})
+                self.assertNotIn(b'UnicodeEncodeError', done.stderr)
+                code = path.read_text(encoding='utf-8')
+                if 'ensure_ascii=False' in code and path.name != 'trident.py':   # that one is the engine's
+                    self.assertRegex(code, r"reconfigure\(|buffer\.write|TextIOWrapper", 'it writes names as they are')
 
     def test_toolkit_emits_the_offline_uv_launcher_without_python3_or_on_windows(self):
         script = self.SCRIPTS / 'analytics-toolkit/scripts/toolkit.py'

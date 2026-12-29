@@ -588,6 +588,8 @@ class Helper(unittest.TestCase):
                          [x.split(':')[0] + '.' for x in asked['plain'].splitlines() if x.lstrip().startswith('From ')])
         for gone in ('█', '░', '▓', '✓', '**'):
             self.assertNotIn(gone, shown, "a question's text shows no bars, marks or Markdown")
+        # A build from past queries (2026-12-29) had no question tool, wrote its own table and lost the page's link.
+        self.assertIn('Without a question tool, your whole message is `plain`, then the options', asked['next'])
         self.assertIn('never reword or shorten it', asked['next'],
                       'a live run added "7 need a look" from another step to a line that said every check passed')
         # 2026-11-27: a live run put the workspace question in the save question's card, so a person who kept the

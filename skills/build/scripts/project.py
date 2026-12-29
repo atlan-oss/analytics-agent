@@ -1702,7 +1702,9 @@ def main():
                              + (' Ask it alone, with no other question in the same card: the workspace question follows only '
                                 'a "Save to Atlan Trident" answer, and "Keep it on this machine" never gets one. '
                                 'Neither choice approves a write. Show the checked plan and ask for approval before sharing.'
-                                if args.kind == 'save' else ''))
+                                if args.kind == 'save' else '')
+                             + (' Without a question tool, your whole message is `plain`, then the options, word for word: a '
+                                'summary loses its links and counts.' if asked.get('plain') else ''))
             print(json.dumps(asked, ensure_ascii=False))
             return 0
         if args.command == 'view':

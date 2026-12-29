@@ -510,8 +510,9 @@ def _emit_for(rule: dict, dialect: str | None) -> dict:
             template = template.replace("{0} / " + divisor, quotient("{0}", divisor, dialect))
         return template.replace("AVG({0})", aggregate("AVG", "{0}", dialect))
     out = {**emit, "template": numeric(template)}
-    if emit.get("by_arity"):
-        out["by_arity"] = {n: numeric(t) for n, t in emit["by_arity"].items()}
+    by_arity = (emit.get("dialect_by_arity") or {}).get(str(dialect or "").lower()) or emit.get("by_arity")
+    if by_arity:
+        out["by_arity"] = {n: numeric(t) for n, t in by_arity.items()}
     if rule.get("id") == "tableau.total":
         combine = emit["combine"]
         left, right = combine["AVG"].split(" / ")
@@ -524,7 +525,7 @@ def _agg_emit(rule: dict, agg: str, dialect: str | None) -> dict:
     dialect outside its `dialects` refused by name (a median is not MEDIAN everywhere)."""
     d = str(dialect or "").lower()
     allowed = [str(x).lower() for x in rule.get("dialects") or []]
-    if allowed and d and d not in allowed:
+    if d and (allowed and d not in allowed or d in (rule.get("no_form") or {})):
         raise CompileError(f"no rule for aggregation {agg!r} in the {dialect} dialect; "
                            + _no_form_reason(rule, dialect))
     return _emit_for(rule, dialect)

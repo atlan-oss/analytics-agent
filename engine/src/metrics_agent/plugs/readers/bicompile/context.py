@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 import re
 
-from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
+from metrics_agent.plugs.readers.numeric_sql import aggregate, day as sql_day, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit
@@ -15,7 +15,7 @@ from .context_values import SCALAR_VALUES, blank_as_lowest, lookup_value, percen
 from .units import _date_set_range, _date_step, _kept_rows, without_booleans
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
 from .joins import _NO_BOOLEAN, _bare, _card_ends, _edge_pairs, _join_day, _test_pred, _typed_filter
-from .parser import _Parser, _ZERO, _column_ref, _table_ref, is_qualified_measure, tokenize
+from .parser import _Parser, _column_ref, _table_ref, _zero, is_qualified_measure, tokenize
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
 
@@ -732,7 +732,7 @@ class Scalar(_Parser):
                 day = date.fromisoformat(literal[1:-1])
             except ValueError as error:
                 raise CompileError("Invalid ISO date literal") from error
-            return self.typed(f"CAST('{day.isoformat()}' AS DATE)", "date")
+            return self.typed(sql_day(day.isoformat(), self.dialect), "date")
         if (k == "col" and _column_ref(v).lower() in self.plan.model["measures"]
                 or is_qualified_measure(k, v, self.plan.model.get("qualified_measures", ()))):
             self.take()
@@ -1339,7 +1339,7 @@ class Scalar(_Parser):
             val = p.read(args[0])
             require(p._blank_kind(val) == "num", "CONVERT to DOUBLE requires a number")
             self.i = end + 1
-            dtype = {"bigquery": "FLOAT64", "postgres": "DOUBLE PRECISION", "tsql": "FLOAT"}.get(self.dialect, "DOUBLE")
+            dtype = {"bigquery": "FLOAT64", "postgres": "DOUBLE PRECISION", "redshift": "DOUBLE PRECISION", "tsql": "FLOAT"}.get(self.dialect, "DOUBLE")
             return self.typed(f"CAST({val} AS {dtype})", "num")
         if up in SCALAR_VALUES:
             return scalar_value(self, up, args, end)
@@ -1357,7 +1357,7 @@ class Scalar(_Parser):
             kind = next(iter(kinds), "num")
             require(kind in ("date", "num") and len(kinds) <= 1,
                     f"{name} needs two numbers or two dates.")
-            return self.typed(self._minmax_sql(up, values, _ZERO[kind]), kind)
+            return self.typed(self._minmax_sql(up, values, _zero(kind, self.dialect)), kind)
         if up in _SCALARS:
             out = super().call(name)
             if up in ("EOMONTH", "DATE", "EDATE"):

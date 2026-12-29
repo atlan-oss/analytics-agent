@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Get a number from data and show how it's calculated, as a card. Use when a question needs a number from a warehouse, database, CSV, Excel or SQLite file: totals, rates, trends, 'how do we calculate this?'. Load before reading a file. Not for changes."
+description: "Answer a question about data and show how the number is calculated. Use when asked how much, how many, which, a rate or trend. Load it first, before you query a warehouse or open a CSV, Excel or SQLite file, even with a query tool. Not for changes."
 ---
 
 # Ask your data

@@ -81,6 +81,20 @@ class GuidedAsk(unittest.TestCase):
         answer = self.command(entry['next']['argv'], entry['next']['input'])
         self.assertEqual(checked['rows'], answer['rows'])
 
+    def test_ask_needs_no_packages_for_a_built_metric_with_an_or(self):
+        # One such metric ended the lookup for every metric in the project (third review, 2026-12-29).
+        run, _ = self.build()
+        path = run / 'context/metrics.json'
+        metric, = json.loads(path.read_text(encoding='utf-8'))
+        either = json.loads(json.dumps(metric))
+        either.update(name='Either', display_name='Either', source_id='either', description='Sales of one or two')
+        either['definition']['mandatory_filters'] = ['amount = 1 OR amount = 2', 'amount > 0']
+        self.write(path, [metric, either])
+        found = self.command([sys.executable, '-I', '-S', str(ASK), 'definitions', 'find', 'sales'])
+        sql = {item['name']: item['sql'] for item in found['definitions']}
+        self.assertEqual({'Sales', 'Either'}, set(sql))
+        self.assertIn('(amount = 1 OR amount = 2)', sql['Either'])
+
     def test_built_answer_refuses_a_failed_composition(self):
         run, _ = self.build()
         entry, = self.find()['definitions']

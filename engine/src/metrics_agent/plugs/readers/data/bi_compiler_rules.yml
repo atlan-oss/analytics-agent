@@ -2625,6 +2625,8 @@ rules:
         bigquery: "CAST(DIV(CAST({0} AS BIGNUMERIC), NULLIF(CAST({1} AS BIGNUMERIC), 0)) AS BIGINT)"
         databricks: "CAST({0} DIV NULLIF({1}, 0) AS BIGINT)"
         postgres: "CAST(DIV(CAST({0} AS NUMERIC), NULLIF(CAST({1} AS NUMERIC), 0)) AS BIGINT)"
+        # Snowflake rounds a division to six decimals, so the rest is taken off first and nothing is left to round.
+        snowflake: "CAST(({0} - MOD({0}, NULLIF({1}, 0))) / NULLIF({1}, 0) AS BIGINT)"
         tsql: "CAST({0} / NULLIF({1}, 0) AS BIGINT)"
         sqlite: "CAST({0} / NULLIF({1}, 0) AS INTEGER)"
     tier: stable

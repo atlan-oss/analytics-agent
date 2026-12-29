@@ -111,6 +111,12 @@ def short(text):
     return found[0] if found else text
 
 
+def words(column):
+    """A column's name as a person reads it."""
+    text = ' '.join(str(column).split('_')).strip()
+    return text[:1].upper() + text[1:]
+
+
 def _under_way(label):
     """A day, month, quarter or year that isn't over."""
     now = today()
@@ -320,7 +326,7 @@ def build(project, request, execute, keep):
         elif len(chart['by']) > 1:
             not_drawn.append({'title': chart['title'], 'reason': 'it is broken down by %s at once, and this page draws one' % ' and '.join(map(str, chart['by']))})
         elif not chart['changed']:
-            charts.append({'title': chart['title'], 'metric': (m or {}).get('name'), 'by': same['name'] if same else str(chart['by'][0]), 'says': chart['says'],
+            charts.append({'title': chart['title'], 'metric': (m or {}).get('name'), 'by': same['name'] if same else words(chart['by'][0]), 'says': chart['says'],
                            'unit': (((m or {}).get('definition') or {}).get('output') or {}).get('unit'), 'report': True, 'drawn_as': chart['drawn_as']})
             statements.append(('chart:%d' % len(charts),) + _bound(chart['sql'], chart['definition'], kind) + (FETCH_ROWS,))
         elif same and not chart['own_filter']:

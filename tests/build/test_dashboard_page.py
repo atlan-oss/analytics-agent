@@ -167,6 +167,7 @@ class DashboardPage(unittest.TestCase):
             out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html'})
         self.assertEqual([c['title'] for c in out['charts']], ['Margin by job', 'Costs by entry'])
         self.assertEqual([(r['label'], r['shown']) for r in out['charts'][1]['rows']], [('cost', '-£800.50')])
+        self.assertEqual(dashboard_page.words('crew_name'), 'Crew name', 'a column name never reaches the page')
         self.assertEqual(out['not_drawn'], [])
         page = (self.work / 'yard-dashboard.html').read_text(encoding='utf-8')
         for words in ('Margin by job', 'Costs by entry', 'Contract value less costs.', 'One row per entry.'):

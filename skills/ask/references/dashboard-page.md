@@ -15,6 +15,7 @@ cancelled ones and refunds decide more than any chart. Don't stop to ask about p
 
 One `ASK run` for each number and each chart (on a warehouse its own read-only tool). Put the rows it returned into the page as they are. Never add up,
 round or type a number yourself, and never let the page work one out in another way than the query.
+The same goes for your reply: a share or "so many percent higher" is a query too, or it isn't said.
 
 ## 3. The page
 

@@ -1510,6 +1510,18 @@ def _empty_passes(op: str, value: Any, null_as: dict | None) -> bool:
     return False
 
 
+# The databases that don't take a number where a function wants a text.
+_TEXT_TYPE = {"duckdb": "VARCHAR", "postgres": "TEXT", "bigquery": "STRING", "trino": "VARCHAR", "presto": "VARCHAR"}
+
+
+def _picked_key(target: str, values: list, dialect: str | None) -> str:
+    """A text column as `_text_key` compares it. A whole number among the picks may come from a column that the warehouse
+    keeps as a number and the model as a text, so it is read as a text. On a text column that changes nothing."""
+    if dialect in _TEXT_TYPE and any(re.fullmatch(r"\d+", str(v)) for v in values):
+        target = f"CAST({target} AS {_TEXT_TYPE[dialect]})"
+    return _Parser._text_key(target)
+
+
 def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | None,
                res: "Result", text_key: bool = False, force: bool = False
                ) -> tuple[str | None, str | None]:
@@ -1554,7 +1566,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
             return None, None
         rest = [v for v in vals if v is not None]
         keyed = text_key and rest and all(_foldable(v) for v in rest)
-        col = _Parser._text_key(target) if keyed else target
+        col = _picked_key(target, rest, dialect) if keyed else target
         lits = _literal_list([capitals(v, dialect) for v in rest] if keyed else rest, dialect)
         if op == "not_in":
             res.rules_used.append("engine.empty_member")
@@ -1595,7 +1607,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
                 return None, f"no operator rule for {op}"
             res.rules_used.append(rule["id"])
             if text_key and op in ("eq", "neq") and _foldable(value):
-                pred = _apply(_emit_for(rule, dialect), [_Parser._text_key(target),
+                pred = _apply(_emit_for(rule, dialect), [_picked_key(target, [value], dialect),
                                                        _literal(capitals(value, dialect), dialect)], op)
             else:
                 pred = _apply(_emit_for(rule, dialect), [target, _literal(value, dialect)], op)
@@ -1630,7 +1642,7 @@ def _tuple_pred(f: dict, rules, dialect: str | None, res: "Result", text_key: bo
             if val is None:
                 parts.append(f"{tgt} IS NULL")
             elif text_key and _foldable(val):
-                parts.append(_apply(_emit_for(rule, dialect), [_Parser._text_key(tgt),
+                parts.append(_apply(_emit_for(rule, dialect), [_picked_key(tgt, [val], dialect),
                                                              _literal(capitals(val, dialect), dialect)],
                                     "eq"))
             else:
@@ -2118,7 +2130,7 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
             # literal a reader of the statement can still see.
             keyed = _literal_list([capitals(v, dialect) for v in vals], dialect)
             res.rules_used.append("engine.text_key_filter")
-            key = _Parser._text_key(target)
+            key = _picked_key(target, vals, dialect)
             if str(f.get("op") or "").lower() == "not_in":
                 pred = f"({target} IS NULL OR {key} NOT IN ({keyed}))"
             elif len(vals) == 1:

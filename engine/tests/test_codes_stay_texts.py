@@ -23,7 +23,7 @@ def of(*codes, among=shop.ORDERS):
 
 
 class PowerBI(unittest.TestCase):
-    def answers(self, formulas, tiles, quantity="int64"):
+    def answers(self, formulas, tiles, quantity="int64", stored="VARCHAR"):
         make = shop._model
 
         def model(formulas, kind):
@@ -35,8 +35,9 @@ class PowerBI(unittest.TestCase):
         with patch.object(shop, "_model", model):
             got = ways.translated(formulas, tiles)
         with shop.database(duckdb) as con:
-            con.execute("ALTER TABLE shop.sales.orders ADD shop_code VARCHAR")
-            con.executemany("UPDATE shop.sales.orders SET shop_code = ? WHERE order_id = ?", [(code, number) for number, code in CODE_OF.items()])
+            con.execute(f"ALTER TABLE shop.sales.orders ADD shop_code {stored}")
+            con.executemany("UPDATE shop.sales.orders SET shop_code = ? WHERE order_id = ?",
+                            [(code if stored == "VARCHAR" else number % 10, number) for number, code in CODE_OF.items()])
             out = {}
             for title, each in got.items():
                 self.assertIsInstance(each, list, (title, each))
@@ -71,6 +72,14 @@ class PowerBI(unittest.TestCase):
         for title, value in got.items():
             with self.subTest(title):
                 self.assertEqual(value, formulas[title.split("|")[0]][1])
+
+    def test_a_code_that_the_warehouse_keeps_as_a_number(self):
+        """Power Query can turn a number into a text, and the warehouse's column is a number all the same. A card still finds what was picked."""
+        for codes in (["7"], ["7", "8"], ["none", "7"]):
+            chosen = [("Orders", "Shop", "in", codes)]
+            with self.subTest(codes):
+                got = self.answers({}, [("card", "Revenue", None, chosen), ("beside", ["Revenue", ways.SECOND], None, chosen)], stored="INT")
+                self.assertEqual(set(got.values()), {sum(order.amount or 0 for order in shop.ORDERS if str(order.id % 10) in codes)})
 
     def test_the_picked_code_is_the_selected_value(self):
         formulas = {"picked": 'IF(SELECTEDVALUE(Orders[Shop])="001",[Revenue],-1)'}

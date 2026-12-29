@@ -12,7 +12,8 @@ EMPTY = {"", "(blank)", "blank", "null", "none", "nan", "-", "--", "–", "—"}
 
 def split_marks(text):
     """The digits of a shown number, without spaces, and the points and commas among them."""
-    found = SHOWN.fullmatch(str(text).strip())
+    # One space means what many do. The pattern tries every way to share out a long run of them.
+    found = SHOWN.fullmatch(re.sub(r"\s+", lambda run: " " if set(run[0]) <= set("\u00a0\u202f ") else "\t", str(text).strip()))
     digits = re.sub(r"['\u00a0\u202f ]", "", found[3]).rstrip(".,") if found else ""
     return found, digits, re.findall(r"[.,]", digits)
 

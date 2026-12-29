@@ -27,10 +27,6 @@ WAREHOUSES = {"SNOWFLAKE_ACCOUNT": "example", "SNOWFLAKE_USER": "example",
 
 
 class EvalRuntimeTest(unittest.TestCase):
-    def setUp(self):
-        # What setup prepared on this computer decides whether a command refreshes first.
-        self.enterContext(mock.patch.object(evalgen.locked_runtime, "summary_path", return_value=Path("no setup here")))
-
     def work(self, *candidates):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "eval work"
         folder.mkdir()

@@ -259,7 +259,7 @@ class WindowsOutput(unittest.TestCase):
                                       env={**os.environ, 'PYTHONUTF8': '0', 'PYTHONIOENCODING': 'cp1252'})
                 self.assertNotIn(b'UnicodeEncodeError', done.stderr)
                 code = path.read_text(encoding='utf-8')
-                if 'ensure_ascii=False' in code and path.name != 'trident.py':   # that one is the engine's
+                if 'ensure_ascii=False' in code and path.name != 'trident.py':   # it only uploads that way
                     self.assertRegex(code, r"reconfigure\(|buffer\.write|TextIOWrapper", 'it writes names as they are')
 
     def test_toolkit_emits_the_offline_uv_launcher_without_python3_or_on_windows(self):

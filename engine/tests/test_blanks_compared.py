@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
 
+from metrics_agent.lib import rules
+from metrics_agent.plugs.readers import bicompile
 import test_division_by_zero as division
 from test_dax_by_its_rules import FormulaCompiler, in_context
 
@@ -29,6 +31,17 @@ class BlanksCompared(unittest.TestCase):
                         x, y = (of(each or 0) if callable(of) else each or 0 for each in pair)
                         wanted[g] = "yes" if true(x, y) else "no"
                     self.assertEqual(rows, wanted)
+
+    def test_a_date_that_a_variable_holds_stays_a_date(self):
+        """Without a type for the column nobody knows that both sides are dates, and 0 isn't one."""
+        formula = "VAR d=MAX(Sales[day])+1 RETURN CALCULATE(COUNTROWS(Sales),FILTER(Sales,Sales[day]<d))"
+        for types in (None, {("sales", "day"): "dateTime"}):
+            for dialect in ("duckdb", "snowflake", "postgres", "bigquery"):
+                with self.subTest(types=types, dialect=dialect):
+                    got = bicompile.compile_unit({"unit_id": "u", "warehouse_tables": ["sales"], "group_by": [], "filters": [], "top_n": None, "join_graph": [], "measures": [
+                        {"name": "answer", "formula": formula, "formula_language": "dax"}]}, rules.load(bicompile.RULES), dialect, columns={"sales": {"day"}}, table_of={"sales": "sales"}, types=types)
+                    self.assertTrue(got.sql, got.reason)
+                    self.assertNotRegex(got.sql, r"day, 0\)|\.v, 0\)")
 
     def test_by_the_known_shapes(self):
         self.check()

@@ -799,6 +799,8 @@ class _Parser(_Dates):
             # Neither side is a literal: a blank stands for the zero of the other side's type,
             # where the model says which type that is.
             kinds = {self._blank_kind(a), self._blank_kind(b)} - {None} or {self._kind_by_columns(a), self._kind_by_columns(b)} - {None}
+            if not kinds and self._constant(a) and self._constant(b):
+                kinds = {"num"}
             if not kinds and (self.alias == "j" or self.ctx is not None and self.ctx.types) and self._of_many_rows(a) and self._of_many_rows(b):
                 raise CompileError("two values of which it isn't known what a blank counts as are not compared in this form")
             if len(kinds) != 1:
@@ -829,11 +831,18 @@ class _Parser(_Dates):
         """The type of a value that is worked out from columns of one type, where no text stands in it: a test of one could decide the rest."""
         if "'" in re.sub(r"'-?(Infinity|NaN)'", "", sql):
             return None
-        kinds = {self._blank_kind(each) for each in self._COLUMN.findall(sql)} or {"num"}
+        kinds = {self._blank_kind(each) for each in self._COLUMN.findall(sql)}
         return kinds.pop() if len(kinds) == 1 else None
 
+    @staticmethod
+    def _constant(sql: str) -> bool:
+        """Numbers and NULL, and what is worked out from them: a measure on a row without data. A name can stand for a value of any type."""
+        return not set(re.findall(r"[A-Za-z_]\w*", re.sub(r"'-?(Infinity|NaN)'|\dE\d", "", sql))) - {
+            "NULL", "NULLIF", "COALESCE", "CASE", "WHEN", "THEN", "ELSE", "END", "IS", "NOT", "AND", "OR", "CAST", "AS", "DOUBLE", "PRECISION", "REAL", "FLOAT",
+            "DECIMAL", "ROUND", "ABS", "FLOOR", "SQRT", "TRUE", "FALSE"} and "'" not in re.sub(r"'-?(Infinity|NaN)'", "", sql)
+
     def _as_text(self, sql: str) -> str:
-        kind = self._blank_kind(sql) or self._kind_by_columns(sql)
+        kind = self._blank_kind(sql) or self._kind_by_columns(sql) or ("num" if self._constant(sql) else None)
         if kind is None and self._of_many_rows(sql):
             raise CompileError("a value joined to a text, of which it isn't known whether it is a number, is not compiled in this form")
         if kind != "num" or self._row_number_type(sql) in ("int64", "integer") or re.fullmatch(r"\(*(NULLIF\()?COUNT\([^()]*\)(, 0\))?\)*", sql):

@@ -224,6 +224,29 @@ class AggregatedExtracts(unittest.TestCase):
                 self.assertEqual(in_floating_point(average.this), dialect != "duckdb", sql)
 
 
+class LevelsOfDetail(unittest.TestCase):
+    def test_the_average_of_a_level_of_detail(self):
+        """The average number of tickets per order. SQL Server and Redshift average whole numbers to a whole number, Snowflake keeps six decimals."""
+        rows = [("a", 1), ("a", 2), ("a", 3), ("b", 4), ("b", 5), ("c", 6), ("c", 7), ("c", 8)]
+        for formula, wanted in (("AVG({FIXED [o] : COUNT([t])})", 8 / 3), ("AVG({INCLUDE [o] : SUM([t])})", 12), ("AVG({FIXED [o] : COUNT([t])}) * 3 + SUM([t])", 44)):
+            for dialect in ("tsql", "redshift", "trino", "snowflake", "databricks", "duckdb"):
+                with self.subTest(formula, dialect=dialect):
+                    made = bicompile.compile_unit({"unit_id": "u", "warehouse_tables": ["sales"], "group_by": [], "measures": [{"name": "answer", "formula": formula, "formula_language": "tableau-calc"}], "filters": [], "top_n": None, "join_graph": []},
+                                                  RULES, dialect, columns={"sales": {"o", "t"}})
+                    if dialect == "trino" and not made.sql:
+                        continue        # it has no comparison for blank members
+                    self.assertTrue(made.sql, made.reason)
+                    for average in sqlglot.parse_one(made.sql, read=dialect).find_all(exp.Avg):
+                        self.assertEqual(in_floating_point(average.this), dialect != "duckdb", made.sql)
+                    if dialect in ("duckdb", "snowflake"):
+                        with duckdb.connect() as con:
+                            for macro in MACROS:
+                                con.execute(macro)
+                            con.execute("CREATE TABLE sales (o VARCHAR, t BIGINT)")
+                            con.executemany("INSERT INTO sales VALUES (?, ?)", rows)
+                            self.assertTrue(close(con.execute(rounding(made.sql) if dialect == "snowflake" else made.sql).fetchone()[0], wanted))
+
+
 class Databricks(unittest.TestCase):
     """A decimal divided by a decimal stays a decimal there, and its scale is cut down to six when the digits run out (Databricks' page on `/`, Spark's
     migration guide on decimal operations). AVG keeps four decimals more than the column (Databricks' page on `avg`). All read 29 December 2026."""

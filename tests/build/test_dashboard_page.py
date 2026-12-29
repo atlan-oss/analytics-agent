@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from analytics_run import SCRIPTS
 
@@ -66,6 +67,20 @@ class DashboardPage(unittest.TestCase):
     def build(self, request, kind='sqlite'):
         run = Run(self.work / '.atlan-analytics' / 'run_test', kind)
         return dashboard_page.build(run, request, self.execute, self.kept.append)
+
+    def test_a_join_that_the_source_already_has_is_not_added_again(self):
+        # The demo of 2026-12-29: "Rework cost by job" failed, because the engine writes a metric's joins into source.sql too.
+        joined = json.loads(json.dumps(METRICS))
+        joined[0]['definition']['source'] = {'entity': 'ledger', 'sql': 'ledger l LEFT JOIN jobs j ON j.id = l.job_id'}
+        with mock.patch.dict(globals(), METRICS=joined):
+            out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+        self.assertEqual(out['breakdown']['rows'][0]['label'], 'Shed')
+        self.assertEqual(self.ran[-1].count('jobs j'), 1)
+
+    def test_a_breakdown_adds_up_to_its_metric(self):
+        self.db.execute("INSERT INTO ledger VALUES (9,'cost',-10)")
+        out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+        self.assertAlmostEqual(sum(r['value'] for r in out['breakdown']['rows']), 589.5)
 
     def test_every_number_on_the_page_is_a_query_result_the_run_keeps(self):
         out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html',

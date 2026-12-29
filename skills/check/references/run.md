@@ -90,8 +90,8 @@ cannot export its results, report the check as pending until a read-only runner 
        "used_context_ids": ["<the id of each metric or query you read, like metric_... or sql_query_...; never empty when you read one>"]}
       ```
       `<how to run SQL>` follows `execution.via`. Local: "Run SQL only through the run's query
-      runner, never by opening a database file: write {"sql": "<sql>", "limit": 1000} to a file
-      and run python3 "<build-dir>/scripts/project.py" --run-dir "<run>" execute <that file>.
+      runner, never by opening a database file, one whole command per query and no file:
+      python3 "<build-dir>/scripts/project.py" --run-dir "<run>" execute --limit 1000 --sql "<sql>".
       It refuses DESCRIBE and PRAGMA; `SELECT * FROM <table> LIMIT 0` returns its columns with
       no rows."
       A warehouse: "Run SQL only with <the warehouse query tool>, read-only, on <warehouse>,

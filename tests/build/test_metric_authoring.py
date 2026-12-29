@@ -62,6 +62,21 @@ class CardExecution(unittest.TestCase):
         with self.assertRaises(ValueError):
             metrics.edit_metric(self.run, {'name': 'cost', 'changes': [{'path': 'version', 'value': 9}]})
 
+    def test_a_changed_rule_names_the_words_that_still_describe_the_old_one(self):
+        # The demo of 2026-12-29: gross margin counted only complete jobs, and its description still said "not cancelled".
+        card = self.card()
+        card['definition'].update(population='Rework only.', exclusions=['Everything but rework'])
+        self.save(card)
+        change = {'path': 'source.sql', 'value': "(SELECT cost FROM site.work WHERE kind <> 'rework')"}
+        example = {'path': 'examples', 'value': [{'source': 'declared:example', 'sql': "SELECT SUM(cost) FROM site.work WHERE kind <> 'rework'"}]}
+        out = metrics.edit_metric(self.run, {'name': 'cost', 'changes': [change, example]})
+        self.assertEqual(out['still_says'], {'description': 'Recorded cost.', 'population': 'Rework only.',
+                                             'exclusions': ['Everything but rework']})
+        self.assertIn('still_says', out['next'])
+        words = [{'path': 'description', 'value': 'Cost of everything else.'}, {'path': 'population', 'value': 'All but rework.'},
+                 {'path': 'exclusions', 'value': ['Rework']}]
+        self.assertNotIn('still_says', metrics.edit_metric(self.run, {'name': 'cost', 'changes': words}))
+
     def test_a_rule_that_fails_on_the_warehouse_leaves_the_old_test(self):
         self.save(self.card())
         self.run.bind_warehouse('sqlite', 'test-query')
@@ -102,6 +117,18 @@ class CardExecution(unittest.TestCase):
         # rows were seen nowhere else; every query's rows are kept in the run, as they came back
         kept = [json.loads(line) for line in (self.run.root / 'results' / 'queries.jsonl').read_text().splitlines()]
         self.assertEqual(kept[-1], {'command': 'execute', 'columns': result.get('columns'), 'rows': result['rows']})
+
+    def test_execute_takes_the_sql_itself(self):
+        # The demo's accuracy check of 2026-12-29: each helper wrote a file for each query, a permission each time.
+        import json, subprocess
+        self.save(self.card())
+        def execute(*arguments):
+            out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root), 'execute', *arguments],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return json.loads(out.stdout)
+        self.assertEqual(execute('--sql', "SELECT COUNT(*) AS n FROM site.work WHERE kind = 'rework'")['status'], 'ok')
+        self.assertEqual(len(execute('--sql', 'SELECT cost FROM site.work', '--limit', '1')['rows']), 1)
+        self.assertNotEqual(execute('--sql', 'DELETE FROM site.work')['status'], 'ok')
 
     def test_a_request_file_under_the_systems_tmp_alias_is_read_and_a_link_of_ones_own_is_not(self):
         # Codex final round 4, the earlier review (2026-12-03), demo-off-script turn 9: `execute

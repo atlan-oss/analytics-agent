@@ -445,7 +445,7 @@ def edit_metric(run, request):
     _mirror_edit(run, kind, body, changes, kept, version)
     return {**_edit_card(run, kind, body, request, old_text, was, computed), 'status': 'ok', 'name': body['name'],
             'version': version + 1, 'previous': str(kept), 'changed': [c['path'] for c in changes], 'next': DONE,
-            'computed': computed, 'checked': [was, _checked(run, kind, body)]}
+            'computed': computed, 'checked': [was, _checked(run, kind, body)], **(_still_says(body, changes) if metric else {})}
 
 
 def _computed(changes):
@@ -489,6 +489,18 @@ DONE = ('Show `show_first`: it is the change. Then, in a line or two, anything t
 # A rule change on a warehouse, waiting for its statement's rows; and the card's own words a request may carry.
 PENDING = 'edit-pending.json'
 CARD_WORDS = ('before', 'after', 'note', 'added', 'removed')
+# What a metric says about its rule in words. A formula changed without them shares the old rule's words with the new number.
+RULE_WORDS = ('description', 'population', 'exclusions')
+
+
+def _still_says(body, changes):
+    """The words that no change touched, for the agent to read against the new rule."""
+    if not _computed(changes) or any(c['path'].split('.')[0] in RULE_WORDS for c in changes):
+        return {}
+    words = {key: (body if key == 'description' else body['definition']).get(key) for key in RULE_WORDS}
+    words = {key: value for key, value in words.items() if value}
+    return {'still_says': words, 'next': DONE + ' First read `still_says`, what the metric says about its rule: when any of it is no longer '
+            'true, send the corrected words as another change (paths ' + ', '.join(words) + ').'} if words else {}
 
 
 def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
@@ -522,7 +534,8 @@ def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
     waiting.unlink()
     return {**_edit_card(run, kind, body, pending.get('words') or {}, pending.get('old_text') or {}, pending.get('was')),
             'status': 'ok', 'name': body['name'], 'version': pending['version'] + 1, 'previous': str(kept),
-            'changed': [c['path'] for c in pending['changes']], 'next': DONE}
+            'changed': [c['path'] for c in pending['changes']], 'next': DONE,
+            **(_still_says(body, pending['changes']) if kind == 'metric' else {})}
 
 
 def _field(path):

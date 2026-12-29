@@ -39,7 +39,8 @@ def tile_sql(definition):
 
 
 def breakdown_sql(definition, dimension, order):
-    """The metric's statement grouped by one of its declared dimensions, with the join that dimension declares."""
+    """The metric's statement grouped by one of its declared dimensions, with the join that dimension declares unless the
+    source already has it. A left join, so that the rows add up to the metric's own number."""
     formula, frm = str(definition.get('formula') or '').strip(), _from(definition)
     join = ''
     if dimension.get('required_join'):
@@ -47,7 +48,8 @@ def breakdown_sql(definition, dimension, order):
         if not found or not found.get('to') or not found.get('sql'):
             raise PageError('The dimension "%s" needs the join "%s", which its metric does not declare. Choose another '
                             'dimension.' % (dimension['name'], dimension['required_join']))
-        join = '\nJOIN %s ON %s' % (found['to'], found['sql'])
+        if not re.search(r'\bJOIN\s+%s\b' % re.escape(found['to']), frm, re.I):
+            join = '\nLEFT JOIN %s ON %s' % (found['to'], found['sql'])
     filters = [str(f).strip() for f in definition.get('mandatory_filters') or [] if str(f).strip()]
     return ('SELECT %s AS "label", %s AS "value"\nFROM %s%s' % (dimension['sql'], formula, frm, join)
             + ('\nWHERE ' + '\n  AND '.join(filters) if filters else '')

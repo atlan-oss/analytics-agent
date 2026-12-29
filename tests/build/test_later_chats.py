@@ -178,6 +178,11 @@ class AnswerCardOnTheSavedQueryRoute(unittest.TestCase):
         asked = {'question': 'What are gross sales?', 'metrics': ['Gross Sales']}
         out = project._with_answer_card(self.run, {'answer': asked}, {'columns': ['gross_sales'], 'rows': [[1550066.18]]})
         self.assertIn('$1,550,066', out['show_first'])
+        # The demo of 2026-12-29: a chart of jobs said P03, where the next column held the job's name.
+        out = project._with_answer_card(self.run, {'answer': asked}, {
+            'columns': ['event_id', 'event_name', 'gross_sales'], 'rows': [['E03', 'Harbour Lights', 900], ['E01', 'Old Town', 400]]})
+        self.assertIn('Harbour Lights', out['show_first'])
+        self.assertNotIn('E03', out['show_first'])
         plan = {'status': 'execute_in_host', 'sql': 'SELECT 1'}
         self.assertEqual(project._with_answer_card(self.run, {'answer': asked}, plan), plan)
 

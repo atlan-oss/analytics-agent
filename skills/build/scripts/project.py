@@ -1374,9 +1374,14 @@ def main():
     dash.add_argument('request', type=Path, help='JSON request file, or - for stdin')
     publication = sub.add_parser('publication')
     publication.add_argument('request', type=Path, help='Readback JSON file, or - for complete inline MCP responses on stdin')
-    for name in ('prepare', 'execute', 'retrieved', 'answer', 'built-answer', 'check-dashboard', 'warehouse-sql', 'scope', 'check-query', 'check-metric', 'acquisition', 'auth', 'engine-config',
+    for name in ('prepare', 'retrieved', 'answer', 'built-answer', 'check-dashboard', 'warehouse-sql', 'scope', 'check-query', 'check-metric', 'acquisition', 'auth', 'engine-config',
                  'reviewed-values'):
         sub.add_parser(name).add_argument('request', type=Path)
+    run_sql = sub.add_parser('execute')
+    given = run_sql.add_mutually_exclusive_group(required=True)
+    given.add_argument('request', type=Path, nargs='?')
+    given.add_argument('--sql', help='One SELECT, without a request file')
+    run_sql.add_argument('--limit', type=int, help='With --sql: the most rows to return')
     args = p.parse_args()
     if args.run_dir:  # a run an earlier version kept elsewhere, where it is now
         args.run_dir = str(layout.follow(args.run_dir))
@@ -1785,7 +1790,9 @@ def main():
             # A saved query's answer draws its card as a query's does: `answer` alone drew none (2026-11-26).
             # `-` reads the request from stdin, so no request file is written: one in /tmp (a symlink on macOS) was
             # refused at every demo's answer step (scenario runs, 2026-12-02).
-            if str(args.request) == '-':
+            if args.command == 'execute' and args.sql is not None:
+                request = {'sql': args.sql, **({'limit': args.limit} if args.limit is not None else {})}
+            elif str(args.request) == '-':
                 raw = sys.stdin.read(4_000_001)
                 if len(raw.encode()) > 4_000_000:
                     raise ProjectError('The request exceeds the local artifact limit.')

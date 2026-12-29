@@ -274,13 +274,12 @@ class RouteMoments(unittest.TestCase):
         out = project._answer_card(self.run, ANSWER, ANSWER['result'])
         self.assertNotIn('<style>', out['show_first'])
 
-    def test_deferred_widget_tools_load_silently(self):
+    def test_a_drawing_comes_without_an_introduction(self):
         out = cli(*self.args, 'visual', 'agent', '--widget')
         step = json.loads(out.split('side view: ')[-1])['next']
-        self.assertRegex(step, r'(silently|without a word|without announcing)')
         self.assertIn('read_me', step)
-        # "Got the number. Showing the answer card now." came before the draw: the line said nothing of before (2026-11-27).
-        self.assertIn('before or after', step)
+        # "Got the number. Showing the answer card now." came before the draw (2026-11-27).
+        self.assertIn('It needs no introduction', step)
 
 
 class AccuracyMoment(unittest.TestCase):

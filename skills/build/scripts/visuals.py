@@ -72,6 +72,13 @@ def _shaped(value, shape):
     return isinstance(value, list) and all(isinstance(r, list) and len(r) >= 3 for r in value)
 
 
+def _name_column(columns, label):
+    """A person reads the job's name, not its code: beside `project_id`, `project_name` labels the rows."""
+    code = re.fullmatch(r'(.*?)_?(?:id|key|code)', str(columns[label]), re.I) if label is not None and label < len(columns) else None
+    named = [i for i, c in enumerate(columns) if code and re.fullmatch(re.escape(code[1]) + r'_?name', str(c), re.I)]
+    return named[0] if named else label
+
+
 def answer_from(given, result, facts=None, sql=None):
     """The answer card's data from what the session names (the question, the metrics it used, and any words of its own:
     `headline`, `summary`, `rule`, `highlight`, `unit`) and the rows its query returned. Without a headline of its own,
@@ -116,7 +123,7 @@ def answer_from(given, result, facts=None, sql=None):
     elif len(rows) > 1:
         # Columns read from every row: a NULL in the first row (a job with no rework logged) dropped the card.
         value = lead if lead is not None else min((i for r in rows for i, v in enumerate(r) if num(v)), default=None)
-        label = min((i for r in rows for i, v in enumerate(r) if v is not None and not num(v)), default=None)
+        label = _name_column(columns, min((i for r in rows for i, v in enumerate(r) if v is not None and not num(v)), default=None))
         if value is not None and label is not None:
             kept = [r for r in rows if len(r) > max(value, label) and num(r[value])]
             data['rows'] = [[str(r[label]), r[value]] for r in kept[:12]]

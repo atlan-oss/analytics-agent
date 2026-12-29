@@ -112,6 +112,14 @@ class ConnectorSignIn(unittest.TestCase):
         from metrics_agent_powerbi import plug
         cls.x, cls.plug = x, plug
 
+    def test_the_sign_in_address_never_waits_for_this_computers_name(self):
+        # Python's HTTPServer asks the network for it, which takes many seconds behind some VPNs.
+        opened = []
+        with mock.patch('socket.getfqdn', side_effect=AssertionError('it asked')), mock.patch.object(self.x, 'log'), \
+                self.assertRaisesRegex(self.x.AuthError, 'timed out'):
+            self.x.token_auth_code('common', 'client', 'scope', open_url=opened.append, timeout=1)
+        self.assertRegex(opened[0], r'redirect_uri=http%3A%2F%2Flocalhost%3A\d+%2F')
+
     def test_automatic_preparation_does_not_probe_with_existing_access(self):
         settings = {'targets': [CANONICAL], 'with_model': True}
         plug = self.plug.PowerBIFabric(settings)

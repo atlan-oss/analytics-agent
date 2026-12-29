@@ -226,7 +226,7 @@ class SidePageView(unittest.TestCase):
         page = PAGE.read_text(encoding='utf-8')
         self.assertIn('.pdsc { font-size: 14px; line-height: 22px;', page)
         self.assertIn('.ptitle { font-size: 20px; line-height: 28px;', page)
-        sizes = set(re.findall(r'font-size: (\d+)px', page.split('/* Metric Studio\'s list row and profile', 1)[1]))
+        sizes = set(re.findall(r'font-size: (\d+)px', page.split("/* A metric's list row and profile", 1)[1]))
         self.assertLessEqual(sizes, {'12', '14', '20', '11', '10'}, sizes)
 
     def test_a_query_marked_for_a_read_says_so_and_why(self):

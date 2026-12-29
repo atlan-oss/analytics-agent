@@ -32,6 +32,18 @@ def why_not(text):
     return " ".join(re.sub(r"^measure '[^']*': |\x1b\[[0-9;]*m", "", text).split())[:300]
 
 
+def naming(query):
+    """The query that names the columns: one level down where rows without a match were added under it."""
+    while True:
+        if isinstance(query, sqlglot.exp.SetOperation):
+            query = query.this
+            continue
+        source = query.find(sqlglot.exp.From)
+        if not query.is_star or source is None or source.parent is not query or not isinstance(source.this, sqlglot.exp.Subquery):
+            return query
+        query = source.this.this
+
+
 def outcome(unit_id, shows, translated, refused, dialect):
     """The query of a tile, and what each of its numbers is called there. `shows` has their names by id. A query can hold only
     some of them: the engine leaves out a number that it can't translate, and keeps the rest."""
@@ -39,11 +51,12 @@ def outcome(unit_id, shows, translated, refused, dialect):
         return {"why": why_not(refused.get(unit_id, "The translator gave no reason."))}
     found = translated[unit_id]
     twice, query = slugs.unique_column_aliases(list(shows.values())), sqlglot.parse_one(found["sql"], read=dialect)
-    selected = query.named_selects
+    named = naming(query)
+    selected = named.named_selects
     values = {number: called for number, name in shows.items() if (called := twice.get(name) or slugs.column_alias(name)) in selected}
     if not values:
         return {"why": why_not("; ".join(each["why"] for each in found["untranslatable"]) or "Its number is missing from the translation.")}
-    others = [each for each in query.selects if each.alias_or_name not in values.values()]
+    others = [each for each in named.selects if each.alias_or_name not in values.values()]
     part = others[0].args.get("alias") or others[0].this if len(others) == 1 else None   # what the chart is broken down by
     return {"sql": without_notes(found["sql"]), "values": values, "notes": found["gotchas"], "tables": found["tables"],
             **({"part": part.sql(dialect=dialect)} if isinstance(part, sqlglot.exp.Identifier) else {}),

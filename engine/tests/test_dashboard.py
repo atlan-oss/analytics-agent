@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import duckdb
 import plain_pytest  # noqa: F401  this copy's engine, or a skip where its packages are missing
 from packages import environment
 from power_bi_project import compares, is_in, limit, measure, project, table_of, there, top, visual
@@ -311,6 +312,22 @@ FROM site.orders o"""
             self.assertEqual([('n1', 'Sales', 'Buyers', 7),
                               ('n2', 'Sales', 'Sellers', 14)], selected)
             self.assertEqual([[selected[i][0]] for i in (0, 1, 0)], [t['numbers'] for t in got['tiles']])
+
+    def test_a_chart_with_a_part_for_rows_without_a_match_keeps_its_query(self):
+        """The engine writes that part as a second query under the first, so the columns have their names one level down."""
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = project(folder / 'shop', [visual('Target', 'season', table='Dates')], {'order_date': 'dateTime', 'amount': 'double'},
+                             {'Target': 'LOOKUPVALUE(Dates[goal], Dates[season], "Summer")'},
+                             dates={'date': 'dateTime', 'season': 'string', 'goal': 'double'})
+            chart, = self.read(folder / 'run', source, dialect='duckdb')['tiles']
+        self.assertIn('sql', chart, chart.get('why'))
+        self.assertEqual((['target'], 'season'), (list(chart['values'].values()), chart['part'].strip('"')))
+        with closing(duckdb.connect()) as con:
+            con.execute("ATTACH ':memory:' AS site")
+            con.execute("CREATE TABLE site.orders AS SELECT * FROM (VALUES (DATE '2026-07-01', 5), (DATE '2031-01-01', 9)) t(order_date, amount)")
+            con.execute("CREATE TABLE site.dates AS SELECT * FROM (VALUES (DATE '2026-07-01', 'Summer', 70), (DATE '2026-12-01', 'Winter', 40)) t(date, season, goal)")
+            self.assertEqual({(None, 70), ('Summer', 70), ('Winter', 70)}, set(con.execute(chart['sql']).fetchall()))
 
     def test_repeated_measure_dependencies_are_followed_once(self):
         program = """

@@ -6,6 +6,9 @@ description: "Build your team's metrics from dashboards, tables or past queries,
 # Analytics Agent on your own data: a guided build
 
 
+**Only a dashboard or page of the data files that lie there,** with no dashboard to start from and no metrics built in this project? That isn't a build and needs
+no setup and no packages: follow [a dashboard page](../ask/references/dashboard-page.md) of the `ask` skill, and stop reading here. When they ask for metrics, go on.
+
 Guide the build from dashboards, files and query history. Own the conversation, tracker and
 approvals. Only this skill asks the person questions. It calls
 `source-survey`, `metrics-generation` and `ask`. Before the first helper call, and

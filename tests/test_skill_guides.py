@@ -72,3 +72,10 @@ class SkillGuides(unittest.TestCase):
         self.assertRegex(build, r'description: .*replace or leave a dashboard')
         self.assertIn('built-definitions.md#when-asked', build)
         self.assertIn('atlan-oss/bi-migration', (ROOT / 'README.md').read_text(encoding='utf-8'))
+
+    def test_a_page_of_files_never_starts_with_setup(self):
+        """Some tools open the build skill for "build me a dashboard from these files", which needs no packages."""
+        text = (ROOT / 'skills/build/SKILL.md').read_text(encoding='utf-8')
+        there = text.find('../ask/references/dashboard-page.md')
+        self.assertGreater(there, 0, 'the build skill names the way without a build')
+        self.assertLess(there, text.index('references/setup.md'), 'before the first step of a build')

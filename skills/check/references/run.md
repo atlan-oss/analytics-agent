@@ -25,7 +25,7 @@ the banner and the result's numbers on any check. Run each command as written, t
 
 `CHECK start` and `CHECK load` return `execution`. Read it before running anything: it decides
 how every statement in this file is executed, and the two ways are never mixed. Its `tables` are
-the source tables the run's metrics read.
+all the tables that your agent can reach, so that the comparison without metrics gets the same ones.
 
 | `execution.via` | The run | SQL runs through |
 | --- | --- | --- |

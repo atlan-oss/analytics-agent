@@ -114,16 +114,35 @@ def _yaml_value(path: pathlib.Path, key: str):
     return m.group(1) if m else None
 
 
+PART = r'(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[\w$]+)'
+READS = re.compile(r"\b(?:FROM|JOIN)\s+(%s(?:\s*\.\s*%s)*)" % (PART, PART), re.I)
+
+
 def tables(run: pathlib.Path) -> list:
-    """The source tables this run's metrics read: what a raw-source agent is told to work from."""
-    rows = load(run / "context" / "metrics.json", []) or []
-    rows = rows.get("metrics") or [] if isinstance(rows, dict) else rows
-    found = {((m.get("definition") or {}).get("source") or {}).get("entity") for m in rows if isinstance(m, dict)}
-    return sorted(t for t in found if t)
+    """The tables a raw-source agent is told to work from: every one that the agent with metrics can reach, or the comparison
+    is unfair. A local build knows them all. On a warehouse they are the ones its metrics and saved queries read."""
+    bound = (load(run / "run.json", {}) or {}).get("execution") or {}
+    if bound.get("kind") in LOCAL and bound.get("tables"):
+        return sorted(bound["tables"])
+    found = {}
+    for name in ("metrics", "queries"):
+        rows = load(run / "context" / (name + ".json"), []) or []
+        for row in rows.get(name) or [] if isinstance(rows, dict) else rows:
+            definition = row.get("definition") if isinstance(row, dict) and isinstance(row.get("definition"), dict) else {}
+            source = definition.get("source") if isinstance(definition.get("source"), dict) else {}
+            joins = [j.get("to") for j in definition.get("joins") or [] if isinstance(j, dict)]
+            sql = "\n".join(str(x) for x in (*(f"FROM {t}" for t in (source.get("entity"), source.get("table"), *joins) if t),
+                                             source.get("sql") and f"FROM {source['sql']}", definition.get("sql")) if x)
+            for read in READS.findall(sql):
+                plain = re.sub(r"\s*\.\s*", ".", re.sub(r'["`\[\]]', "", read))
+                if "." in plain:   # a name alone is a CTE or an alias
+                    found.setdefault(plain.casefold(), plain)
+    # `public.crew` beside `OPS.PUBLIC.CREW` is one table.
+    return sorted(t for key, t in found.items() if not any(other.endswith("." + key) for other in found))
 
 
 def execution(run: pathlib.Path) -> dict:
-    """Where this run's SQL executes, and `tables`, the source tables its metrics read.
+    """Where this run's SQL executes, and `tables`, every table that its agent can reach.
 
     `{"via": "local", "kind": "sqlite" | "duckdb"}`: the run is bound to a local database, and
     `project.py execute` runs a statement on it.

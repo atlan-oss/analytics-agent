@@ -907,6 +907,21 @@ class ScopeTest(unittest.TestCase):
         self.check("confirm", "--evals", str(ev))
         self.assertNotIn("show_first", self.check("show", "--evals", str(ev)), "a set they said yes to is not shown again")
 
+    def test_the_run_without_metrics_gets_every_table_the_other_one_can_reach(self) -> None:
+        # Codex noticed on 2026-12-29 that it had fewer: no `crew` with its hourly rates and no `site_snags`, so it could
+        # never count the snags, and the score of the metrics looked better than it was.
+        import eval_runs
+        run = self.tmp / "fair"
+        (run / "context").mkdir(parents=True)
+        metric = {"name": "Rework", "definition": {"source": {"entity": "OPS.PUBLIC.LOGS",
+                  "sql": "OPS.PUBLIC.LOGS l JOIN OPS.PUBLIC.CREW c ON c.id = l.crew_id"}, "joins": [{"to": "OPS.PUBLIC.JOBS j"}]}}
+        asked = {"name": "q", "definition": {"sql": 'SELECT COUNT(*) FROM "OPS"."PUBLIC"."SNAGS" JOIN public.crew USING (id)'}}
+        check.dump(run / "context" / "metrics.json", [metric])
+        check.dump(run / "context" / "queries.json", [asked])
+        self.assertEqual(eval_runs.tables(run), ["OPS.PUBLIC.CREW", "OPS.PUBLIC.JOBS", "OPS.PUBLIC.LOGS", "OPS.PUBLIC.SNAGS"])
+        check.dump(run / "run.json", {"execution": {"kind": "sqlite", "tables": ["site.crew", "site.site_snags"]}})
+        self.assertEqual(eval_runs.execution(run)["tables"], ["site.crew", "site.site_snags"])
+
     def test_a_warehouse_run_is_found_by_name_and_says_its_sql_runs_in_the_host(self) -> None:
         wh = self.warehouse_run()
         several = self.check("start", "--project", str(self.tmp))

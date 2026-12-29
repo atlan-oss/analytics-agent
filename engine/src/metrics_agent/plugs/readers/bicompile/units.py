@@ -88,16 +88,55 @@ def compile_unit(unit: dict, rules, dialect: str, *, table_sql: dict[str, str] |
         _compile_totals(unit, res, rules, dialect, table_sql, kw)
     if not inner:
         _hoisted(res, rules, dialect)
-    if dialect == "tsql":
-        res.sql = _conditions_as_numbers(res.sql)
-        for total in getattr(res, "totals", None) or []:
-            total["sql"] = _conditions_as_numbers(total.get("sql"))
+    return without_booleans(res, dialect)
+
+
+def condition_gap(sql: str, dialect: str) -> bool:
+    """Whether a statement uses a condition as a value, or a value as a condition."""
+    import sqlglot  # noqa: PLC0415 - loaded by A3 already
+    import sqlglot.expressions as E  # noqa: PLC0415
+    try:
+        tree = sqlglot.parse_one(sql, read=dialect)
+    except sqlglot.errors.SqlglotError:
+        return False
+    for node in tree.walk():
+        if isinstance(node, E.Boolean):
+            return True
+        if isinstance(node, E.Paren) or node.parent is None:
+            continue
+        top = node
+        while isinstance(top.parent, E.Paren):
+            top = top.parent
+        parent = top.parent
+        tested = (isinstance(parent, (E.Connector, E.Not, E.Where, E.Having))
+                  or isinstance(parent, E.Join) and top.arg_key == "on"
+                  or isinstance(parent, E.If) and top.arg_key == "this"
+                  and not (isinstance(parent.parent, E.Case) and parent.parent.this))
+        if tested != isinstance(node, (E.Predicate, E.Connector, E.Not)):
+            return True
+    return False
+
+
+def without_booleans(res, dialect: str):
+    """The result for a database without a true or false value: SQL Server and Oracle take a
+    condition only where one is tested. What still needs one as a value is refused."""
+    if dialect not in _NO_BOOLEAN or not res.sql:
+        return res
+    reason = (f"This formula needs a true/false value inside the query, and "
+              f"{'SQL Server' if dialect == 'tsql' else 'Oracle'} has no true/false value.")
+    res.sql = _conditions_as_numbers(res.sql)
+    for total in getattr(res, "totals", None) or []:
+        total["sql"] = _conditions_as_numbers(total.get("sql"))
+        if total["sql"] and condition_gap(total["sql"], dialect):
+            total.update(sql=None, reason=reason)
+    if condition_gap(res.sql, dialect):
+        res.sql, res.totals, res.coverage, res.reason = "", [], REFUSED, reason
     return res
 
 
 def _conditions_as_numbers(sql: str | None) -> str | None:
-    """Each `COALESCE(condition, FALSE)` as `(CASE WHEN condition THEN 1 ELSE 0 END = 1)`: SQL
-    Server has no FALSE to fall back to, and no condition as a value."""
+    """Each `COALESCE(condition, FALSE)` as `(CASE WHEN condition THEN 1 ELSE 0 END = 1)`: there
+    is no FALSE to fall back to, and no condition as a value."""
     at = [m for m in re.finditer(r"\bCOALESCE\(", sql or "")]
     for m in reversed(at):                              # the inner ones first
         depth, end, quoted = 1, m.end(), False
@@ -2130,6 +2169,7 @@ from .statements import (  # noqa: E402
     _unique_aliases,
 )
 from .joins import (  # noqa: E402
+    _NO_BOOLEAN,
     _join_day,
     _REF,
     _JOIN_CLAUSE,

@@ -2320,7 +2320,7 @@ class _Parser(_Dates):
             pairs, rest = pairs[:-1], pairs[-1]
         kinds = {self._blank_kind(v) for v in [*pairs[1::2], rest] if v and v != "NULL"}
         if len(kinds - {None}) > 1:
-            raise CompileError("SWITCH branches require a common result type")
+            raise CompileError("The results of SWITCH have different types, such as a number and a text.")
         conditions = [k for k, _ in first] == ["func", "lparen", "rparen"] \
             and first[0][1].upper() == "TRUE" or [k for k, _ in first] == ["func"] \
             and first[0][1].upper() == "TRUE"

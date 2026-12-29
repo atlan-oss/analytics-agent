@@ -30,6 +30,8 @@ def _literal(value: Any, dialect: str | None = None) -> str:
     if isinstance(value, (list, tuple, set)):
         raise CompileError("a multi-value filter is not a scalar literal")
     if isinstance(value, bool):
+        if str(dialect or "").lower() in _NO_BOOLEAN:
+            return "1" if value else "0"
         return "TRUE" if value else "FALSE"
     text = str(value)
     if re.fullmatch(r"-?\d+(\.\d+)?", text):
@@ -4447,6 +4449,7 @@ from .units import (  # noqa: E402
     _top_n_order,
 )
 from .joins import (  # noqa: E402
+    _NO_BOOLEAN,
     _join_day,
     _JoinPlan,
     _NOT_WALKED,

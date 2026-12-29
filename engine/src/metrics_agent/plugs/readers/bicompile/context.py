@@ -11,10 +11,10 @@ from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit
-from .context_values import SCALAR_VALUES, lookup_value, percentile, require, scalar_value, top_rows
-from .units import _date_set_range, _date_step, _kept_rows
+from .context_values import SCALAR_VALUES, blank_as_lowest, lookup_value, percentile, require, scalar_value, top_rows
+from .units import _date_set_range, _date_step, _kept_rows, without_booleans
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
-from .joins import _bare, _card_ends, _edge_pairs, _join_day, _test_pred, _typed_filter
+from .joins import _NO_BOOLEAN, _bare, _card_ends, _edge_pairs, _join_day, _test_pred, _typed_filter
 from .parser import _Parser, _ZERO, _column_ref, _table_ref, is_qualified_measure, tokenize
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
@@ -157,7 +157,7 @@ class Plan:
 
     def key(self, tokens):
         require(len(tokens) == 1 and tokens[0][0] in ("qualified", "quoted_qualified"),
-                "Expected a model table's column")
+                "The formula needs a column of the model here, and it names something else, such as a column that the formula makes itself.")
         value = tokens[0][1]
         return self.col(_table_ref(value), _column_ref(value))
 
@@ -203,7 +203,7 @@ class Plan:
         require(not lineage.get("refusal"), lineage.get("refusal"))
         require(not info.get("calculation_group")
                 and not info.get("is_calculated") and table.lower() not in self.model.get("source_compared", ()),
-                f"No import relation for {table}")
+                f"It isn't known which table of the database {table} is loaded from.")
         fixed = self.model.get("fixed", {}).get(table.lower())
         if fixed:
             from metrics_agent.plugs.readers.fixedtables import _sql_literal
@@ -215,7 +215,7 @@ class Plan:
             self.raw_sources[table] = self.sources[table] = self.relation("\nUNION ALL\n".join(selects))
             return self.sources[table]
         sql = lineage.get("native_sql") or self.model["statements"].get(table)
-        require(sql or lineage.get("object"), f"No import relation for {table}")
+        require(sql or lineage.get("object"), f"It isn't known which table of the database {table} is loaded from.")
         require(sql or re.fullmatch(r'[a-zA-Z_][\w$]*(?:\.[a-zA-Z_][\w$]*)*', table), "Unknown table identifier")
         source = self.relation(sql.strip().rstrip(";")) if sql else table
         self.raw_sources[table] = source
@@ -660,7 +660,10 @@ class Scalar(_Parser):
             value = parser.read(tokens)
             self.i = stop
             self.plan.flush(frame)
-            alias = self.plan.name("v")
+            alias, kind = self.plan.name("v"), parser._blank_kind(value)
+            as_number = kind == "bool" and self.dialect in _NO_BOOLEAN
+            if as_number:
+                value = f"CASE WHEN {value} THEN 1 WHEN NOT ({value}) THEN 0 END"
             if frame is self.frame or frame.relation == start:
                 self.frame.relation = self.plan.relation(f"SELECT f.*, {value} AS {alias} FROM {self.frame.relation} f")
             else:
@@ -669,7 +672,7 @@ class Scalar(_Parser):
                 defined = self.plan.relation(f"SELECT {keys}, {value} AS {alias} FROM {frame.relation}")
                 on = self.plan.frame_match("f", "d", frame.keys)
                 self.frame.relation = self.plan.relation(f"SELECT f.*, d.{alias} FROM {self.frame.relation} f JOIN {defined} d ON {on}")
-            variables[name.lower()] = (alias, parser._blank_kind(value))
+            variables[name.lower()] = (f"({alias} = 1)" if as_number else alias, kind)
             self.plan.variable_types[alias] = parser._row_number_type(value)
             checkpoints[name.lower()] = self.frame.relation
         self._expect_kw("RETURN")
@@ -817,7 +820,7 @@ class Scalar(_Parser):
         return self.typed(f"(COALESCE({found}, 0) = 1)", "bool")
 
     def table_name(self, tokens):
-        require(len(tokens) == 1 and tokens[0][0] in ("func", "str"), "Expected a model table")
+        require(len(tokens) == 1 and tokens[0][0] in ("func", "str"), "The formula needs a table of the model here, and it names something else.")
         return self.plan.table(tokens[0][1].strip("'").replace("''", "'"))
 
     def is_model_table(self, tokens):
@@ -900,7 +903,7 @@ class Scalar(_Parser):
             self.plan.flush(rows.frame)
             label = rows.columns[col]
             term = self.plan.normalized(col, label)
-            direction = "ASC NULLS FIRST" if head == "FIRSTNONBLANK" else "DESC NULLS LAST"
+            direction = blank_as_lowest("ASC" if head == "FIRSTNONBLANK" else "DESC", self.dialect)
             pos = self.plan.name("pos")
             rank = f"RANK() OVER (PARTITION BY {', '.join(self.frame.keys)} ORDER BY {term} {direction})"
             ranked = self.plan.relation(f"SELECT r.*, {rank} AS {pos} FROM {rows.frame.relation} r WHERE ({value}) IS NOT NULL")
@@ -1179,7 +1182,7 @@ class Scalar(_Parser):
                 expr = "(" + quotient(expr, f"NULLIF(SUM(CASE WHEN {value} IS NOT NULL THEN {w} END), 0)",
                                       self.dialect, scaled=True) + ")"
         else:
-            require(kind not in ("str", "bool"), name + " over text or booleans")
+            require(kind not in ("str", "bool"), f"{name} over text, or over yes/no values, can't be worked out yet.")
             expr = f"{name[:-1]}({value})"
         out = self.plan.collect(self.frame, rows.frame.relation, [(k, k) for k in self.frame.keys], expr)
         return self.typed(out, kind if name in ("MINX", "MAXX") else "num")
@@ -1321,7 +1324,7 @@ class Scalar(_Parser):
                 values.append(value)
                 if (up == "COALESCE" or i > 0) and value != "NULL":
                     kinds.add(p._blank_kind(value))
-            require(len(kinds - {None}) <= 1, f"{up} has mixed result types")
+            require(len(kinds - {None}) <= 1, f"The results of {up} have different types, such as a number and a text.")
             emit = _emit_for(self._function_rule(up), self.dialect)
             if flag is not None and len(values) in (2, 3):
                 chosen = values[1] if flag else values[2] if len(values) == 3 else "NULL"
@@ -1336,7 +1339,7 @@ class Scalar(_Parser):
             val = p.read(args[0])
             require(p._blank_kind(val) == "num", "CONVERT to DOUBLE requires a number")
             self.i = end + 1
-            dtype = {"bigquery": "FLOAT64", "postgres": "DOUBLE PRECISION"}.get(self.dialect, "DOUBLE")
+            dtype = {"bigquery": "FLOAT64", "postgres": "DOUBLE PRECISION", "tsql": "FLOAT"}.get(self.dialect, "DOUBLE")
             return self.typed(f"CAST({val} AS {dtype})", "num")
         if up in SCALAR_VALUES:
             return scalar_value(self, up, args, end)
@@ -1581,7 +1584,7 @@ def compile_in_context(unit, model, rules, dialect):
     token = _DIALECT.set(dialect)
     try:
         if any(f.get("stage") == "measure" for f in unit.get("filters") or []):
-            refused = Compiled(reason="Visual filter on a measure requires finished group values")
+            refused = Compiled(reason="The visual keeps only some values of a measure, in a way that can't be worked out.")
             if unit.get("totals") or any(f.get("stage") == "measure" and
                     (not f.get("measure") or f.get("value") is None or f.get("negated")) for f in unit["filters"]):
                 return refused
@@ -1597,7 +1600,7 @@ def compile_in_context(unit, model, rules, dialect):
             part = Plan(dict(unit, totals=[], group_by=cols, group_by_tables=tables), model, rules, dialect)
             totals.append(dict(total, sql=part.run(plan.groups), reason=None))
             plan.used.extend(part.used)
-        return Compiled(sql=sql, coverage=TRANSLATED, totals=totals, rules_used=list(dict.fromkeys(plan.used)))
+        return without_booleans(Compiled(sql=sql, coverage=TRANSLATED, totals=totals, rules_used=list(dict.fromkeys(plan.used))), dialect)
     except (CompileError, KeyError, IndexError, RecursionError) as error:
         return Compiled(reason=str(error) or "Unresolved DAX expression")
     finally:

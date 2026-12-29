@@ -141,7 +141,10 @@ rules:
 
   - id: dax.round
     match: {language: dax, function: ROUND}
-    emit: {template: "ROUND({0}, {1})"}
+    emit:
+      template: "ROUND({0}, {1})"
+      # Postgres rounds a DOUBLE PRECISION to whole numbers only.
+      dialect_templates: {postgres: "ROUND(CAST({0} AS NUMERIC), {1})"}
     tier: stable
     evidence: dax
     note: DAX ROUND always takes the digit count; half away from zero in both DAX and Snowflake.
@@ -427,7 +430,7 @@ rules:
       dialect_templates:
         postgres: >-
           (CASE WHEN {0} IS NULL THEN NULL WHEN COALESCE({1}, 0) = 0 THEN CAST(CASE WHEN {0} > 0
-          THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS NUMERIC)
+          THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE PRECISION)
           ELSE {0} / {1} END)
         # IEEE_DIVIDE is the IEEE division itself (x / 0 is +/-inf, 0 / 0 NaN).
         bigquery: "(CASE WHEN {0} IS NULL THEN NULL ELSE IEEE_DIVIDE({0}, COALESCE({1}, 0)) END)"
@@ -1757,7 +1760,10 @@ rules:
     note: An unknown (NULL) test gives the fourth argument, NULL when it is left out.
   - id: tableau.round
     match: {language: tableau-calc, function: ROUND}
-    emit: {template: "ROUND({0}, {1})", defaults: {"1": "0"}}
+    emit:
+      template: "ROUND({0}, {1})"
+      dialect_templates: {postgres: "ROUND(CAST({0} AS NUMERIC), {1})"}
+      defaults: {"1": "0"}
     tier: stable
     evidence: tableau-calc
   - id: tableau.ceiling

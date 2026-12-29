@@ -14,6 +14,11 @@ def require(condition, why):
         raise CompileError(why)
 
 
+def blank_as_lowest(direction, dialect):
+    """The order in which a blank comes below every value, as SQL Server sorts it by itself."""
+    return direction if dialect == "tsql" else direction + (" NULLS FIRST" if direction == "ASC" else " NULLS LAST")
+
+
 def percentile(parser, name, args):
     if name == "MEDIANX":
         require(len(args) == 2, name)
@@ -42,7 +47,7 @@ def percentile(parser, name, args):
         at = f"{fn}(pos)"
         return parser.plan.collect(parser.frame, ranked, binds,
                                  f"MAX(CASE WHEN {at} > last_pos - w AND {at} <= last_pos THEN x END)")
-    lo, hi = bound("FLOOR"), bound("CEIL")
+    lo, hi = bound("FLOOR"), bound("CEILING" if parser.dialect == "tsql" else "CEIL")
     pos = parser.plan.collect(parser.frame, ranked, binds, "MIN(pos)")
     outside = ""
     if exclusive:
@@ -103,7 +108,7 @@ def top_rows(parser, rows, args):
             scores.append(label)
             fields.append(f"{term} AS {label}")
             term = label
-        order.append(term + (" ASC NULLS FIRST" if direction in ("ASC", "1") else " DESC NULLS LAST"))
+        order.append(term + " " + blank_as_lowest("ASC" if direction in ("ASC", "1") else "DESC", plan.dialect))
     keys = ", ".join(parser.frame.keys)
     over = f"PARTITION BY {keys} ORDER BY {', '.join(order)}"
     limit = int(args[0][0][1])
@@ -135,14 +140,18 @@ def scalar_value(parser, up, args, end):
         minute, second = divmod(hour * 3600 + minute * 60 + second, 60)
         hour, minute = divmod(minute, 60)
         parser.i = end + 1
+        at = f"'1899-12-30 {hour % 24:02}:{minute:02}:{second:02}'"
+        if parser.dialect == "tsql":
+            return parser.typed(f"CAST({at} AS DATETIME2)", "date")
         dtype = "DATETIME" if parser.dialect == "bigquery" else "TIMESTAMP"
-        return parser.typed(f"{dtype} '1899-12-30 {hour % 24:02}:{minute:02}:{second:02}'", "date")
+        return parser.typed(f"{dtype} {at}", "date")
     if up in ("TRIM", "SUBSTITUTE"):
         values, _ = parser._args()
         require(values and all(parser._blank_kind(v) == "str" for v in values), f"{up} requires text")
         if up == "SUBSTITUTE":
             require(len(values) == 3 and args[1][0][0] == "str" and values[1] != "''",
                     "SUBSTITUTE needs a nonempty search string and replaces every occurrence")
+            require(parser.dialect != "tsql", "SUBSTITUTE minds capital letters, and SQL Server's REPLACE usually doesn't.")
             return parser.typed(f"REPLACE({', '.join(values)})", "str")
         require(len(values) == 1 and parser.dialect in ("duckdb","postgres","snowflake","bigquery","databricks"), up)
         flags = ", 'g'" if parser.dialect in ("duckdb", "postgres") else ""
@@ -169,13 +178,17 @@ def scalar_value(parser, up, args, end):
             return parser.typed(f"(({a}) - ({b}) * FLOOR({ratio}))", "num")
         if up in ("HOUR", "MINUTE", "SECOND"):
             require(len(values) == 1 and parser._blank_kind(a) == "date", up)
-            return parser.typed(f"FLOOR(EXTRACT({up} FROM {a}))", "num")
+            part = f"DATEPART({up}, {a})" if parser.dialect == "tsql" else f"FLOOR(EXTRACT({up} FROM {a}))"
+            return parser.typed(part, "num")
         require(parser._blank_kind(a) == "str", f"{up} needs text")
         if up in ("LEN", "UPPER", "LOWER"):
             require(len(values) == 1, up)
+            if up == "LEN" and parser.dialect == "tsql":
+                return parser.typed(f"(LEN({a} + '.') - 1)", "num")      # LEN leaves out the spaces at the end
             return parser.typed(f"{'LENGTH' if up == 'LEN' else up}({a})", "num" if up == "LEN" else "str")
         if up != "MID" and len(values) == 1:
             values.append("1")
         require(len(values) == (3 if up == "MID" else 2) and all(v.isdigit() for v in values[1:]),
                 f"{up} needs constant character positions")
-        return parser.typed(f"{'SUBSTR' if up == 'MID' else up}({', '.join(values)})", "str")
+        name = ("SUBSTRING" if parser.dialect == "tsql" else "SUBSTR") if up == "MID" else up
+        return parser.typed(f"{name}({', '.join(values)})", "str")

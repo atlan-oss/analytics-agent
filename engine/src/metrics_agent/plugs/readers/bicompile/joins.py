@@ -68,7 +68,8 @@ def _edge_pairs(e: dict) -> list[tuple[str, str]]:
 
 
 def _join_day(value, dialect):
-    return f"DATE({value})" if dialect == "sqlite" else f"CAST({value} AS DATE)"
+    # An Oracle DATE keeps its time.
+    return {"sqlite": f"DATE({value})", "oracle": f"TRUNC({value})"}.get(dialect, f"CAST({value} AS DATE)")
 
 
 class _Step:
@@ -1617,6 +1618,7 @@ _READER_DIALECTS = (yaml.safe_load((pathlib.Path(__file__).parent.parent / "data
                                      / "reader_dialects.yml").read_text(encoding="utf-8")) or {})
 # Dialects with no `NULLS LAST` in an ORDER BY (`data/reader_dialects.yml`).
 _NO_NULLS_LAST = frozenset(_READER_DIALECTS.get("no_nulls_last") or ())
+_NO_BOOLEAN = frozenset(_READER_DIALECTS.get("no_boolean") or ())
 # The remainder of a whole-number division, where a dialect does not spell it MOD(a, b).
 _MODULO = {str(k).lower(): str(v) for k, v in (_READER_DIALECTS.get("modulo") or {}).items()}
 

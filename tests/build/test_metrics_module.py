@@ -394,6 +394,14 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(before, sha)
             self.assertNotEqual(before, after)
 
+    def test_an_install_without_the_engines_instructions_is_refused_before_a_build_starts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            engine = Path(temp).resolve()
+            (engine / 'PIPELINE.md').write_text('# Only this one arrived\n')
+            with mock.patch.object(driver, 'ENGINE', engine), \
+                    self.assertRaisesRegex(ValueError, 'Metrics engine source is incomplete'):
+                driver.snapshot()
+
     def test_unpack_is_repeatable_and_refuses_edited_runtime_source(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

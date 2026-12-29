@@ -684,6 +684,11 @@ class WholeResults(unittest.TestCase):
         self.assertIn('`PROJECT check-all` on local data', text)
         self.assertIn('a script of your own records nothing and shows none of them', text)
 
+    def test_the_person_never_hears_which_tools_the_app_has(self):
+        # In the demo of 2026-12-29: "I have no question tool, so I'm showing the card as printed".
+        text = ' '.join((SCRIPTS.parent.parent / 'analytics-toolkit/SKILL.md').read_text().split())
+        self.assertIn('never which tools this app has or lacks', text)
+
     def test_the_build_guides_say_to_read_each_helper_result_whole(self):
         skills = SCRIPTS.parent.parent
         # Metrics generation run directly answered its own engine gates and drew 1 of 4 handed-over chips: its skill

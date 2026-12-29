@@ -153,6 +153,8 @@ def snapshot():
             raise ValueError('Engine source must contain ordinary files.')
         text = path.read_text(encoding='utf-8')
         files[relative.as_posix()] = {'text': text, 'sha256': hashlib.sha256(text.encode()).hexdigest()}
+    if any(f'gates/{gate}/GATE.md' not in files for gate in descriptor['gate_skills']):
+        raise ValueError('Metrics engine source is incomplete.')
     identity = {name: item['sha256'] for name, item in files.items()}
     identity['runtime'] = locked_runtime.fingerprint()
     identity['package'] = package

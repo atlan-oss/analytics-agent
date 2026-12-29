@@ -376,7 +376,8 @@ session records. With one, those records contain question titles and status, no 
    call's arguments exactly as `publish` printed them. When `publish-ack` returns `MISMATCH`, a
    saved score differs from the run's: stop and follow its `fix` before publishing anything else.
    A refused create of the scorer means the workspace already holds `result-match`: find it with
-   `registry__search_artifacts` (`kind` `scorer`, that workspace) and pass its id with `--ids`.
+   `registry__search_artifacts` (`kind` `scorer`, that workspace) and pass its id with `--ids`. When it
+   isn't found, it was archived: [publish](../../eval-generation/references/publish.md) says what to send instead.
 
 The first run saves the set (its questions and a digest of each trusted SQL, never the SQL) and
 the run as an experiment, each answer with its SQL and score. The raw-source pass is named "column names only", the context pass "with metrics" and each later run "with metrics, test <N>", so they read as a comparison. Checks saved by older versions publish their scores only for each question. Each later run is an experiment

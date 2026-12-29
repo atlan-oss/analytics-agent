@@ -21,6 +21,8 @@ Repeat until `publish` prints `"step": "done"`.
 - A `conflict` on the scorer or dataset means one by that name already lives in the workspace:
   list that kind with `registry__list_artifacts`, save the listing, and run
   `publish-ack --reconcile`, so the set reuses it rather than making a second one.
+  When the listing doesn't have it either, someone archived it, and an archived name stays taken. Send the same call
+  once more with `-2` at the end of `name` and without `idempotency_key`, and pass the new id with `--ids`.
 - A lost result blocks `publish`. For `scorer` and `dataset`, run `publish --resend` and send the
   same calls: their idempotency keys return what already landed. For `records`, list
   `dataset_record` in the workspace with `registry__list_artifacts`, save the listing and run

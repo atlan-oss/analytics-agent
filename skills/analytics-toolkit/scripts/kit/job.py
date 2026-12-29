@@ -10,7 +10,7 @@ import sys
 from kit.flow import FlowError, entry, holds, fill, load_flow
 
 # A call into another skill: the run's files are still read and written through build's helpers
-# (project.py and the modules beside it) until PR #275 moves the skills onto the toolkit and removes it.
+# (project.py and the modules beside it).
 SKILLS = Path(__file__).resolve().parents[3]
 BUILD = SKILLS / 'build' / 'scripts'
 sys.path.insert(0, str(BUILD))
@@ -562,7 +562,7 @@ def state(folder, job=None):
     due = []
     if job.get('run_dir') and Path(job['run_dir']).is_dir():
         try:
-            import side_view  # noqa: E402  (a call into build: PR #275 removes it)
+            import side_view  # noqa: E402  (a call into build)
             due = [k for k in side_view.due(Path(job['run_dir'])) if k in side_view.STEPS]
         except Exception as error:  # a chip that cannot be worked out is reported, not dropped
             warnings.append(f'Due chips could not be read: {error}')

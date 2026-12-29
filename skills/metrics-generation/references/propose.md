@@ -1,7 +1,7 @@
 # Propose a metric or correction for review
 
 `/analytics-agent:build propose` drafts a **new metric** for a missing measure
-or a **fix** to a published metric. Its owners review the proposal in Metric Studio.
+or a **fix** to a published metric. Its owners review the proposal in Atlan.
 
 It only proposes. It never creates or saves a metric, even for someone who could. It needs
 Atlan Trident access for duplicate checks and filing. Only use a warehouse the person
@@ -18,14 +18,14 @@ from the source model or SQL, test its SQL with the warehouse query tool and rec
 the result or mark it untested. After preview and your approval, I file a workspace
 `file` of type `application/vnd.atlan.improvement+json` with empty `subject_id` and
 the definition in `proposed`. Owners see the rule, sources and checks without chat
-history. I never save the metric. Its owners create it in Metric Studio.
+history. I never save the metric. Its owners create it in Atlan.
 
 **Correction.** I skip duplicate pending proposals. I read the current metric head and
 record its version ordinal and definition hash. I propose only changed fields, each
 as a `replace_field` change with its source, reason and checks. I omit `version`,
 `spec_version` and chat history. I preview the proposal and ask before filing a file
 in the metric's workspace. Even with edit access, I never save the metric. Its owner
-applies the correction in Metric Studio.
+applies the correction in Atlan.
 
 For view-only access, add the filing limitation and who can file from section 5.
 
@@ -89,7 +89,7 @@ Use this three-part preview, with the actual workspace and record, then stop.
 
 1. "Draft for <workspace>. Nothing has been filed."
 2. The exact JSON record in one code block. Keep the rationale and check status inside.
-3. "Should I file this proposal for its owners to review in Metric Studio?"
+3. "Should I file this proposal for its owners to review in Atlan?"
 
 Do not promise to file before approval. Leave out filing paths, chat references, names
 of participants, verbatim questions and message times from the entire reply, including
@@ -110,10 +110,10 @@ sets `subject_name` to the new metric's name, has no base or `changes`, and carr
 (`{name, display_name, description, definition}`) and a top-level `rationale`.
 
 If Atlan Trident refuses the write because the person can only view the workspace, write the
-proposal nowhere else: Metric Studio lists only the proposals in the metric's workspace. Say
+proposal nowhere else: Atlan lists only the proposals in the metric's workspace. Say
 "You can only view <workspace>, so I couldn't file this. Here it is in full." and give the
 full record, so the draft is not lost. Then say who can file it: for a fix, "The metric's owner
 can file it." (its `owner_id`); otherwise "Anyone who can edit <workspace> can file it."
 
-Tell the person "Filed proposal <id>. Its owners review it in Metric Studio's metrics list in
+Tell the person "Filed proposal <id>. Its owners review it in the metrics list in
 Atlan." (`suggestion=<file id>` opens it there directly.) End naturally with the result and the owners' next action, as `conventions.md` describes.

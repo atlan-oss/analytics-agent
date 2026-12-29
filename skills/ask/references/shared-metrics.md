@@ -85,6 +85,9 @@ For one rule, which the person confirmed and which is saved in the project. When
      installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that
      workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save it." In their personal workspace
      the first is more likely. Offer another workspace. Try it only after they choose it.
+   - **No clear answer, such as a time-out:** look before you save again, because a second save adds a second version. Run
+     `registry__list_artifacts` with `kind` `metric`, the `workspace_id` and `limit` 500. If its name is there, read it and go on with step 6.
+     If not, save once more.
    - **Refused for another reason:** say so in one line, with the reason Trident gave.
 5. **A rule that has a `trident` id** is already there. Read it with `registry__get_artifact`. If it isn't the rule as it was before this
    change, someone else changed it too: show the difference, and ask which one counts. Then make the metric with `"version"` one higher

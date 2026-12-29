@@ -7,7 +7,7 @@ from kit.job import facts_file, load_job, project, reply
 
 def chip_marks():
     """The marks a chip opens with, from the run's renderer that draws them (visuals.MARKS), never a copy."""
-    import visuals  # noqa: E402  (a call into build's renderer: PR #275 removes it)
+    import visuals  # noqa: E402  (a call into build's renderer)
     return ''.join(sorted(set(visuals.MARKS.values())))
 
 

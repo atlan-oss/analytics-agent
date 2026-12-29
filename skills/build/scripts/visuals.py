@@ -901,7 +901,7 @@ def _outcome(kind, s):
         # The count is the rows listed, so it agrees with "N more" below them: two shapes that read the same are one
         # row (the review's run said 39 questions over a list that ended "25 more" after 8).
         asks = len(s['rows']) if s.get('rows') else s['questions']
-        # Past queries are SQL a team ran, never questions it asked (PR #254): the chip counts the things they ask about.
+        # Past queries are SQL a team ran, never questions it asked: the chip counts the things they ask about.
         o = {'mark': 'group', 'bold': count(asks, 'thing') + ' %s team asks about' % whose, 'tail': tail, 'what': what,
              'rows': s.get('rows')}
     elif kind == 'tiles' and s.get('tiles'):

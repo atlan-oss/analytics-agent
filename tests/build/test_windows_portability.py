@@ -355,7 +355,7 @@ class WindowsOutput(unittest.TestCase):
             self.assertEqual(json.loads((work / 'spec.json').read_text(encoding='utf-8'))['records'][0]['question'], question)
 
     def test_on_windows_the_toolkit_restarts_once_in_utf8_mode(self):
-        # Without UTF-8 mode its own reads of the helpers' output decode with the code page (blind review of PR 357).
+        # Without UTF-8 mode its own reads of the helpers' output decode with the code page.
         sys.path.insert(0, str(self.SCRIPTS / 'analytics-toolkit/scripts'))
         import toolkit
         argv = ['py', '-B', 'toolkit.py', 'job', 'state']

@@ -66,10 +66,10 @@ Never raise saved queries with the person.
   of this exact plan. On decline, leave Atlan unchanged. Only after approval send
   `registry__append_artifact_version` with the checked `metadata` and `if_match` the head's
   `etag`. Verify the saved version before making the same change locally with `EDIT`.
-- **An owner must make the change:** offer a Metric Studio correction. Only on request,
+- **An owner must make the change:** offer to propose the correction to them in Atlan. Only on request,
   follow `metrics-generation`'s `propose` preview and approval before filing. Omit run evidence,
-  missed questions and chat details. After filing, give the Metric Studio link and ask
-  "Approved it in Metric Studio?" (Approved, test again or Not now). On approval, verify
+  missed questions and chat details. After filing, give the link to the metric in Atlan and ask
+  "Approved it in Atlan?" (Approved, test again or Not now). On approval, verify
   the version the owner applied before updating the local copy and testing it.
 
 ## Test again

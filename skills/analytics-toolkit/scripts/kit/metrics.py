@@ -1,7 +1,6 @@
 """The `metrics` noun: configure the engine, step it one gate at a time, and edit one metric or saved query.
 
-The engine is metrics-generation's and the run's files are build's: both are calls into another skill,
-debt that PR #275 removes."""
+The engine is metrics-generation's and the run's files are build's: both are calls into another skill."""
 import copy
 import json
 from pathlib import Path

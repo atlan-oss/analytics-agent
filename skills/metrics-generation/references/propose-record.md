@@ -1,7 +1,7 @@
 # The proposal record
 
 Read when drafting or writing a proposal in [the proposal workflow](propose.md). A proposal
-is what Metric Studio shows a metric's owners as a suggestion to apply or dismiss. Nothing
+is what Atlan shows a metric's owners as a suggestion to apply or dismiss. Nothing
 about the metric changes until a person applies it.
 
 ## Check for a duplicate first
@@ -35,7 +35,7 @@ head it was made on (`base_version_ordinal`, and `base_content_hash` set to the 
 
 `{"id": "chg_1", "op": {"op": "replace_field", "path": "<definition field, dotted>", "value": <its new value>}, "rationale": "<source, rule and check status>"}`
 
-Studio sets `version` and `spec_version` when the person applies the change. Omit both.
+Atlan sets `version` and `spec_version` when the person applies the change. Omit both.
 Direct proposals omit `evidence` on the record and its changes. Keep run evidence,
 conversation details and session identifiers out of the entire proposal.
 
@@ -43,7 +43,7 @@ conversation details and session identifiers out of the entire proposal.
 
 The record leaves `subject_id` empty, sets `subject_name` to the new metric's name, and has
 no base or `changes`. It carries `proposed`: `{name, display_name, description,
-definition}`, the complete definition drafted and checked. Studio sets the version fields
+definition}`, the complete definition drafted and checked. Atlan sets the version fields
 on creation. Omit `version` and `spec_version` throughout this record, including inside
 `proposed.definition`. Add `subject_kind`, `improvement_status`,
 `requested_by` and `summary` as for a fix, plus a top-level `rationale` explaining the
@@ -51,7 +51,7 @@ need for the measure, its sources and the checks performed. Omit run evidence.
 
 Preserve the checked export's field names and types, even when resuming a preview.
 Use the [metric definition schema](../modules/metrics/contracts/metric-definition.schema.json)
-before removing the two Studio-managed version fields. For example, a checked table
+before removing the two Atlan-managed version fields. For example, a checked table
 metric could leave this `proposed.definition` after that removal.
 
 ```json
@@ -71,4 +71,4 @@ draft step or ask for the missing fields. Do not infer a dialect or invent colum
 
 If no warehouse tool could test its SQL, or a table or column is assumed, say so in the
 `rationale`; never present it as tested. Nothing exists until a person creates the metric
-in Studio.
+in Atlan.

@@ -114,7 +114,7 @@ Omit unknown holds. An app search cannot prove a plugin is missing.
 These routes are reached only by name; the guided flow never offers them.
 
 - `metrics`: load the `metrics-generation` skill and follow it with the remaining arguments
-  as scope. Metrics Studio sends `/analytics-agent:build metrics`, so this
+  as scope. The metrics page in Atlan sends `/analytics-agent:build metrics`, so this
   hand-off stays. If the first argument is exactly `metrics`, no guided step runs.
 - `dashboard` or `propose`: load the `metrics-generation` skill with that argument.
 - `connect`: load the `source-survey` skill with that argument.

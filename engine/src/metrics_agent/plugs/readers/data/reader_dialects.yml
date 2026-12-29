@@ -67,7 +67,8 @@ days_between:
   redshift: "(CAST(DATEDIFF(SECOND, {b}, {a}) AS DOUBLE PRECISION) / 86400)"
   bigquery: "(DATETIME_DIFF(CAST({a} AS DATETIME), CAST({b} AS DATETIME), SECOND) / 86400)"
   tsql: "(CAST(DATEDIFF_BIG(SECOND, {b}, {a}) AS FLOAT) / 86400)"
-  sqlite: "(JULIANDAY({a}) - JULIANDAY({b}))"
+  # A difference of two JULIANDAYs is a little off: 4 hours give 3.999999996.
+  sqlite: "((CAST(STRFTIME('%s', {a}) AS REAL) - CAST(STRFTIME('%s', {b}) AS REAL)) / 86400)"
 
 # The first n rows of an ordered statement where the dialect does not write LIMIT n ({n}):
 # the statement always has its ORDER BY here.

@@ -110,6 +110,11 @@ _TEXT_FN = re.compile(r"(?i)^(UPPER|LOWER|TRIM|LTRIM|RTRIM|REPLACE|SUBSTR|SUBSTR
                       r"|CHAR|NCHAR|SPACE|PRINTF)\s*\(")
 
 
+# Where one date without a time minus another keeps the plain SQL: a whole number of days, by the database's own
+# documentation. With a time on either side it is an interval, not a number. Databricks documents an interval for both.
+_WHOLE_DAYS = frozenset({"snowflake", "duckdb", "postgres", "redshift", "databricks"})
+
+
 def _balanced(s: str) -> bool:
     """`s` has no parenthesis that closes before it opens — so `(a) + (b)` is not `(…)`."""
     depth, q = 0, False
@@ -387,7 +392,11 @@ class _Parser(_Dates):
             return self._dax_binary(0)
         # `head` is the text up to the last operator looser than `*` and `/`; `term` the
         # multiplicative run after it, so a division wraps exactly its own operands.
-        head, term = "", self.term()
+        since, head = self.i, ""
+        term = self.term()
+        # A comparison is looser than `+` and `-`: `outer` is the text up to the last one, and `since` the
+        # first token after it.
+        outer = ""
 
         def whole() -> str:
             return head + term
@@ -405,6 +414,7 @@ class _Parser(_Dates):
                     raise CompileError(f"{op!r} is not an operator the compiler reads in "
                                        f"{self.language}")
                 op = "=" if op == "==" else op
+                at = self.i
                 right = self.term()
                 if op == "/" and self._tableau and not self._nonzero(right):
                     # A zero divisor gives NULL in the calc language (checked live), where
@@ -423,14 +433,18 @@ class _Parser(_Dates):
                     # Tableau `+` on a string is CONCATENATION; SQL `+` is arithmetic.
                     head, term = joined(left, "", self.dialect), right
                     continue
-                dates = self._tableau_dates(op, left, right) if self._tableau and op in ("+", "-") else None
-                if dates:
-                    head, term = "", dates
-                    continue
+                if self._tableau and op in ("+", "-"):
+                    dates = self._tableau_dates(op, (left[len(outer):], self.t[since:at - 1]), (right, self.t[at:self.i]))
+                    if dates:
+                        head, term = outer, dates
+                        continue
                 head, term = f"{left} {op} ", right
+                if op not in ("+", "-"):
+                    outer, since = head, at
             elif self._tableau and kind == "func" and value.upper() in ("AND", "OR"):
                 self.take()
-                head, term = f"{left} {value.upper()} ", self.term()
+                outer = head = f"{left} {value.upper()} "
+                since, term = self.i, self.term()
             elif self._tableau and kind == "func" and value.upper() == "IN":
                 # `[x] IN ('a', 'b')` — membership, as in SQL.
                 self.take()
@@ -560,20 +574,24 @@ class _Parser(_Dates):
         blank = " AND ".join(f"{sql} IS NULL" for _, sql in terms)
         return f"(CASE WHEN {blank} THEN NULL ELSE {body} END)"
 
-    def _tableau_dates(self, op: str, left: str, right: str) -> str | None:
-        """A Tableau date minus a date, in days, and a date with whole days added or taken off, for a
-        database whose `+` and `-` don't do that. SQLite subtracts the years, without an error."""
-        a, b = self._is_date(left), self._is_date(right)
-        if not (a or b) or self.dialect in ("snowflake", "databricks", "duckdb"):
+    def _tableau_dates(self, op: str, *sides: tuple[str, list]) -> str | None:
+        """A Tableau date minus a date, in days, and a date with whole days added or taken off, where the
+        database's own `+` and `-` don't give that. None where they do. Each side is its SQL and tokens."""
+        (left, right), kinds = [sql for sql, _ in sides], [self._branch_kind(tokens) for _, tokens in sides]
+        a, b = (kind is not None or self._is_date(sql) for sql, kind in zip((left, right), kinds))
+        if not (a or b):
             return None
         if a and b and op == "-":
-            form = (_READER_DIALECTS.get("days_between") or {}).get(self.dialect)
-            if form:
-                sql = form.format(a=left, b=right)
-                self.kinds[sql] = "num"
-                return sql
-        elif self.dialect in ("tsql", "bigquery") and a != b and (a or op == "+"):
-            date, days = (left, right) if a else (right, left)
+            if self.dialect in _WHOLE_DAYS and "datetime" not in kinds:
+                return None
+            form = (_READER_DIALECTS.get("days_between") or {}).get(str(self.dialect).lower())
+            if not form:
+                return None
+            sql = form.format(a=left, b=right)
+            self.kinds[sql] = "num"
+            return sql
+        date, days, kind = (left, right, kinds[0]) if a else (right, left, kinds[1])
+        if a != b and (a or op == "+") and (self.dialect == "tsql" or self.dialect == "bigquery" and kind != "date"):
             shift = (((self.rules.operator("relative_range", self.dialect) or {}).get("emit") or {}).get("shift") or {}).get(self.dialect)
             if shift and (re.fullmatch(r"\d+", days) or self._row_number_type(days) in ("int64", "integer")):
                 sql = shift.replace("{p}", "DAY").replace("{n}", f"-({days})" if op == "-" else days).replace("{d}", date)
@@ -2677,6 +2695,44 @@ class _Parser(_Dates):
         out = rec["dims_out"][0]
         return (f"({out} IN __LODSET{n}__ OR ({out} IS NULL AND "
                 f"(SELECT COUNT(*) FROM __LODSET{n}__ z WHERE z.k IS NULL) > 0))")
+
+    def _branch_kind(self, toks, depth: int = 0) -> str | None:
+        """`_value_kind` of a calculation that picks one of several values (IF, CASE, IIF, IFNULL): 'date' or
+        'datetime' when each of them is one, 'datetime' when any has a time."""
+        toks = list(toks)
+        while len(toks) >= 2 and toks[0][0] == "lparen" and _call_args(toks, 0)[0] == len(toks) - 1:
+            toks = toks[1:-1]
+        if not toks or depth > 8:
+            return None
+        if len(toks) == 1 and toks[0][0] == "col":
+            key = _column_ref(toks[0][1]).lower()
+            if key in self.measures and key not in self.inlining:
+                try:
+                    return self._branch_kind(_tokens(self.measures[key], self.language), depth + 1)
+                except CompileError:
+                    return None
+        words = [v.upper() if k == "func" else "" for k, v in toks]
+        if words[0] in ("IF", "CASE") and words[-1] == "END":
+            values, level, start = [], 0, None
+            for i, word in enumerate(words):
+                bracket = toks[i][0]
+                if level == 1 and word in ("WHEN", "ELSEIF", "ELSE", "END") and start is not None:
+                    values.append(toks[start:i])
+                    start = None
+                if word in ("IF", "CASE") or bracket == "lparen":
+                    level += 1
+                elif word == "END" or bracket == "rparen":
+                    level -= 1
+                    if not level and i < len(toks) - 1:
+                        return None
+                if level == 1 and word in ("THEN", "ELSE"):
+                    start = i + 1
+        elif words[0] in ("IIF", "IFNULL") and len(toks) > 1 and _call_args(toks, 1)[0] == len(toks) - 1:
+            values = _split_top(toks[2:-1])[1 if words[0] == "IIF" else 0:]
+        else:
+            return self._value_kind(toks, depth)
+        kinds = {self._branch_kind(v, depth + 1) for v in values if [t[1].upper() for t in v] != ["NULL"]}
+        return None if None in kinds or not kinds else "datetime" if "datetime" in kinds else "date"
 
     def _value_kind(self, toks, depth: int = 0) -> str | None:
         """'date', 'datetime' or None: what a Tableau argument holds, read from its tokens (a

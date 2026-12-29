@@ -1391,7 +1391,7 @@ def selftest() -> dict:
         ok("querylog reads a saved tool result, a Databricks statement and the history API", res["statements"] == 3
            and log["select 1 from t"]["exec"] == 5 and log["select 3 from t"] == {"sql": "select 3 from t", "exec": 2, "users": 2})
         ok("querylog keeps only successful SELECTs", res["skipped"] == 2 and "delete from t" not in log)
-        ok("querylog never writes a user name", "example.com" not in out.read_text(encoding="utf-8") and "eve" not in out.read_text(encoding="utf-8"))
+        ok("querylog never writes a user name", "@" not in out.read_text(encoding="utf-8") and "eve" not in out.read_text(encoding="utf-8"))
         (t / "snow.json").write_text(json.dumps([{"type": "text", "text": json.dumps({"query_id": "q", "result_set": {
             "data": [["select 9 from t", "4", "2"]],
             "resultSetMetaData": {"rowType": [{"name": "SQL"}, {"name": "EXEC"}, {"name": "USERS"}]}}})}]), encoding="utf-8")

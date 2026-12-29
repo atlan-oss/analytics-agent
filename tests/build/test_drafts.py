@@ -315,6 +315,34 @@ class Drafts(unittest.TestCase):
         self.answer('a3b', 'a3b.json', {'findings': []})
         self.assertNotEqual(self.wait(quiet=60, timeout=0.3)['event'], 'review')
 
+    def test_every_open_step_is_named_at_once_and_once(self):
+        # The session had advanced the build itself, so no step end named the next one: 3 more minutes of silence (29 December 2026).
+        order = ('a3b', 'c3', 'x1', 'x2', 'x3', 'x4', 'm2')
+        for gate in order:
+            (self.engine / f'{gate}_prompt.json').unlink(missing_ok=True)
+        done = []
+        for gate in order:
+            with self.subTest(gate):
+                self.run.write(self.engine / f'{gate}_prompt.json', {'tasks': []})
+                before = [{'stage': f'{g}_{part}', 'verdict': 'ok'} for g in done for part in ('emit', 'ingest')]
+                self.run.write(self.engine / 'manifest.json', {'stages': before + [{'stage': f'{gate}_emit', 'verdict': 'ok'}]})
+                self.run.write(self.run.root / 'drafts-reported.json', {'steps': [f'{g}_ingest' for g in done]})
+                first = self.wait(quiet=60, timeout=1)
+                self.assertEqual((first['event'], first['start']['gate']), ('review', gate))
+                self.assertEqual('first' in first['start'], gate == 'x3', 'the definitions are shared out first')
+                self.assertEqual(self.wait(quiet=60, timeout=0.3)['event'], 'again', 'named once: a helper may be on it')
+            done.append(gate)
+
+    def test_the_descriptions_are_not_named_while_the_metric_steps_run(self):
+        # They are written beside the metric steps and taken in after the links.
+        for gate in ('m2', 'x1'):
+            self.run.write(self.engine / f'{gate}_prompt.json', {'tasks': []})
+        (self.engine / 'a3b_prompt.json').unlink(missing_ok=True)
+        early = [{'stage': 'm2_emit', 'verdict': 'ok'}, {'stage': 'x1_emit', 'verdict': 'ok'}]
+        self.run.write(self.engine / 'manifest.json', {'stages': early})
+        self.assertEqual(self.wait(quiet=60, timeout=1)['start']['gate'], 'x1')
+        self.assertEqual(self.wait(quiet=60, timeout=0.3)['event'], 'again')
+
     def test_an_answered_review_that_nobody_took_in_never_waits_for_the_quiet_spell(self):
         # A real build stood still for 3 of its 8 minutes: the session had written the review and not advanced (29 December 2026).
         import os, time

@@ -282,6 +282,9 @@ def _left(engine, gate, done, total):
     return 'nearly done' if seconds < 45 else 'about %d min left' % max(1, round(seconds / 60))
 
 
+SPLIT = 'PROJECT split --engine-dir %s'
+
+
 def _to_start(engine):
     """The step whose prompt is written and that nothing has answered yet, as {gate, prompt}: the session starts its helper.
     Told only "a step ended", sessions went back to waiting without starting the next step's helper, twice in one run."""
@@ -291,17 +294,29 @@ def _to_start(engine):
     out = {'gate': under[0], 'prompt': str(engine.dir / ('%s_prompt.json' % under[0]))}
     if under[0] == 'x3':
         # The definitions are shared out first: one brief per helper, started all at once.
-        out['first'] = 'PROJECT split --engine-dir %s' % engine.dir.name
+        out['first'] = SPLIT % engine.dir.name
     return out
 
 
-def _review(engine):
-    """The review of the tiles' SQL, when its prompt is written and nothing has answered it. It saves no batches, so no count shows it."""
-    prompt = engine.dir / 'a3b_prompt.json'
+def _open(engine):
+    """The step whose prompt is written and that nothing has answered, as `_to_start` gives it, for every step: also the review of the
+    tiles' SQL, which saves no batches, and the links. A session that advances the build itself sees no step end that would name it."""
     stages = engine.json(engine.dir / 'manifest.json').get('stages') or []
-    if not prompt.is_file() or engine.answers('a3b') or any(isinstance(s, dict) and s.get('stage') == 'a3b_ingest' for s in stages):
-        return None
-    return {'gate': 'a3b', 'prompt': str(prompt)}
+    ran = {s.get('stage') for s in stages if isinstance(s, dict)}
+    for gate in ('a3b', 'c3', 'x1', 'x2', 'x3', 'x4', 'm2'):
+        prompt = engine.dir / f'{gate}_prompt.json'
+        if gate + '_emit' not in ran or gate + '_ingest' in ran or not prompt.is_file():
+            continue
+        # The descriptions are written beside the metric steps and taken in after the links.
+        if gate == 'm2' and 'x1_emit' in ran and 'x4_ingest' not in ran:
+            continue
+        if any(not f.name.startswith('carried-') for f in engine.answers(gate)):
+            continue
+        out = {'gate': gate, 'prompt': str(prompt)}
+        if gate == 'x3':
+            out['first'] = SPLIT % engine.dir.name
+        return out
+    return None
 
 
 # The step under way, as the line after a quiet spell names it.
@@ -365,9 +380,10 @@ WAITED = {
             "--wait` again in that same message, whether or not a step started: never end the turn while the build runs.",
     'due': "Add no words of your own: something is ready to show, and no step has ended. Run `PROJECT visual next` with the "
            "flags of every `visual` call now and do what it says, then run `PROJECT drafts --wait` again.",
-    'review': "Add no words of your own beyond this step's start line. Nothing has answered the review of the tiles' SQL yet. When you started a helper for it "
-              "a moment ago, run `PROJECT drafts --wait` again. When you did not, answer it yourself now, which is quicker than a helper for a "
-              "small report: read the gate result's instructions and `start.prompt`, save the answer, run `ENGINE advance`, then `PROJECT drafts --wait`.",
+    'review': "Add no words of your own beyond this step's start line. Nothing has answered the step that `start` names yet. When you started a helper "
+              "for it a moment ago, run `PROJECT drafts --wait` again. When you did not and the build is small, answer it yourself now, which is quicker "
+              "than a helper: read the gate result's instructions and `start.prompt`, save the answer, run `ENGINE advance`, then `PROJECT drafts --wait`. "
+              "For a larger build start its helper now, or run `start.first` when it is given and start one helper per share.",
     'ready': "Add no words of your own: every share of the definitions is back. Run `ENGINE advance` once, send each "
              "refused card to the subagent whose share holds its task number, then run `PROJECT drafts --wait` again.",
     'answered': "Add no words of your own: every answer this step asked for is saved, and the build waits on nobody "
@@ -523,10 +539,10 @@ def wait(root, engine_dir=None, timeout=540, quiet=180, interval=2.0, out=None, 
         if due:
             _save_record(engine, dict(record, told=sorted(set(record.get('told') or []) | set(due))))
             return say('due')
-        review = _review(engine)
-        if review and 'a3b' not in (record.get('started') or []):
-            _save_record(engine, dict(record, started=sorted(set(record.get('started') or []) | {'a3b'})))
-            return say('review', start=review)
+        waits = _open(engine)
+        if waits and waits['gate'] not in (record.get('started') or []):
+            _save_record(engine, dict(record, started=sorted(set(record.get('started') or []) | {waits['gate']})))
+            return say('review', start=waits)
         whole = _answered(engine)
         if whole and whole not in (record.get('answered') or []):
             _save_record(engine, dict(record, answered=sorted(set(record.get('answered') or []) | {whole})))
@@ -558,7 +574,7 @@ def wait(root, engine_dir=None, timeout=540, quiet=180, interval=2.0, out=None, 
                 line = None
             if line:
                 _save_record(engine, dict(record, said=line))
-            return say('quiet', say=line, start=_to_start(engine) or review)
+            return say('quiet', say=line, start=_to_start(engine) or waits)
         if time.monotonic() - start >= timeout:
             # A timeout while things still move is not a quiet spell: no line for the person.
             return say('again')

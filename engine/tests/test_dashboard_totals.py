@@ -51,7 +51,7 @@ class DashboardTotals(unittest.TestCase):
             done = subprocess.run([sys.executable, '-m', 'metrics_agent.dashboard', 'totals', '--run', str(run)],
                                   capture_output=True, text=True, check=True, env=environment())
             self.assertEqual('', done.stderr)
-            self.assertEqual(planned, json.loads(done.stdout))
+            self.assertEqual({'ok': True, **planned}, json.loads(done.stdout))
             self.assertEqual(before, {p: p.read_bytes() for p in run.iterdir() if p.is_file()})
             self.assertEqual(['same', 'changed'], [p['source_id'] for p in planned['pairs']])
             self.assertEqual({
@@ -83,6 +83,43 @@ class DashboardTotals(unittest.TestCase):
                     result(None), result('nan'), result(True), result('unknown')):
             with self.subTest(result=bad):
                 self.assertEqual("can't be compared", judge(result(1), bad)['status'])
+
+    def test_cli_uses_one_json_reply_for_success_and_bad_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            results = root / 'results.json'
+            results.write_text('{"metric":{"rows":[[1]]},"dashboard":{"rows":[[1.0]]}}', encoding='utf-8')
+            malformed = root / 'malformed.json'
+            malformed.write_text('{', encoding='utf-8')
+            missing_key = root / 'missing-key.json'
+            missing_key.write_text('{"metric":{"rows":[[1]]}}', encoding='utf-8')
+
+            def cli(*args):
+                return subprocess.run([sys.executable, '-m', 'metrics_agent.dashboard', *map(str, args)],
+                                      capture_output=True, text=True, env=environment())
+
+            done = cli('judge', results)
+            self.assertEqual((0, '', {'ok': True, 'status': 'same'}),
+                             (done.returncode, done.stderr, json.loads(done.stdout)))
+            for args in ([], [malformed], [missing_key], ['totals'], ['totals', '--run', root],
+                         ['judge'], ['judge', malformed], ['judge', missing_key], ['judge', root / 'absent']):
+                with self.subTest(args=args):
+                    done = cli(*args)
+                    self.assertEqual((1, ''), (done.returncode, done.stderr))
+                    reply = json.loads(done.stdout)
+                    self.assertEqual({'ok', 'error'}, reply.keys())
+                    self.assertIs(reply['ok'], False)
+                    self.assertTrue(reply['error'].endswith('.'))
+
+    def test_importing_judge_needs_neither_sqlglot_nor_yaml(self):
+        program = """
+import sys
+from metrics_agent.dashboard import judge
+assert judge({'rows': [[1]]}, {'rows': [[1]]}) == {'status': 'same'}
+assert not {'sqlglot', 'yaml'} & sys.modules.keys()
+"""
+        done = subprocess.run([sys.executable, '-c', program], capture_output=True, text=True, env=environment())
+        self.assertEqual((0, '', ''), (done.returncode, done.stdout, done.stderr))
 
 
 if __name__ == '__main__':

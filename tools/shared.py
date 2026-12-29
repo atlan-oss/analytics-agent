@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Check or update the scripts a plugin ships before the engine is installed."""
 import argparse
+from contextlib import suppress
 from importlib import metadata, util
 from pathlib import Path
 import re
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = 'atlan-analytics-engine'
@@ -29,11 +31,6 @@ def source(root):
     local = root / 'engine/src' / BOOTSTRAP
     if local.is_dir():
         return local
-    engine = util.find_spec('metrics_agent')
-    if engine and engine.origin:
-        package = Path(engine.origin).resolve().parent
-        if package.parent.name == 'src' and (package / 'bootstrap').is_dir():
-            return package / 'bootstrap'
     lock = (root / 'uv.lock').read_text(encoding='utf-8')
     for package in re.split(r'^\[\[package\]\]\s*$', lock, flags=re.M)[1:]:
         if re.search(rf'^name = "{ENGINE}"$', package, re.M):
@@ -43,6 +40,14 @@ def source(root):
     else:
         raise ValueError(f'uv.lock does not pin {ENGINE}.')
     version = pin[1]
+    engine = util.find_spec('metrics_agent')
+    if engine and engine.origin:
+        package = Path(engine.origin).resolve().parent
+        project = package.parents[1] / 'pyproject.toml'
+        if package.parent.name == 'src' and (package / 'bootstrap').is_dir() and project.is_file():
+            section = re.search(r'(?ms)^\[project\][ \t]*\n(.*?)(?=^\[|\Z)', project.read_text(encoding='utf-8'))
+            if section and re.search(rf"""^version\s*=\s*["']{re.escape(version)}["']\s*$""", section[1], re.M):
+                return package / 'bootstrap'
     for dist in metadata.distributions(name=ENGINE):
         if dist.version == version:
             return Path(dist.locate_file(BOOTSTRAP))
@@ -79,6 +84,9 @@ def main():
     cli.add_argument('action', choices=('check', 'update'))
     status, problems = compare(ROOT, update=cli.parse_args().action == 'update')
     print('\n'.join(problems) or 'ok')
+    if not (ROOT / 'engine/src' / BOOTSTRAP).is_dir():
+        with suppress(LookupError, OSError, ValueError):
+            print(f'Compared with {source(ROOT).resolve()}.', file=sys.stderr)
     return status
 
 

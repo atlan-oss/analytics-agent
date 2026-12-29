@@ -155,40 +155,66 @@ def _conjuncts(node):
     return _conjuncts(node.this) + _conjuncts(node.expression) if isinstance(node, exp.And) else [node]
 
 
+_REVERSE = {'gt': 'lt', 'gte': 'lte', 'lt': 'gt', 'lte': 'gte'}
+_COMPLEMENT = {'gt': 'lte', 'gte': 'lt', 'lt': 'gte', 'lte': 'gt'}
+_OPS = {'=': 'eq', '<>': 'neq', '!=': 'neq', 'ne': 'neq',
+        '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte', 'ge': 'gte', 'le': 'lte',
+        'not in': 'not_in', 'is_null': 'is', 'is not': 'is_not', 'not_null': 'is_not'}
+
+
+def _predicates(op, values, negated):
+    if not values or None in values:
+        return ()
+    if op in ('eq', 'neq', 'in', 'not_in') and all(v[0] != 'null' for v in values):
+        return (('in', negated ^ (op in ('neq', 'not_in')), frozenset(values)),)
+    if op in ('is', 'is_not') and values == [('null', None)]:
+        return (('null', negated ^ (op == 'is_not')),)
+    if op in _REVERSE and values[0][0] != 'null':
+        return ((_COMPLEMENT[op] if negated else op, values[0]),)
+    if op == 'between' and len(values) == 2 and all(v[0] != 'null' for v in values):
+        return (('not_between', *values),) if negated else (('gte', values[0]), ('lte', values[1]))
+    return ()
+
+
 def _selection(node, scope):
-    if isinstance(node, exp.EQ):
-        left, right = node.this, node.expression
-        if not isinstance(left, exp.Column):
+    negated = False
+    while isinstance(node, (exp.Not, exp.Paren)):
+        negated ^= isinstance(node, exp.Not)
+        node = node.this
+    op, left = node.key, node.this
+    if isinstance(node, exp.In) and not (node.args.get('query') or node.args.get('unnest')):
+        values = node.expressions
+    elif isinstance(node, exp.Between) and not node.args.get('symmetric'):
+        values = [node.args['low'], node.args['high']]
+    elif op in ('eq', 'neq', *_REVERSE, 'is'):
+        right = node.expression
+        if op != 'is' and not isinstance(left, exp.Column):
             left, right = right, left
-        v = _literal(right)
-        # SQL equality with NULL never binds a blank member.
-        return (column_origin(left, scope), {v}) if v and v[0] != 'null' else (None, None)
-    if isinstance(node, exp.In) and not node.args.get('query'):
-        values = [_literal(v) for v in node.expressions]
-        if values and all(v and v[0] != 'null' for v in values):
-            return column_origin(node.this, scope), set(values)
-    if isinstance(node, exp.Is) and isinstance(node.expression, exp.Null):
-        return column_origin(node.this, scope), {('null', None)}
-    return None, None
-
-
-def _filter_values(f):
-    if f.get('value_kind') == 'absent':
+            op = _REVERSE.get(op, op)
+        values = [right]
+    else:
         return []
+    origin = column_origin(left, scope)
+    return [(origin, p) for p in _predicates(op, [_literal(v) for v in values], negated)] if origin else []
+
+
+def _filter_predicates(f):
     op, raw = str(f.get('op', '')).lower(), f.get('value')
-    if op in ('eq', '=') and raw is not None:
-        return [raw]
-    if op == 'in' and isinstance(raw, list) and raw:
-        return raw
-    if op == 'is' and raw is None:
-        return [None]
-    return []
-
-
-def _selected(unit, parameter):
-    column = parameter['column'].casefold()
-    return any(str(f.get('column', '')).casefold() == column and _filter_values(f)
-               for f in unit['filters'])
+    op = _OPS.get(op, op)
+    negated = bool(f.get('negated'))
+    if op == 'range' and isinstance(raw, dict) and not raw.keys() - {'min', 'max'}:
+        low, high = raw.get('min'), raw.get('max')
+        if low is not None and high is not None:
+            op, raw = 'between', [low, high]
+        elif low is not None:
+            op, raw = 'gte', low
+        elif high is not None:
+            op, raw = 'lte', high
+    if op in ('in', 'not_in', 'between') and isinstance(raw, list):
+        return _predicates(op, [_captured(v) for v in raw], negated)
+    if op in ('eq', 'neq', 'is', 'is_not', *_REVERSE):
+        return _predicates(op, [_captured(raw)], negated)
+    return ()
 
 
 def _native_origins(name, unit, scope):
@@ -199,17 +225,15 @@ def _native_origins(name, unit, scope):
     return {column_origin(exp.column(name, table=alias, quoted=True), scope) for alias in sources} - {None}
 
 
-def _expected_values(filters, column, target, estate, dialect):
+def _expected_predicates(filters, column, target, estate, dialect):
     expected = []
     for f in filters:
-        if _norm(f.get('column', '')) != column:
+        if _norm(f.get('column', '')) != column or f.get('value_kind') == 'absent':
             continue
         table = _table_key(f.get('table'), dialect) or (estate[0] if len(estate) == 1 else None)
         if not _matches(table, target, estate):
             continue
-        values = [_captured(v) for v in _filter_values(f)]
-        if values and all(v is not None for v in values):
-            expected.append(set(values))
+        expected.append(_filter_predicates(f))
     return expected
 
 
@@ -226,16 +250,12 @@ def _proves(parameter, unit, scope, grouped, restrictions, estate, dialect):
     if unit.get('variant_of') and column in {_norm(c) for c in unit['group_by']}:
         if any(member(ref) for ref in grouped):
             return True
-    expected = _expected_values(unit['filters'], column, target, estate, dialect)
-    return any(member(ref) and values in expected for ref, values in restrictions)
+    expected = _expected_predicates(unit['filters'], column, target, estate, dialect)
+    proven = {predicate for ref, predicate in restrictions if member(ref)}
+    return bool(expected) and all(parts and proven.issuperset(parts) for parts in expected)
 
 
 def _unproved(sql, dialect, unit, required):
-    if not unit.get('variant_of'):
-        absent = [p['column'] for p in required if not _selected(unit, p)]
-        if absent:
-            return absent
-
     missing = [p['column'] for p in required]
     try:
         scope = build_scope(sqlshape.parse(sql, dialect))
@@ -243,7 +263,7 @@ def _unproved(sql, dialect, unit, required):
             return missing
         estate = [_table_key(t, dialect) for t in unit['warehouse_tables']]
         where = scope.expression.args.get('where')
-        restrictions = [_selection(n, scope) for n in _conjuncts(where.this)] if where else []
+        restrictions = [part for node in _conjuncts(where.this) for part in _selection(node, scope)] if where else []
         group = scope.expression.args.get('group')
         grouped = [column_origin(_text_key(g), scope) for g in group.expressions] if group else []
         return [p['column'] for p in required

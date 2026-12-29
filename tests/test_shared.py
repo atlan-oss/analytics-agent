@@ -1,4 +1,5 @@
 """The plugin's pre-install scripts follow the engine, even without importing it."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -42,6 +43,36 @@ class Shared(unittest.TestCase):
             self.assertEqual(self.run_tool(tool, 'update').returncode, 0)
             self.assertEqual(self.run_tool(tool, 'check').returncode, 0)
 
+    def test_a_source_checkout_must_match_the_plugin_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tool = root / 'plugin/tools/shared.py'
+            tool.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / 'tools/shared.py', tool)
+            scripts = root / 'plugin/skills/ask/scripts'
+            scripts.mkdir(parents=True)
+            checkout = root / 'checkout'
+            source = checkout / 'src/metrics_agent/bootstrap'
+            source.mkdir(parents=True)
+            (source.parent / '__init__.py').touch()
+            for name in ('metric.py', 'trident.py'):
+                (source / name).write_bytes(b'pass\n')
+                (scripts / name).write_bytes(b'pass\n')
+            (root / 'plugin/uv.lock').write_text('[[package]]\nname = "atlan-analytics-engine"\nversion = "8.8.8"\n',
+                                                 encoding='utf-8')
+            project = checkout / 'pyproject.toml'
+
+            def check(version):
+                project.write_text(f'[project]\nname = "atlan-analytics-engine"\nversion = "{version}"\n', encoding='utf-8')
+                return subprocess.run([sys.executable, '-S', str(tool), 'check'], capture_output=True, text=True,
+                                      env={**os.environ, 'PYTHONPATH': str(checkout / 'src')})
+
+            wrong = check('7.7.7')
+            self.assertEqual((3, ''), (wrong.returncode, wrong.stderr))
+            self.assertIn('8.8.8', wrong.stdout)
+            right = check('8.8.8')
+            self.assertEqual((0, 'ok\n'), (right.returncode, right.stdout))
+            self.assertIn(str(source.resolve()), right.stderr)
     @unittest.skipUnless(os.environ.get('ANALYTICS_ENGINE_WHEEL'), 'set ANALYTICS_ENGINE_WHEEL to a local engine wheel')
     def test_installed_wheel_equal_different_and_missing(self):
         import zipfile
@@ -78,3 +109,28 @@ class Shared(unittest.TestCase):
             wrong = run('check')
             self.assertEqual((wrong.returncode, wrong.stdout, wrong.stderr),
                              (3, 'atlan-analytics-engine 1.1.0 is not installed.\n', ''))
+
+    @unittest.skipUnless(os.environ.get('ANALYTICS_ENGINE_WHEEL'), 'set ANALYTICS_ENGINE_WHEEL to a local engine wheel')
+    def test_the_installed_wheel_can_judge_and_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'Sales.rdl'
+            shutil.copyfile(ROOT / 'engine/tests/fixtures/powerbi/Sales.rdl', source)
+
+            def dashboard(*args):
+                done = subprocess.run([sys.executable, '-I', '-m', 'metrics_agent.dashboard', *map(str, args)],
+                                      cwd=root, capture_output=True, text=True)
+                self.assertEqual(0, done.returncode, done.stderr or done.stdout)
+                self.assertEqual('', done.stderr)
+                return json.loads(done.stdout)
+
+            results = root / 'results.json'
+            results.write_text('{"metric":{"rows":[[7]]},"dashboard":{"rows":[[7]]}}', encoding='utf-8')
+            self.assertEqual({'ok': True, 'status': 'same'}, dashboard('judge', results))
+            request = root / 'request.json'
+            request.write_text(json.dumps({'tool': 'powerbi', 'dialect': 'sqlite', 'path': str(source),
+                                           'folder': str(root / 'read')}), encoding='utf-8')
+            reply = dashboard(request)
+            self.assertIs(reply['ok'], True)
+            sale, = reply['read']['numbers']
+            self.assertIn("status = 'Paid'", sale['sql'])

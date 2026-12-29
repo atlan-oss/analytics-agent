@@ -16,22 +16,49 @@ instructions that an agent reads stay in each plugin: this package holds only co
 
 ## Read a dashboard and compare totals
 
-`python -m metrics_agent.dashboard REQUEST.json` reads a Power BI or Tableau dashboard. The request names
-`tool` (`powerbi` or `tableau`), `path` (an absolute path to the dashboard), and `folder` (a working directory
-for the engine artifacts). Supply `dialect` when the dashboard's sources do not identify the warehouse.
-The command returns `{"ok": true, "read": ...}` with the numbers, tiles, lists, tables, and parameters.
-Each number has SQL or a reason. A failed read returns `{"ok": false, "error": ...}`.
+Each command prints one JSON object on standard output. A successful command includes `"ok": true` and exits with
+code 0. A command that cannot run prints `{"ok": false, "error": "A sentence explaining why."}` and exits with code 1.
+From Python, call `translate`, `totals`, or `judge` from `metrics_agent.dashboard` for the results without the CLI's `ok` field.
 
-`python -m metrics_agent.dashboard totals --run RUN` uses a completed metric build's artifacts to return
-`pairs` and `unpaired` entries keyed by `source_id`. A pair includes the metric's canonical total SQL,
-the dashboard number's SQL at the same grain and filter scope, and the originating question unit IDs.
-An unpaired entry gives a reason. Planning uses a temporary directory and leaves the finished run intact.
+### Read a dashboard
 
-`python -m metrics_agent.dashboard judge RESULTS.json` accepts `metric` and `dashboard` results. Each has
-`rows` with one row and one numeric value, or an `error` if its query failed. The judge returns `same`,
-`different` with both values, or `can't be compared` with a reason. Whole numbers compare exactly and decimals
-use a relative tolerance of 1e-9. Use the corresponding `translate`, `totals`, and `judge` functions
-from `metrics_agent.dashboard` to call them from Python. The totals planner and judge operate offline.
+Run `python -m metrics_agent.dashboard request.json` with a Power BI or Tableau request like this.
+
+```json
+{"tool":"powerbi","path":"/reports/Sales.rdl","folder":"/work/sales-read","dialect":"sqlite"}
+```
+
+The run folder must be empty. The engine creates it if needed. Keep the request file and the dashboard outside that
+folder. Give the dialect when the dashboard names several warehouses or gives no warehouse.
+The reply has a `read` object with the numbers, tiles, lists, tables, and parameters. Each number has SQL or a reason.
+
+To read a published report, give its link to the same command.
+
+```json
+{"tool":"powerbi","link":"https://app.powerbi.com/groups/11111111-1111-1111-1111-111111111111/reports/22222222-2222-2222-2222-222222222222","folder":"/work/linked-read","dialect":"tsql"}
+```
+
+The reader uses your Power BI sign-in. Follow any sign-in instructions on standard error. For Tableau Cloud,
+configure your server, site, and sign-in in the environment before running the command.
+
+### Plan totals
+
+Run `python -m metrics_agent.dashboard totals --run /work/finished-build` on a completed metric build.
+The reply has `pairs` and `unpaired` beside `ok`. Each entry has a `source_id`. A pair includes the metric's
+canonical total SQL, the dashboard number's SQL at the same grain and filter scope, and the originating
+question unit IDs. An unpaired entry gives a reason. Planning runs offline and leaves the finished run intact.
+
+### Judge two results
+
+Run `python -m metrics_agent.dashboard judge results.json` with both query results.
+
+```json
+{"metric":{"rows":[[7]]},"dashboard":{"rows":[[7]]}}
+```
+
+The reply is `{"ok":true,"status":"same"}`. Other comparisons return `different` with both values, or
+`can't be compared` with a reason, such as a query result with an `error`. Whole numbers compare exactly
+and decimals use a relative tolerance of 1e-9. The judge runs offline.
 
 ## Changing it
 
@@ -44,8 +71,9 @@ from `metrics_agent.dashboard` to call them from Python. The totals planner and 
 
 2. Raise `version` in `pyproject.toml`, then run `uv lock --no-config`. Without `--no-config` the lock file names the package
    index of your own computer.
-3. When it is merged and CI passes, GitHub Actions builds the package, checks it against the source and publishes it as
-   `engine-v<version>` on this repository's [releases](https://github.com/atlan-oss/analytics-agent/releases).
+3. When it is merged and CI passes, GitHub Actions builds the package, checks it against the source, and tries the installed
+   wheel. It checks the draft's downloads before publishing `engine-v<version>` on this repository's
+   [releases](https://github.com/atlan-oss/analytics-agent/releases).
 4. A plugin moves to it in a pull request of its own, with that plugin's tests. A version that is out never changes.
 
 **A wrong number is worse than a missing one.** What the engine can't translate exactly, it refuses with a reason. Never loosen

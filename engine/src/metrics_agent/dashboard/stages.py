@@ -9,9 +9,7 @@ import re
 import subprocess
 import sys
 
-from metrics_agent import observe
-from metrics_agent.lib import redact, stage
-from metrics_agent.lib.required_filters import required_filter_holds
+from metrics_agent.lib import redact
 
 
 class Stopped(Exception):
@@ -22,8 +20,13 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def write(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+def write(path, value, *, exclusive=False):
+    content = json.dumps(value, ensure_ascii=False, indent=1) + "\n"
+    if exclusive:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(content)
+    else:
+        path.write_text(content, encoding="utf-8")
 
 
 def step(name, folder, *arguments, separate=False, aloud=False):
@@ -46,6 +49,9 @@ def step(name, folder, *arguments, separate=False, aloud=False):
 
 
 def local_step(name, argv):
+    from metrics_agent import observe
+    from metrics_agent.lib import stage
+
     module = importlib.import_module(f"metrics_agent.stages.{name}")
     parser = stage.parser(module.__doc__.splitlines()[0])
     if extra := getattr(module, "_extra", None):
@@ -67,6 +73,8 @@ def local_step(name, argv):
 
 
 def compile_questions(folder, *, separate=False):
+    from metrics_agent.lib.required_filters import required_filter_holds
+
     step("a3_translate", folder, separate=separate)
     compiled = read(folder / "bi_candidates.json")
     candidates = compiled["candidates"]

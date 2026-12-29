@@ -14,11 +14,11 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 from ast import literal_eval
 from email.parser import BytesParser
 from pathlib import Path
-from urllib.request import urlopen
 
 FOLDER, TAG = 'engine/', 'engine-v'
 PROJECT = FOLDER + 'pyproject.toml'
@@ -37,11 +37,6 @@ def gh(*arguments):
     if ran.returncode:
         raise Refused(f'gh {" ".join(arguments[:3])}: {ran.stderr.strip()}')
     return json.loads(ran.stdout) if arguments[1] == 'view' else ran.stdout
-
-
-def download(tag, name):
-    with urlopen(f'{DOWNLOADS}/{tag}/{name}', timeout=60) as answer:
-        return answer.read()
 
 
 def version_in(project):
@@ -145,7 +140,7 @@ def check(dist, root='.'):
     return f'{wheel.name} and {sdist.name} match the source: {len(source)} files.'
 
 
-def publish(dist, sha, root='.', run=gh, fetch=download):
+def publish(dist, sha, root='.', run=gh):
     number = version(root)
     tag, files = TAG + number, built(dist, root)
     found = released(tag, run)
@@ -159,13 +154,18 @@ def publish(dist, sha, root='.', run=gh, fetch=download):
         sums.write_bytes(receipt)
         run('release', 'create', tag, *map(str, [*files, sums]), '--draft', '--latest=false', '--target', sha, '--title', f'Analytics engine {number}',
             '--notes', "The code that Atlan's analytics plugins share. They download it themselves, so there is nothing to install here.")
+    with tempfile.TemporaryDirectory() as folder:
+        run('release', 'download', tag, '--dir', folder, *(word for path in (*files, sums) for word in ('--pattern', path.name)))
+        for path in (*files, sums):
+            downloaded = Path(folder) / path.name
+            if not downloaded.is_file() or downloaded.read_bytes() != (receipt if path == sums else path.read_bytes()):
+                if public:
+                    raise Refused(f'{tag} is already out. Its {path.name} differs from the build, and what is out is never replaced.')
+                raise Refused(f'What {tag} gives for {path.name} differs from the build.')
+    if not public:
         run('release', 'edit', tag, '--draft=false', '--latest=false')
-    for path in (*files, sums):
-        if fetch(tag, path.name) != (receipt if path == sums else path.read_bytes()):
-            if public:
-                raise Refused(f'{tag} is already out, and what is out is never replaced.')
-            raise Refused(f'What {tag} gives for {path.name} differs from the build.')
-    return f'Released {tag}. Plugins use:\n\n{DOWNLOADS}/{tag}/{files[0].name}\nsha256 {digests[files[0].name]}'
+    said = f'Checked {tag} against the build.' if public else f'Released {tag}.'
+    return f'{said} Plugins use:\n\n{DOWNLOADS}/{tag}/{files[0].name}\nsha256 {digests[files[0].name]}'
 
 
 def main(arguments):

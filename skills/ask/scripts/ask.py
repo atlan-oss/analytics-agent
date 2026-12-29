@@ -44,6 +44,8 @@ STATE_FOLDER = ".atlan-analytics"
 PLUGIN_FOLDER = Path(__file__).resolve().parents[3]
 SQLITE_ENDINGS = {".db", ".db3", ".sqlite", ".sqlite3"}
 CSV_ENDINGS = {".csv", ".tsv", ".txt"}
+BUILD_OPENS = {".duckdb": "a DuckDB database", **dict.fromkeys((".pbix", ".pbit", ".bim"), "a Power BI file"),
+               **dict.fromkeys((".twb", ".twbx", ".tds", ".tdsx"), "a Tableau file")}
 MAX_CSV_BYTES = 1_000_000_000
 MAX_MEMORY = 400_000_000  # Bytes that one query may use. A few old builds of SQLite ignore it.
 MAX_REPLY = 25_000  # Characters. Claude Code cuts a command's output at 30,000.
@@ -788,6 +790,11 @@ def opened(project):
     raise AskError("The data changed or moved after it was opened. Open it again: run `open` with its path.")
 
 
+def for_build(path):
+    return (f"{path.name} is {BUILD_OPENS[path.suffix.lower()]}. This command doesn't read those, but Analytics Agent does: load its `build` skill with "
+            "this file. The first time, it asks before it downloads the packages for that.")
+
+
 def find_files(names):
     """The files a person named, plus the CSV and Excel files directly inside any folder they named."""
     files, skipped = [], []
@@ -803,7 +810,8 @@ def find_files(names):
             usable = [item for item in inside if item.is_file() and not item.is_symlink()]
             older = [item for item in named if item.suffix.lower() in workbook.OTHER_FORMATS]
             if not usable:
-                raise CannotOpen(" ".join([f"There are no CSV or Excel files in {path}.", *map(workbook.refusal, older[:3])]), older,
+                others = [for_build(item) for item in named if item.suffix.lower() in BUILD_OPENS]
+                raise CannotOpen(" ".join([f"There are no CSV or Excel files in {path}.", *map(workbook.refusal, older[:3]), *others[:1]]), older,
                                  contains=sorted(os.listdir(path))[:20])
             files += usable
             skipped += [f"{item.name}: a link, not followed" for item in inside if item.is_symlink()] + list(map(workbook.refusal, older))
@@ -817,6 +825,8 @@ def find_files(names):
 
 def kind_of_files(files):
     for path in files:
+        if path.suffix.lower() in BUILD_OPENS:
+            raise CannotOpen(for_build(path), [path])
         if path.suffix.lower() not in SQLITE_ENDINGS | CSV_ENDINGS | workbook.ENDINGS:
             raise CannotOpen(f"{path.name} cannot be opened. Use a file ending in "
                              f"{', '.join(sorted(CSV_ENDINGS | workbook.ENDINGS | SQLITE_ENDINGS))}; save another spreadsheet as .xlsx.", [path])

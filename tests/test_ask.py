@@ -944,6 +944,20 @@ class ProjectFolderTest(AskCase):
         self.assertTrue(self.run_in(self.project, "open", str(self.write("first.csv", "id\n1\n")))["ok"])
         self.assertTrue(self.state.is_dir())
 
+    def test_a_file_that_build_opens_leads_there(self):
+        for name, kind in (("shop.duckdb", "DuckDB"), ("Sales.pbix", "Power BI"), ("Sales.pbit", "Power BI"), ("Sales.twbx", "Tableau")):
+            with self.subTest(name=name):
+                folder = self.folder / Path(name).suffix[1:]
+                folder.mkdir()
+                (folder / name).write_bytes(b"x")
+                for asked in (folder / name, folder):
+                    said = self.bad("open", asked)["error"]
+                    self.assertIn(name, said)
+                    self.assertIn(kind, said)
+                    self.assertIn("`build`", said)
+                    self.assertNotIn("save another spreadsheet", said)
+
+
 
 class DefinitionsTest(AskCase):
     def test_only_a_query_that_reads_can_be_kept(self):

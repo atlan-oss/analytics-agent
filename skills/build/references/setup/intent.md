@@ -335,7 +335,7 @@ file in their place. Suggest the numbers and let the person say how each one is 
 
 1. Say it in one line: "Nothing here shows how your team counts yet, so I'll suggest the numbers from your columns and you tell me what's right."
 2. Look at the tables they named: the columns, and the values of each status, type or flag. For a file, with [ask](../../../ask/SKILL.md)'s own reader:
-   `python3 "<the ask skill's folder>/scripts/ask.py" open <file>`, then the same with `run`. Not with `sqlite3` or another program: it asks the person each time, and not every computer has it.
+   `python3 "<ask-dir>/scripts/ask.py" open <file>`, then the same with `run` (`<ask-dir>` is the `ask` skill beside this one). Not with `sqlite3` or another program: it asks the person each time, and not every computer has it.
    For a warehouse, with the read-only query tool they chose. For a DuckDB file, with `PROJECT execute`. Nothing from other tables. One that a number needs, such as refunds for net revenue, is named with what it would add.
 3. Run each number you suggest there first. Show up to six numbers for what they want to answer, in one table: the name, how it's counted in plain words, and its value. Under it, only the choices
    that change a number ("Test orders are left out. They add up to more than all paid orders."). Ask once: "Is this how you count them? Tell me what to change."

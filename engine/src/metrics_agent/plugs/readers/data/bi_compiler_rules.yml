@@ -106,25 +106,45 @@ rules:
 
   - id: agg.stdev
     match: {aggregation: stdev}
-    emit: {template: "STDDEV_SAMP({0})"}
+    emit:
+      template: "STDDEV_SAMP({0})"
+      dialect_templates:
+        tsql: "STDEV({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: schema
 
   - id: agg.stdevp
     match: {aggregation: stdevp}
-    emit: {template: "STDDEV_POP({0})"}
+    emit:
+      template: "STDDEV_POP({0})"
+      dialect_templates:
+        tsql: "STDEVP({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: schema
 
   - id: agg.var
     match: {aggregation: var}
-    emit: {template: "VAR_SAMP({0})"}
+    emit:
+      template: "VAR_SAMP({0})"
+      dialect_templates:
+        tsql: "VAR({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: schema
 
   - id: agg.varp
     match: {aggregation: varp}
-    emit: {template: "VAR_POP({0})"}
+    emit:
+      template: "VAR_POP({0})"
+      dialect_templates:
+        tsql: "VARP({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: schema
 
@@ -285,18 +305,30 @@ rules:
     evidence: dax
   - id: dax.ln
     match: {language: dax, function: LN}
-    emit: {template: "LN({0})", raises_when: "COALESCE({0}, 0) <= 0"}
+    emit:
+      template: "LN({0})"
+      raises_when: "COALESCE({0}, 0) <= 0"
+      dialect_templates:
+        tsql: "LOG({0})"
     tier: stable
     evidence: dax
   - id: dax.log10
     match: {language: dax, function: LOG10}
-    emit: {template: "(LN({0}) / LN(10))", raises_when: "COALESCE({0}, 0) <= 0"}
+    emit:
+      template: "(LN({0}) / LN(10))"
+      raises_when: "COALESCE({0}, 0) <= 0"
+      dialect_templates:
+        tsql: "LOG10({0})"
     tier: stable
     evidence: dax
   - id: dax.log
     match: {language: dax, function: LOG}
-    emit: {template: "(LN({0}) / LN({1}))", defaults: {"1": "10"},
-           raises_when: "COALESCE({0}, 0) <= 0 OR COALESCE({1}, 0) <= 0 OR {1} = 1"}
+    emit:
+      template: "(LN({0}) / LN({1}))"
+      defaults: {"1": "10"}
+      raises_when: "COALESCE({0}, 0) <= 0 OR COALESCE({1}, 0) <= 0 OR {1} = 1"
+      dialect_templates:
+        tsql: "(LOG({0}) / LOG({1}))"
     tier: stable
     evidence: dax
     note: LOG(x[, base]), base 10 when left out.
@@ -345,14 +377,24 @@ rules:
 
   - id: dax.stdev_p
     match: {language: dax, function: STDEV.P}
-    emit: {template: "STDDEV_POP({0})"}
+    emit:
+      template: "STDDEV_POP({0})"
+      dialect_templates:
+        tsql: "STDEVP({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: dax
     note: the population form, blanks skipped; a visual's "Standard deviation" of a column
 
   - id: dax.var_p
     match: {language: dax, function: VAR.P}
-    emit: {template: "VAR_POP({0})"}
+    emit:
+      template: "VAR_POP({0})"
+      dialect_templates:
+        tsql: "VARP({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: dax
     note: the population form, blanks skipped; a visual's "Variance" of a column
@@ -471,7 +513,14 @@ rules:
   # name rather than handed to the warehouse.
   - id: dax.year
     match: {language: dax, function: YEAR}
-    emit: {template: "YEAR({0})", date_args: [0]}
+    emit:
+      template: "YEAR({0})"
+      date_args: [0]
+      dialect_templates:
+        postgres: "CAST(EXTRACT(YEAR FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(YEAR FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(YEAR FROM {0})"
+        sqlite: "CAST(STRFTIME('%Y', {0}) AS INTEGER)"
     tier: stable
     evidence: dax
 
@@ -529,19 +578,40 @@ rules:
 
   - id: dax.quarter
     match: {language: dax, function: QUARTER}
-    emit: {template: "QUARTER({0})"}
+    emit:
+      template: "QUARTER({0})"
+      dialect_templates:
+        postgres: "CAST(EXTRACT(QUARTER FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(QUARTER FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(QUARTER FROM {0})"
+        tsql: "DATEPART(quarter, {0})"
+        sqlite: "((CAST(STRFTIME('%m', {0}) AS INTEGER) + 2) / 3)"
     tier: stable
     evidence: dax
 
   - id: dax.month
     match: {language: dax, function: MONTH}
-    emit: {template: "MONTH({0})", date_args: [0]}
+    emit:
+      template: "MONTH({0})"
+      date_args: [0]
+      dialect_templates:
+        postgres: "CAST(EXTRACT(MONTH FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(MONTH FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(MONTH FROM {0})"
+        sqlite: "CAST(STRFTIME('%m', {0}) AS INTEGER)"
     tier: stable
     evidence: dax
 
   - id: dax.day
     match: {language: dax, function: DAY}
-    emit: {template: "DAY({0})", date_args: [0]}
+    emit:
+      template: "DAY({0})"
+      date_args: [0]
+      dialect_templates:
+        postgres: "CAST(EXTRACT(DAY FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(DAY FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(DAY FROM {0})"
+        sqlite: "CAST(STRFTIME('%d', {0}) AS INTEGER)"
     tier: stable
     evidence: dax
 
@@ -1128,6 +1198,8 @@ rules:
         a table of members; compiled only as the one filter of a CALCULATE over ALL /
         ALLSELECTED of the columns the visual groups by
       window_template: "NTH_VALUE({0}, {n}) OVER ({over})"
+    no_form:
+      tsql: no function that reads the n-th row of a group
     tier: stable
     evidence: dax
 
@@ -1284,19 +1356,29 @@ rules:
     match: {language: tableau-calc, function: CONTAINS}
     emit:
       template: "(POSITION({1} IN {0}) > 0)"
-      dialect_templates: {bigquery: "(STRPOS({0}, {1}) > 0)"}
+      dialect_templates:
+        bigquery: "(STRPOS({0}, {1}) > 0)"
+        tsql: "(CHARINDEX({1}, {0}) > 0)"
+        sqlite: "(INSTR({0}, {1}) > 0)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.startswith
     match: {language: tableau-calc, function: STARTSWITH}
     emit:
       template: "(POSITION({1} IN {0}) = 1)"
-      dialect_templates: {bigquery: "(STRPOS({0}, {1}) = 1)"}
+      dialect_templates:
+        bigquery: "(STRPOS({0}, {1}) = 1)"
+        tsql: "(CHARINDEX({1}, {0}) = 1)"
+        sqlite: "(INSTR({0}, {1}) = 1)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.endswith
     match: {language: tableau-calc, function: ENDSWITH}
-    emit: {template: "(RIGHT({0}, LENGTH({1})) = {1})"}
+    emit:
+      template: "(RIGHT({0}, LENGTH({1})) = {1})"
+      dialect_templates:
+        tsql: "(RIGHT({0}, LEN({1} + '.') - 1) = {1})"
+        sqlite: "(SUBSTR({0}, LENGTH({0}) - LENGTH({1}) + 1) = {1})"
     tier: stable
     evidence: tableau-calc
 
@@ -1734,22 +1816,42 @@ rules:
     evidence: tableau-calc
   - id: tableau.stdev
     match: {language: tableau-calc, function: STDEV}
-    emit: {template: "STDDEV_SAMP({0})"}
+    emit:
+      template: "STDDEV_SAMP({0})"
+      dialect_templates:
+        tsql: "STDEV({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: tableau-calc
   - id: tableau.stdevp
     match: {language: tableau-calc, function: STDEVP}
-    emit: {template: "STDDEV_POP({0})"}
+    emit:
+      template: "STDDEV_POP({0})"
+      dialect_templates:
+        tsql: "STDEVP({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: tableau-calc
   - id: tableau.var
     match: {language: tableau-calc, function: VAR}
-    emit: {template: "VAR_SAMP({0})"}
+    emit:
+      template: "VAR_SAMP({0})"
+      dialect_templates:
+        tsql: "VAR({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: tableau-calc
   - id: tableau.varp
     match: {language: tableau-calc, function: VARP}
-    emit: {template: "VAR_POP({0})"}
+    emit:
+      template: "VAR_POP({0})"
+      dialect_templates:
+        tsql: "VARP({0})"
+    no_form:
+      sqlite: no function for a standard deviation or a variance
     tier: stable
     evidence: tableau-calc
   - id: tableau.iif
@@ -1768,7 +1870,10 @@ rules:
     evidence: tableau-calc
   - id: tableau.ceiling
     match: {language: tableau-calc, function: CEILING}
-    emit: {template: "CEIL({0})"}
+    emit:
+      template: "CEIL({0})"
+      dialect_templates:
+        tsql: "CEILING({0})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.floor
@@ -1778,7 +1883,10 @@ rules:
     evidence: tableau-calc
   - id: tableau.power
     match: {language: tableau-calc, function: POWER}
-    emit: {template: "POWER({0}, {1})"}
+    emit:
+      template: "POWER({0}, {1})"
+      dialect_templates:
+        tsql: "POWER(CAST({0} AS FLOAT), {1})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.sqrt
@@ -1793,12 +1901,19 @@ rules:
     evidence: tableau-calc
   - id: tableau.ln
     match: {language: tableau-calc, function: LN}
-    emit: {template: "LN({0})"}
+    emit:
+      template: "LN({0})"
+      dialect_templates:
+        tsql: "LOG({0})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.log
     match: {language: tableau-calc, function: LOG}
-    emit: {template: "(LN({0}) / LN({1}))", defaults: {"1": "10"}}
+    emit:
+      template: "(LN({0}) / LN({1}))"
+      defaults: {"1": "10"}
+      dialect_templates:
+        tsql: "(LOG({0}) / LOG({1}))"
     tier: stable
     evidence: tableau-calc
     note: LOG(x[, base]), base 10 when left out; SQL puts the base first.
@@ -1834,17 +1949,26 @@ rules:
     evidence: tableau-calc
   - id: tableau.len
     match: {language: tableau-calc, function: LEN}
-    emit: {template: "LENGTH({0})"}
+    emit:
+      template: "LENGTH({0})"
+      dialect_templates:
+        tsql: "(LEN({0} + '.') - 1)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.left
     match: {language: tableau-calc, function: LEFT}
-    emit: {template: "LEFT({0}, {1})"}
+    emit:
+      template: "LEFT({0}, {1})"
+      dialect_templates:
+        sqlite: "SUBSTR({0}, 1, {1})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.right
     match: {language: tableau-calc, function: RIGHT}
-    emit: {template: "RIGHT({0}, {1})"}
+    emit:
+      template: "RIGHT({0}, {1})"
+      dialect_templates:
+        sqlite: "SUBSTR({0}, MAX(LENGTH({0}) - {1}, 0) + 1)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.replace
@@ -1854,19 +1978,34 @@ rules:
     evidence: tableau-calc
   - id: tableau.find
     match: {language: tableau-calc, function: FIND}
-    emit: {template: "POSITION({1} IN {0})"}
+    emit:
+      template: "POSITION({1} IN {0})"
+      dialect_templates:
+        bigquery: "STRPOS({0}, {1})"
+        tsql: "CHARINDEX({1}, {0})"
+        sqlite: "INSTR({0}, {1})"
     tier: stable
     evidence: tableau-calc
     note: 0 when not found, as in the calc language; a start position is refused (the template places two arguments).
   - id: tableau.int
     match: {language: tableau-calc, function: INT}
-    emit: {template: "TRUNC({0})"}
+    emit:
+      template: "TRUNC({0})"
+      dialect_templates:
+        tsql: "CAST({0} AS BIGINT)"
+        sqlite: "CAST({0} AS INTEGER)"
     tier: stable
     evidence: tableau-calc
     note: INT truncates toward zero.
   - id: tableau.float
     match: {language: tableau-calc, function: FLOAT}
-    emit: {template: "CAST({0} AS DOUBLE)"}
+    emit:
+      template: "CAST({0} AS DOUBLE)"
+      dialect_templates:
+        postgres: "CAST({0} AS DOUBLE PRECISION)"
+        redshift: "CAST({0} AS DOUBLE PRECISION)"
+        bigquery: "CAST({0} AS FLOAT64)"
+        tsql: "CAST({0} AS FLOAT)"
     tier: stable
     evidence: tableau-calc
   # DAX's DATEDIFF(start, end, interval): the interval boundaries crossed from start to end, as
@@ -1929,6 +2068,7 @@ rules:
       ignore_args: true
       dialect_templates:
         tsql: "CAST(GETDATE() AS DATE)"
+        sqlite: "DATE('now', 'localtime')"
     tier: stable
     evidence: tableau-calc
   - id: tableau.now
@@ -1943,6 +2083,7 @@ rules:
         databricks: "CAST(current_timestamp() AS TIMESTAMP)"
         bigquery: "CURRENT_DATETIME()"
         tsql: "CAST(SYSDATETIME() AS DATETIME2)"
+        sqlite: "DATETIME('now', 'localtime')"
     tier: stable
     evidence: tableau-calc
 
@@ -2053,22 +2194,47 @@ rules:
   # meaning. WEEK counts from the data source's start of week (`engine.tableau_week`).
   - id: tableau.year
     match: {language: tableau-calc, function: YEAR}
-    emit: {template: "YEAR({0})"}
+    emit:
+      template: "YEAR({0})"
+      dialect_templates:
+        postgres: "CAST(EXTRACT(YEAR FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(YEAR FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(YEAR FROM {0})"
+        sqlite: "CAST(STRFTIME('%Y', {0}) AS INTEGER)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.quarter
     match: {language: tableau-calc, function: QUARTER}
-    emit: {template: "QUARTER({0})"}
+    emit:
+      template: "QUARTER({0})"
+      dialect_templates:
+        postgres: "CAST(EXTRACT(QUARTER FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(QUARTER FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(QUARTER FROM {0})"
+        tsql: "DATEPART(quarter, {0})"
+        sqlite: "((CAST(STRFTIME('%m', {0}) AS INTEGER) + 2) / 3)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.month
     match: {language: tableau-calc, function: MONTH}
-    emit: {template: "MONTH({0})"}
+    emit:
+      template: "MONTH({0})"
+      dialect_templates:
+        postgres: "CAST(EXTRACT(MONTH FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(MONTH FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(MONTH FROM {0})"
+        sqlite: "CAST(STRFTIME('%m', {0}) AS INTEGER)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.day
     match: {language: tableau-calc, function: DAY}
-    emit: {template: "DAY({0})"}
+    emit:
+      template: "DAY({0})"
+      dialect_templates:
+        postgres: "CAST(EXTRACT(DAY FROM {0}) AS INTEGER)"
+        redshift: "CAST(EXTRACT(DAY FROM {0}) AS INTEGER)"
+        bigquery: "EXTRACT(DAY FROM {0})"
+        sqlite: "CAST(STRFTIME('%d', {0}) AS INTEGER)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.week
@@ -2139,12 +2305,19 @@ rules:
     evidence: tableau-calc
   - id: tableau.date
     match: {language: tableau-calc, function: DATE}
-    emit: {template: "CAST({0} AS DATE)"}
+    emit:
+      template: "CAST({0} AS DATE)"
+      dialect_templates:
+        sqlite: "DATE({0})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.datetime
     match: {language: tableau-calc, function: DATETIME}
-    emit: {template: "CAST({0} AS TIMESTAMP)"}
+    emit:
+      template: "CAST({0} AS TIMESTAMP)"
+      dialect_templates:
+        tsql: "CAST({0} AS DATETIME2)"
+        sqlite: "DATETIME({0})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.isdate
@@ -2225,7 +2398,15 @@ rules:
     evidence: tableau-calc
   - id: tableau.mid
     match: {language: tableau-calc, function: MID}
-    emit: {template: "SUBSTR({0}, {1}, {2})", by_arity: {"2": "SUBSTR({0}, {1})"}}
+    emit:
+      template: "SUBSTR({0}, {1}, {2})"
+      by_arity: {"2": "SUBSTR({0}, {1})"}
+      dialect_templates:
+        redshift: "SUBSTRING({0}, {1}, {2})"
+        tsql: "SUBSTRING({0}, {1}, {2})"
+      dialect_by_arity:
+        redshift: {"2": "SUBSTRING({0}, {1}, LENGTH({0}))"}
+        tsql: {"2": "SUBSTRING({0}, {1}, LEN({0} + '.'))"}
     tier: stable
     evidence: tableau-calc
   - id: tableau.regexp_match
@@ -2303,17 +2484,28 @@ rules:
     evidence: tableau-calc
   - id: tableau.char
     match: {language: tableau-calc, function: CHAR}
-    emit: {template: "CHR({0})"}
+    emit:
+      template: "CHR({0})"
+      dialect_templates:
+        tsql: "NCHAR({0})"
+        sqlite: "CHAR({0})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.ascii
     match: {language: tableau-calc, function: ASCII}
-    emit: {template: "ASCII({0})"}
+    emit:
+      template: "ASCII({0})"
+      dialect_templates:
+        sqlite: "UNICODE({0})"
     tier: stable
     evidence: tableau-calc
   - id: tableau.space
     match: {language: tableau-calc, function: SPACE}
-    emit: {template: "REPEAT(' ', {0})"}
+    emit:
+      template: "REPEAT(' ', {0})"
+      dialect_templates:
+        tsql: "SPACE({0})"
+        sqlite: "PRINTF('%*s', {0}, '')"
     tier: stable
     evidence: tableau-calc
 
@@ -2321,17 +2513,27 @@ rules:
   # are NULL when either is (a single argument is the aggregate).
   - id: tableau.div
     match: {language: tableau-calc, function: DIV}
-    emit: {template: "CAST(TRUNC({0} / NULLIF({1}, 0)) AS BIGINT)"}
+    emit:
+      template: "CAST(TRUNC({0} / NULLIF({1}, 0)) AS BIGINT)"
+      dialect_templates:
+        tsql: "CAST({0} / NULLIF({1}, 0) AS BIGINT)"
+        sqlite: "CAST({0} / NULLIF({1}, 0) AS INTEGER)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.square
     match: {language: tableau-calc, function: SQUARE}
-    emit: {template: "POWER({0}, 2)"}
+    emit:
+      template: "POWER({0}, 2)"
+      dialect_templates:
+        tsql: "POWER(CAST({0} AS FLOAT), 2)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.power_operator
     match: {language: tableau-calc, function: "^"}
-    emit: {template: "POWER({0}, {1})"}
+    emit:
+      template: "POWER({0}, {1})"
+      dialect_templates:
+        tsql: "POWER(CAST({0} AS FLOAT), {1})"
     tier: stable
     evidence: tableau-calc
   # ATTR: the one value of the rows, or '*' when they hold several (checked live: '*' is what

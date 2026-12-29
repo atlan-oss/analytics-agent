@@ -46,7 +46,7 @@ that warehouse. A construct with no form in that dialect is refused by name.
 """
 from __future__ import annotations
 
-from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
+from metrics_agent.plugs.readers.numeric_sql import aggregate, day, moment, quotient
 
 import datetime as _dt
 import functools
@@ -2038,9 +2038,9 @@ def _sql_literal(v: Any, dialect: str | None) -> str:
     if isinstance(v, str):
         return _quote_text(v, dialect)
     if isinstance(v, _dt.datetime):
-        return f"CAST('{v.isoformat(sep=' ')}' AS TIMESTAMP)"
+        return moment(v.isoformat(sep=" "), dialect)
     if isinstance(v, _dt.date):
-        return f"CAST('{v.isoformat()}' AS DATE)"
+        return day(v.isoformat(), dialect)
     raise Refused("Value.NativeQuery binds a value with no SQL literal", hard=True)
 
 
@@ -2228,9 +2228,9 @@ class _ExprCompiler:
         if isinstance(v, str):
             return _quote_text(v, self.dialect), "text"
         if isinstance(v, _dt.datetime):
-            return f"CAST('{v.isoformat(sep=' ')}' AS TIMESTAMP)", "datetime"
+            return moment(v.isoformat(sep=" "), self.dialect), "datetime"
         if isinstance(v, _dt.date):
-            return f"CAST('{v.isoformat()}' AS DATE)", "date"
+            return day(v.isoformat(), self.dialect), "date"
         raise Refused("a value with no SQL literal")
 
     def c(self, node: tuple) -> tuple[str, str | None]:

@@ -6,7 +6,7 @@ from __future__ import annotations
 import contextvars
 import re
 from typing import Any
-from metrics_agent.plugs.readers.numeric_sql import quotient
+from metrics_agent.plugs.readers.numeric_sql import as_text, quotient
 from metrics_agent.lib import declared as _declared
 from metrics_agent.lib import slugs
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
@@ -2142,7 +2142,7 @@ def _labelled(expr: str, labels: list[dict], dialect: str | None) -> str:
         whens.append(f"WHEN {test} THEN {_quote(str(lab.get('label') or ''), dialect)}")
     numeric = any(lab.get("value") is not None and _NUM_LIT.fullmatch(str(lab["value"]))
                   for lab in labels)
-    rest = f"CAST({expr} AS VARCHAR)" if numeric else expr
+    rest = as_text(expr, dialect) if numeric else expr
     return "CASE " + " ".join(whens) + f" ELSE {rest} END"
 
 

@@ -59,6 +59,13 @@ class RuleError(ValueError):
     """A rule table or a proposed row that cannot be trusted. Never softened."""
 
 
+def _has_form(row: dict, dialect: str) -> bool:
+    """Whether a row can be written for a database: it is one of `dialects`, where the row lists
+    them, and not one that `no_form` names."""
+    d, allowed = str(dialect or "").lower(), row.get("dialects")
+    return not d or (not allowed or d in [str(x).lower() for x in allowed]) and d not in (row.get("no_form") or {})
+
+
 class Rules:
     """A loaded rule table, indexed the three ways the compiler asks."""
 
@@ -85,10 +92,7 @@ class Rules:
         r = self._fn.get((str(language or "").lower(), str(name).upper()))
         if r is None:
             return None
-        allowed = r.get("dialects")
-        if allowed and dialect and dialect.lower() not in [d.lower() for d in allowed]:
-            return None
-        return r
+        return r if _has_form(r, dialect) else None
 
     def aggregation(self, name: str) -> dict | None:
         return self._agg.get(str(name).lower())
@@ -97,10 +101,7 @@ class Rules:
         r = self._op.get(str(name).lower())
         if r is None:
             return None
-        allowed = r.get("dialects")
-        if allowed and dialect and dialect.lower() not in [d.lower() for d in allowed]:
-            return None
-        return r
+        return r if _has_form(r, dialect) else None
 
     def viewer_placeholder(self, of: str, dialect: str) -> str | None:
         """The bind placeholder a statement in `dialect` carries for the viewing user's `of`

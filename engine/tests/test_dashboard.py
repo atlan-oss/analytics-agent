@@ -10,12 +10,14 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import plain_pytest  # noqa: F401  this copy's engine, or a skip where its packages are missing
 from packages import environment
-from power_bi_project import compares, is_in, limit, measure, project, there, top, visual
+from power_bi_project import compares, is_in, limit, measure, project, table_of, there, top, visual
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures'
 
@@ -80,8 +82,8 @@ class Dashboards(unittest.TestCase):
         """Read one dashboard: each tile's title and its SQL."""
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder).resolve()
-            got = self.read(folder, dashboard(folder), vendor)
-            report = json.loads((folder / 'a3_compile_report.json').read_text(encoding='utf-8'))
+            got = self.read(folder / 'run', dashboard(folder), vendor)
+            report = json.loads((folder / 'run/a3_compile_report.json').read_text(encoding='utf-8'))
             self.assertEqual((report['partial'], report['gaps']), (0, []))
             # The numbers are also asked without their breakdown. Those are number::1 and so on, and are not tiles.
             self.assertEqual({tile['grade'] for tile in report['quality']['widgets'] if '::number::' not in tile['unit_id']}, {'exact'})
@@ -98,7 +100,7 @@ class Dashboards(unittest.TestCase):
             folder = Path(directory)
             request = folder / 'request.json'
             request.write_text(json.dumps({'path': str(FIXTURES / 'powerbi/Sales.rdl'), 'tool': 'powerbi',
-                                           'dialect': 'sqlite', 'folder': str(folder)}), encoding='utf-8')
+                                           'dialect': 'sqlite', 'folder': str(folder / 'run')}), encoding='utf-8')
             done = subprocess.run([sys.executable, '-m', 'metrics_agent.dashboard', str(request)],
                                   capture_output=True, text=True, check=True, env=environment())
             self.assertEqual('', done.stderr)
@@ -109,7 +111,7 @@ class Dashboards(unittest.TestCase):
     def test_drillthrough_without_a_member_is_held(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            got = self.read(folder, drill_report(folder / 'crew.pbit'))
+            got = self.read(folder / 'run', drill_report(folder / 'crew.pbit'))
         self.assertEqual([[], [{'column': 'crew_name', 'table': 'WORK_COST', 'op': 'one'}]],
                          [n['filters'] for n in got['numbers'][:2]])
         for tile in got['tiles'][:2]:
@@ -237,10 +239,93 @@ FROM site.orders o"""
             model = source / 'Shop.SemanticModel/model.bim'
             model.write_text(model.read_text(encoding='utf-8').replace('SUM(Orders[amount])', 'MAX(Orders[amount])'),
                              encoding='utf-8')
-            after, = self.read(folder / 'run', source)['numbers']
+            after, = self.read(folder / 'second-run', source)['numbers']
         self.assertEqual(before['id'], after['id'])
         self.assertIn('SUM(', before['sql'])
         self.assertIn('MAX(', after['sql'])
+
+    def test_a_read_leaves_an_occupied_folder_untouched(self):
+        from metrics_agent.dashboard.stages import Stopped
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = FIXTURES / 'powerbi/Sales.rdl'
+            foreign, finished = folder / 'foreign', folder / 'finished'
+            foreign.mkdir()
+            (foreign / '.other-run').write_text('another run', encoding='utf-8')
+            self.read(finished, source)
+            for run in (foreign, finished):
+                before = {p.relative_to(run): p.read_bytes() for p in run.rglob('*') if p.is_file()}
+                with self.assertRaisesRegex(Stopped, 'empty'):
+                    self.read(run, folder / 'missing.rdl')
+                self.assertEqual(before, {p.relative_to(run): p.read_bytes() for p in run.rglob('*') if p.is_file()})
+
+    def test_warehouse_inference_asks_when_sources_disagree(self):
+        from metrics_agent.dashboard.stages import Stopped
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / 'multiple.twb'
+            source.write_text("""<workbook><datasources>
+  <datasource name="A">
+    <connection class='postgres'><relation type="table" table="[A]"/></connection>
+    <column name="[Amount]" datatype="real" role="measure" type="quantitative"/>
+    <column name="[Sales]" datatype="real" role="measure" type="quantitative">
+      <calculation class="tableau" formula="SUM([Amount])"/>
+    </column>
+  </datasource>
+  <datasource name="B">
+    <connection class="federated">
+      <named-connections><named-connection name="warehouse"><connection class="snowflake"/></named-connection></named-connections>
+      <relation type="table" table="[B]" connection="warehouse"/>
+    </connection>
+  </datasource>
+</datasources></workbook>""", encoding='utf-8')
+            with self.assertRaisesRegex(Stopped, r'(?=.*dialect)(?=.*postgres)(?=.*snowflake)'):
+                self.read(folder / 'inferred', source, 'tableau', None)
+            with patch('metrics_agent.dashboard.reading.warehouse_of', side_effect=AssertionError('dialect supplied')):
+                self.assertEqual('tableau', self.read(folder / 'explicit', source, 'tableau')['tool'])
+
+    def test_numbers_keep_filters_on_different_tables_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            tiles = [visual('Sales', filters=[limit('region', is_in('region', "'N'"), table=table)])
+                     for table in ('Buyers', 'Sellers', 'Buyers')]
+            source = project(folder / 'shop', tiles, {'buyer_id': 'int64', 'seller_id': 'int64', 'amount': 'double'},
+                             {'Sales': 'SUM(Orders[amount])'})
+            path = source / 'Shop.SemanticModel/model.bim'
+            model = json.loads(path.read_text(encoding='utf-8'))
+            for table in ('Buyers', 'Sellers'):
+                model['model']['tables'].append(table_of(table, {'id': 'int64', 'region': 'string'}, {}, True))
+                model['model']['relationships'].append({
+                    'name': table, 'fromTable': 'Orders', 'fromColumn': f'{table[:-1].lower()}_id',
+                    'toTable': table, 'toColumn': 'id'})
+            path.write_text(json.dumps(model), encoding='utf-8')
+            got = self.read(folder / 'run', source)
+            buyers = [{'id': 1, 'region': 'N'}, {'id': 2, 'region': 'S'}]
+            sellers = [{'id': 1, 'region': 'S'}, {'id': 2, 'region': 'N'}]
+            orders = [{'buyer_id': 1, 'seller_id': 1, 'amount': 7}, {'buyer_id': 2, 'seller_id': 2, 'amount': 14}]
+            with closing(database('site', {'buyers': buyers, 'sellers': sellers, 'orders': orders})) as con:
+                selected = [(n['id'], n['name'], n['filters'][0]['table'], con.execute(n['sql']).fetchone()[0])
+                            for n in got['numbers']]
+            self.assertEqual([('n1', 'Sales', 'Buyers', 7),
+                              ('n2', 'Sales', 'Sellers', 14)], selected)
+            self.assertEqual([[selected[i][0]] for i in (0, 1, 0)], [t['numbers'] for t in got['tiles']])
+
+    def test_repeated_measure_dependencies_are_followed_once(self):
+        program = """
+from metrics_agent.dashboard.questions import cannot_reach
+measures = [{'name': 'M0', 'formula': 'SUM(Orders[amount])'}]
+for i in range(1, 41):
+    measures.append({'name': f'M{i}', 'formula': f'[M{i-1}] + [M{i-1}]'})
+unit = {'unit_id': 'sales', 'measures': [measures[-1]], 'disconnected_filters': [
+    {'table': 'Orders', 'column': 'region'}, {'table': 'Other', 'column': 'region'}]}
+assert cannot_reach({'measures': measures}, [unit]) == {('sales', 'M40'): {('Other', 'region')}}
+"""
+        start = time.monotonic()
+        subprocess.run([sys.executable, '-c', program], capture_output=True, check=True,
+                       env=environment(), timeout=2)
+        self.assertLess(time.monotonic() - start, 1)
 
     def answers(self, tiles, con):
         """One value for a card, one value per group for a chart."""

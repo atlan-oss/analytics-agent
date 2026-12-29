@@ -1,6 +1,7 @@
 """The release flow: notes decide the version, a pull request sets it on main, and merging that one releases it."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -536,14 +537,27 @@ class ThisRepository(unittest.TestCase):
         self.assertEqual(f'  push:\n    branches: [main]\n    paths: [{release.MANIFEST}, {release.engine.PROJECT}]', self.starts_on('publish'))
 
     def test_the_workflow_publishes_the_plugin_commit_that_is_due(self):
-        publish = self.workflow('publish').split('\n  publish:\n')[1].split('\n\n')[0]
+        workflow = self.workflow('publish')
+        publish = workflow.split('\n  publish:\n')[1].split('\n\n')[0]
         self.assertIn('release.py publish "$SHA"', publish)
         self.assertIn('SHA: ${{ needs.due.outputs.plugin }}', publish)
+        for job in re.split(r'^  [\w-]+:\n', workflow.split('\njobs:\n', 1)[1], flags=re.M):
+            if 'contents: write' in job:
+                self.assertRegex(job, r'ref: \$\{\{ needs\.due\.outputs\.(plugin|engine) \}\}')
+        self.assertIn('ref: main', workflow.split('\n  due:\n')[1].split('\n\n')[0])
 
     def test_the_workflow_checks_the_downloaded_engine_before_publishing(self):
         publish = self.workflow('publish').split('\n  publish-engine:\n')[1]
         self.assertIn('ref: ${{ needs.due.outputs.engine }}', publish)
         self.assertRegex(publish, r'(?s)actions/download-artifact@.*release_engine\.py check dist\n.*release_engine\.py publish dist')
+
+    def test_the_built_wheel_is_installed_and_tried_before_it_can_be_published(self):
+        workflow = self.workflow('publish')
+        build = workflow.split('\n  build-engine:\n')[1].split('\n  publish-engine:\n')[0]
+        self.assertRegex(build, r'(?s)hatchling build.*uv export --frozen.*uv venv.*uv pip install.*ANALYTICS_ENGINE_WHEEL=.*test_shared\.py.*actions/upload-artifact@')
+        self.assertIn('needs: [due, build-engine]', workflow.split('\n  publish-engine:\n')[1])
+        for action in re.findall(r'uses: (\S+)', workflow):
+            self.assertRegex(action, r'@[0-9a-f]{40}$')
 
     def test_the_button_prepares_and_never_publishes(self):
         self.assertTrue(self.starts_on('prepare-release').startswith('  workflow_dispatch:'))

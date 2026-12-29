@@ -19,8 +19,21 @@ class Shown(unittest.TestCase):
     def test_whole_numbers_are_the_same_only_when_they_are_equal(self):
         self.check((1_000_000_001, 1_000_000_000, False), ('1203456', 1203457, False), (1203456.0, 1203456, True), (.1 + .2, .3, True))
 
-    def test_a_comma_can_be_either_mark(self):
-        self.check((1234, '1,234', True), (1.234, '1,234', True), (1235, '1,234', False))
+    def test_only_the_english_reading_is_certain_without_a_mark(self):
+        self.check((1234, '1,234', True), (1.234, '1,234', None), (1235, '1,234', False),
+                   (1.234, '1.234', True), (1234, '1.234', None), (1235, '1.234', False))
+        self.assertIs(shown.agrees(1.234, '1,234', mark=','), True)
+        self.assertIs(shown.agrees(1234, '1.234', mark=shown.decimal_mark(['1.234', '2,50'])), True)
+        self.assertIs(shown.agrees(1.234, '1.234', mark=','), False)
+        self.check((.005, '0.5%', True), (.5, '0.5%', None), (50, '50%', True))
+
+    def test_plainly_keeps_every_digit_of_a_whole_number(self):
+        self.assertEqual(shown.plainly(9007199254740993), '9,007,199,254,740,993')
+        self.assertEqual(shown.plainly(9007199254740993, '0%'), '900,719,925,474,099,300%')
+
+    def test_a_comma_in_pounds_or_dollars_is_for_thousands(self):
+        """With a point it stays open: $1.234 is a thousand and more in Chile."""
+        self.check((118681, '£118,681', True), (118.681, '£118,681', False), (1234, '$1.234', None), (1234, '€1,234', True), (1.234, '€1,234', None))
 
     def test_digits_that_a_warehouse_left_out_are_no_difference(self):
         """SQL Server writes a float with six digits, also when it is a whole number."""

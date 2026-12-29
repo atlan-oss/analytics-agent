@@ -51,7 +51,7 @@ class Release(unittest.TestCase):
         self.wheel = self.dist / f'atlan_analytics_engine-{VERSION}-py3-none-any.whl'
         self.sdist = self.dist / f'atlan_analytics_engine-{VERSION}.tar.gz'
         self.build()
-        self.online, self.calls = {}, []
+        self.online, self.calls, self.download = {}, [], lambda whole: whole
 
     def write(self, name, text):
         path = self.root / name
@@ -98,16 +98,19 @@ class Release(unittest.TestCase):
         elif kind == 'create':
             files = [Path(name) for name in arguments[3:] if (self.root / name).is_file()]
             self.online[tag] = {'isDraft': '--draft' in arguments, 'files': {path.name: path.read_bytes() for path in files}}
+        elif kind == 'download':
+            args = list(arguments[3:])
+            target = Path(args[args.index('--dir') + 1])
+            for i, arg in enumerate(args):
+                if arg == '--pattern':
+                    name = args[i + 1]
+                    (target / name).write_bytes(self.download(self.online[tag]['files'][name]))
         elif kind == 'edit':
             self.online[tag]['isDraft'] = False
         return ''
 
-    def fetch(self, tag, name):
-        self.assertFalse(self.online[tag]['isDraft'], 'a draft can not be downloaded')
-        return self.online[tag]['files'][name]
-
     def publish(self):
-        return engine.publish(self.dist, 'c' * 40, self.root, self.run_gh, self.fetch)
+        return engine.publish(self.dist, 'c' * 40, self.root, self.run_gh)
 
     def refused(self, word, action):
         with self.assertRaisesRegex(engine.Refused, word):
@@ -160,11 +163,11 @@ class Publishing(Release):
         self.assertEqual({self.wheel.name, self.sdist.name, 'SHA256SUMS'}, set(made['files']))
         self.assertIn(f'{digest}  {self.wheel.name}', made['files']['SHA256SUMS'].decode())
         self.assertIn(digest, said)
-        self.assertEqual(['view', 'create', 'edit'], [call[1] for call in self.calls])
+        self.assertEqual(['view', 'create', 'download', 'edit'], [call[1] for call in self.calls])
 
     def test_it_is_never_the_latest_release_of_the_plugin(self):
         self.publish()
-        for call in self.calls[1:]:
+        for call in self.calls[1::2]:
             self.assertIn('--latest=false', call)
 
     def test_one_that_stopped_halfway_is_made_again(self):
@@ -176,26 +179,30 @@ class Publishing(Release):
         self.publish()
         before = dict(self.online[f'engine-v{VERSION}']['files'])
         self.build(extra={'src/metrics_agent/__init__.py': 'x = 2\n'})
-        self.refused('already out', self.publish)
+        self.refused('already out.*differs.*never replaced', self.publish)
         self.assertEqual(before, self.online[f'engine-v{VERSION}']['files'])
+        self.assertEqual(['view', 'download'], [call[1] for call in self.calls[-2:]])
 
     def test_a_download_that_differs_is_reported(self):
-        fetch, self.fetch = self.fetch, lambda tag, name: fetch(tag, name) + b'x'
+        self.download = lambda whole: whole + b'x'
         self.refused('differs', self.publish)
+        self.assertTrue(self.online[f'engine-v{VERSION}']['isDraft'])
+        self.assertNotIn('edit', [call[1] for call in self.calls])
 
     def test_a_failed_download_check_can_be_run_again(self):
-        fetch = self.fetch
+        download = self.download
 
-        def fail_once(tag, name):
-            self.fetch = fetch
+        def fail_once(whole):
+            self.download = download
             raise TimeoutError('download timed out')
 
-        self.fetch = fail_once
+        self.download = fail_once
         with self.assertRaises(TimeoutError):
             self.publish()
         (self.dist / 'SHA256SUMS').unlink()
         self.assertIn(f'Released engine-v{VERSION}', self.publish())
-        self.assertEqual(['view', 'create', 'edit', 'view'], [call[1] for call in self.calls])
+        self.assertEqual(['view', 'create', 'download', 'view', 'delete', 'create', 'download', 'edit'],
+                         [call[1] for call in self.calls])
 
 
 @unittest.skipUnless((ROOT / 'engine').is_dir(), 'the engine is only on main')

@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Atlan Pte. Ltd.
 """Read one dashboard into its numbers, tiles and lists."""
-import re
-import zipfile
 from pathlib import Path
 
 from metrics_agent import observe
@@ -27,17 +25,6 @@ def settings(request, dialect):
             "inputs": {"history": [], "schema": [], "bi": [reader], "sql_check": None}, "witness_mode": "parse", "publish": ["files"], "observers": []}
 
 
-def connections_in(workbook):
-    """The kinds of connection that a Tableau workbook names. The engine only passes on that there are several."""
-    path = Path(workbook)
-    if path.suffix == ".twbx":
-        with zipfile.ZipFile(path) as packed:
-            text = b" ".join(packed.read(name) for name in packed.namelist() if name.endswith(".twb"))
-    else:
-        text = path.read_bytes() if path.suffix == ".twb" else b""
-    return " ".join(re.findall(r"<connection [^>]*?class='([\w.-]+)'", text.decode("utf-8", "replace")))
-
-
 def refused_access(folder):
     """What the sign-in may not read, and whom to ask for it. The rest of the dashboard is read all the same."""
     path = folder / "access_report.json"
@@ -49,19 +36,37 @@ def refused_access(folder):
 
 
 def warehouse_of(facts):
-    """The warehouse that the dashboard's own tables name."""
-    named = " ".join(str((table.get("source_lineage") or {}).get(field) or "") for table in facts["tables"]
-                     for field in ("connection", "raw_expression"))
-    named = f"{named} {connections_in(facts['source_file'])}".lower()
-    found = [dialect for word, dialect in WAREHOUSES if word in named]
-    return found[0] if found else None
+    """Ask for the dialect when the dashboard names no warehouse or several."""
+    lineage = [table.get("source_lineage") or {} for table in facts["tables"]]
+    named = [str(table.get("connection") or "").lower() for table in lineage]
+    if facts["vendor"] == "tableau":
+        if "federated" in named:
+            from metrics_agent.plugs.readers.tableau import _live_connections, _roots
+
+            named.extend((connection.get("class") or "").lower()
+                         for _, root in _roots(Path(facts["source_file"])) for source in root.iter("datasource")
+                         for connection in _live_connections(source))
+    else:
+        named.extend(str(table.get("raw_expression") or "").lower() for table in lineage)
+    found = sorted({dialect for word, dialect in WAREHOUSES if any(word in kind for kind in named)})
+    if len(found) != 1:
+        reason = ("The dashboard names several warehouses (" + ", ".join(found) + ")." if found else
+                  "The dashboard doesn't say which warehouse its tables are in.")
+        raise Stopped(reason + " Send its dialect, such as snowflake or databricks.")
+    return found[0]
 
 
 def translate(request):
     folder = Path(request["folder"]).expanduser().resolve()
     folder.mkdir(parents=True, exist_ok=True)
+    occupied = "Use an empty folder to read the dashboard."
+    if any(folder.iterdir()):
+        raise Stopped(occupied)
     config, dialect = folder / "config.yml", request.get("dialect") or "snowflake"
-    write(config, settings(request, dialect))
+    try:
+        write(config, settings(request, dialect), exclusive=True)
+    except FileExistsError:
+        raise Stopped(occupied) from None
     if "link" in request:
         step("s_fetch_bi", folder, "--config", str(config), separate=True, aloud=True)
         refused_access(folder)
@@ -70,10 +75,8 @@ def translate(request):
     step("s0_inputs", folder, "--config", str(config), separate=separate)
     step("a1_parse_bi", folder, separate=traced)
     facts = read(folder / "bi_facts.json")
-    named = warehouse_of(facts)
-    if not request.get("dialect") and named != dialect:
-        if not named:
-            raise Stopped("The dashboard doesn't say which warehouse its tables are in. Send its dialect, such as snowflake or databricks.")
+    named = dialect if request.get("dialect") else warehouse_of(facts)
+    if named != dialect:
         write(config, settings(request, named))
         step("s0_inputs", folder, "--config", str(config), separate=separate)
         step("a1_parse_bi", folder, separate=traced)

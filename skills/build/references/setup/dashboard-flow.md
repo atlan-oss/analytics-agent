@@ -203,7 +203,7 @@ sets out: each step's one-line chip when it ends, before and after the side page
 task list beside it, as [when to talk](progress.md#when-to-talk) says. A step that starts with no chip naming it (the review of the translations, the questions for the tiles) gets
 its start line from the table below, once.
 
-As the build starts, start the helper and run `PROJECT drafts --wait --engine-dir engine` in the
+For a small report, about ten tiles, answer the review of the translations yourself: that is quicker than a helper. For a larger one, as the build starts, start the helper and run `PROJECT drafts --wait --engine-dir engine` in the
 foreground in the same turn, as the readiness step's result says. Helpers advance every step
 here, so the wait names each chip as it becomes due. The review of the translations saves
 nothing until it ends: its start line gives its rough time.

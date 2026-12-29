@@ -36,7 +36,8 @@ is always accepted.
 
 Start with the person's request and the installed guidance. Do not run a helper, scan the
 working folder, search tools, inspect CLIs, sign in, query Atlan or test connections to prepare
-the card. Skip the warehouse question for a local-only request. A request to read a file or
+the card. One exception: words that point at files in the open project folder, such as "this dashboard", as [the opening](../../SKILL.md#opening) says: take what
+lies there and skip this card. Skip the warehouse question for a local-only request. A request to read a file or
 dashboard authorizes only that source. A mention alone gives no permission.
 
 ## Card 1: two questions
@@ -186,7 +187,7 @@ already picked "Add a dashboard" in the menu, and on a resume that is past this 
 
 ## Branch B: Start from a dashboard
 
-1. **Share the dashboard.** One card, so the person picks where they can and types only the
+1. **Share the dashboard.** Skipped when they said "this dashboard" and one lies in the open folder. Otherwise one card, so the person picks where they can and types only the
    link or path:
 
    "Which dashboard should I build your agent from?"

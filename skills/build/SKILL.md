@@ -42,7 +42,12 @@ concrete plan. Respect explicit draft or review requests.
 3. **The go-ahead.** Picking a use case, or naming tables that all read, starts the build, with
    one line of what it builds and any choices made. A table that can't be read is asked about first.
 
-Ask only for missing choices. Until the person approves a source and scope, read only bundled
+**When their words point at what lies in the open project folder** ("this dashboard", "these files", "the report here"), don't ask what or where.
+`PROJECT discover --workspace "<that folder>"` lists the supported files by name and size and opens none. One report, and one database or one set of data files: take them, say
+so in one line ("I'm using `Sales.pbit` with `sales.sqlite`, both in this folder."), and go straight on to the build in the same turn. Ask only which one when several
+fit, or for the missing one when there is none. Never ask where the data lives when it lies beside the report.
+
+Ask only for missing choices. Without such words, until the person approves a source and scope, read only bundled
 guidance. Offer to check one connection or look for files in a folder they choose. Explain what
 each check reads and why, then wait. Approval to prepare packages or list names never allows
 a connection test, sign-in or file read. A local file or demo authorizes no remote access.

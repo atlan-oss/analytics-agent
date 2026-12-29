@@ -70,6 +70,8 @@ than choosing silently.
   If `uv` is missing, tell the person to make it available on `PATH` and stop.
   When a helper says that the app's sandbox keeps the tools from starting, as in Codex, ask for your app's permission to run that one command
   outside it, and run the same command again. Without a yes, stop: never do its work by hand, and never write into `.atlan-analytics/` yourself.
+  Before the first question, say how often it will ask, as [the metrics module](../../metrics-generation/references/metrics-engine.md) words it. What allowing a command for good means, only when they ask: it then runs outside the sandbox
+  without a question, in every later chat too, and that is their decision.
   The helpers run natively on macOS, Linux and Windows. Never ask to install WSL or change the operating system.
 - Never read, print or copy `.env` files, key files, keychains or tokens.
 - Send the warehouse only single SELECT, WITH, SHOW or DESCRIBE statements, with a LIMIT on

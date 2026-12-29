@@ -76,6 +76,19 @@ class SkillGuides(unittest.TestCase):
         self.assertLess(build.index('built-definitions.md#when-asked'), build.index('references/setup.md'), 'before the first step of a build')
         self.assertIn('atlan-oss/bi-migration', (ROOT / 'README.md').read_text(encoding='utf-8'))
 
+    def test_a_sandbox_that_asks_is_announced_and_never_pushed_open(self):
+        """In Codex a small build asks ten times, seven times for the same command. Nobody should give up at the fourth, or be talked into allowing it for good."""
+        text = ' '.join((SKILLS / 'build/references/conventions.md').read_text(encoding='utf-8').split())
+        found = re.search(r"When a helper says that the app's sandbox.*?The helpers run natively", text)[0]
+        for words in ('Before the first question', 'metrics-engine.md', 'only when they ask', 'in every later chat too'):
+            self.assertIn(words, found)
+        for guide in ('metrics-generation/references/metrics-engine.md', 'demo/SKILL.md'):   # beside the first command: read earlier, it was forgotten
+            beside = ' '.join((SKILLS / guide).read_text(encoding='utf-8').split())
+            for words in ('right before this command', 'about ten times', 'the same command, which continues the build'):
+                self.assertIn(words, beside, guide)
+        for guide in (text, (SKILLS / 'setup/SKILL.md').read_text(encoding='utf-8')):
+            self.assertNotRegex(guide, r'(?i)(?:suggest|recommend|offer|tell them to|ask them to)[^.]{0,60}(?:always allow|allow[^.]{0,30}for good|turn off the sandbox)')
+
     def test_a_page_of_files_never_starts_with_setup(self):
         """Some tools open the build skill for "build me a dashboard from these files", which needs no packages."""
         text = (ROOT / 'skills/build/SKILL.md').read_text(encoding='utf-8')

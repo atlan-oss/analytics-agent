@@ -45,6 +45,11 @@ and setup questions. It reports variable names, never credential values.
 Use `ENGINE setup` through the host's normal permission controls when the setup record is
 missing or a new feature is needed. For the bundled samples, use `ENGINE setup --demo` to run on built-in SQLite.
 Normal setup includes DuckDB support. Both routes support query-history and column-schema files.
+
+**When your app runs commands in a sandbox, as Codex does, tell the person what comes in the message right before this command:** "Your app will ask
+you about ten times until the metrics stand, mostly for the same command, which continues the build. After that, testing, the dashboard and later
+questions need no permission." With a DuckDB file, say instead of the second sentence that each query on it asks as well.
+
 For a direct source, add one `--feature <name>` per required reader, choosing from `snowflake`,
 `powerbi`, `tableau`, `databricks`, `postgres` and `pbix`. Use `powerbi` for a Power BI link
 and `pbix` for embedded binary models. The `postgres` reader also needs system `libpq`.

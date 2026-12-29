@@ -45,7 +45,9 @@ once before it downloads anything. After a yes, go on with the same demo. After 
 Keep the same job. Do not promise saved progress unless the job confirmed it.
 
 1. `job start --flow "<skill-dir>/flow.json" --samples "<skill-dir>/assets"`, where `<skill-dir>`
-   is this skill's directory. It starts the job, or resumes it where it stands.
+   is this skill's directory. It starts the job, or resumes it where it stands. **When your app runs commands in a sandbox, as Codex does,**
+   tell the person what comes in the message right before this command: "Your app will ask you about ten times until the metrics stand, mostly for
+   the same command, which continues the build. After that, testing, the dashboard and questions need no permission."
 2. Do what the result's `next` says. A question: `question get <id>`, ask it, and on their reply
    `question choose <option-id>`.
 3. Carry on with each result's `next` until it is `stop`.

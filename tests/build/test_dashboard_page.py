@@ -80,9 +80,28 @@ class DashboardPage(unittest.TestCase):
     def test_a_table_joined_for_another_role_is_never_taken_for_this_one(self):
         roles = json.loads(json.dumps(METRICS))
         roles[0]['definition']['source'] = {'sql': 'ledger l LEFT JOIN jobs j ON j.id = l.buyer_id'}
-        with mock.patch.dict(globals(), METRICS=roles), self.assertRaisesRegex(dashboard_page.PageError, 'another way'):
-            self.db.execute('ALTER TABLE ledger ADD COLUMN buyer_id INT')
-            self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+        self.db.execute('ALTER TABLE ledger ADD COLUMN buyer_id INT')
+        for source in ('ledger l LEFT JOIN jobs j ON j.id = l.buyer_id', 'ledger l LEFT JOIN jobs j ON j.id = l.job_id + 1',
+                       'ledger l LEFT JOIN jobs j ON j.id = l.job_id AND j.done = 1'):
+            roles[0]['definition']['source'] = {'sql': source}
+            with self.subTest(source), mock.patch.dict(globals(), METRICS=roles), self.assertRaisesRegex(dashboard_page.PageError, 'another way'):
+                self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+
+    def test_a_metric_that_is_held_back_shows_no_number(self):
+        checks = {'metric:Margin': {'definition_hash': dashboard_page.digest(METRICS[0]['definition']), 'status': 'held',
+                                    'errors': ["Differs from the dashboard's own formula: 6 here, 3 there"]}}
+        folder = self.work / '.atlan-analytics' / 'run_test' / 'context'
+        folder.mkdir(parents=True)
+        (folder / 'candidate-checks.json').write_text(json.dumps(checks))
+        out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html'})
+        self.assertEqual([t['shown'] for t in out['tiles']], ['Not available', '50.0%'])
+        self.assertIn('6 here, 3 there', out['failed'][0]['reason'])
+        with self.assertRaisesRegex(dashboard_page.PageError, '6 here, 3 there'):
+            self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Entry'}})
+
+    def test_a_share_described_in_words_reads_as_a_percentage(self):
+        self.assertEqual(dashboard_page.fmt(0.7778, 'ratio of logged hours (0 to 1)'), '77.8%')
+        self.assertEqual(dashboard_page.fmt(3.2, 'ratio of hours to days'), '3.20 ratio of hours to days')
 
     def test_a_filter_with_an_or_stays_one_condition(self):
         either = json.loads(json.dumps(METRICS))

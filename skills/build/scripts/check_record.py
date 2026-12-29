@@ -7,9 +7,12 @@ def execution_binding(state, legacy):
     execution = state.get('execution') if isinstance(state, dict) else None
     warehouse = legacy.get('warehouse') if isinstance(legacy, dict) else None
     if isinstance(execution, dict) and execution:
-        if (execution.get('kind') == 'warehouse' and 'binds' not in execution and isinstance(warehouse, dict)
-                and warehouse.get('tool') == execution.get('tool') and warehouse.get('binds') in ('native', 'none')):
-            return {**execution, 'binds': warehouse['binds']}
+        if execution.get('kind') == 'warehouse' and isinstance(warehouse, dict) and warehouse.get('tool') == execution.get('tool'):
+            # Both records describe one connection: the first names its profile, the second the tool.
+            known = {key: warehouse[key] for key in ('server', 'runner', 'profile', 'binds') if warehouse.get(key)}
+            if known.get('binds') not in ('native', 'none'):
+                known.pop('binds', None)
+            return {**known, **execution}
         return execution
     if isinstance(warehouse, dict) and warehouse.get('tool'):
         return {**warehouse, 'kind': 'warehouse', 'dialect': warehouse.get('dialect') or warehouse.get('kind')}
@@ -21,7 +24,7 @@ def source_id(binding):
         return None
     kind = binding.get('kind')
     fields = ('dialect', 'tool', 'server', 'runner', 'profile') if kind == 'warehouse' else ('path', 'schema', 'schema_hash', 'tables')
-    data = [kind, *(binding.get(field) for field in fields)]
+    data = [kind, *(sorted(set(binding[field])) if field == 'tables' and binding.get(field) else binding.get(field) for field in fields)]
     return hashlib.sha256(json.dumps(data, separators=(',', ':')).encode()).hexdigest()[:24]
 
 

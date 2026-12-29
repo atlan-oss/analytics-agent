@@ -121,7 +121,6 @@ class CardExecution(unittest.TestCase):
         kept = [json.loads(line) for line in (self.run.root / 'results' / 'queries.jsonl').read_text().splitlines()]
         self.assertEqual(kept[-1], {'command': 'execute', 'columns': result.get('columns'), 'rows': result['rows']})
 
-    @unittest.skipIf(sys.platform == 'win32', 'uses bash')
     def test_execute_takes_the_sql_itself(self):
         # The demo's accuracy check of 2026-12-29: each helper wrote a file for each query, a permission each time.
         import json, subprocess
@@ -136,6 +135,9 @@ class CardExecution(unittest.TestCase):
         # As the check's guide writes it: the shell must not read a quoted column or a `$` in the SQL.
         guide = (SCRIPTS.parents[1] / 'check/references/run.md').read_text()
         self.assertIn("--sql - <<'SQL'", guide)
+        self.assertIn('PowerShell', guide)
+        if sys.platform == 'win32':
+            return
         shell = f'''"{sys.executable}" "{SCRIPTS / 'project.py'}" --run-dir "{self.run.root}" execute --sql - <<'SQL'
 SELECT COUNT(*) AS "net sales $(echo no)" FROM site.work
 SQL'''

@@ -96,7 +96,7 @@ cannot export its results, report the check as pending until a read-only runner 
       <sql>
       SQL
       It refuses DESCRIBE and PRAGMA; `SELECT * FROM <table> LIMIT 0` returns its columns with
-      no rows."
+      no rows." PowerShell has no heredoc. There, the three lines `@'`, the SQL and `'@ | <that command, up to --sql ->` take its place.
       A warehouse: "Run SQL only with <the warehouse query tool>, read-only, on <warehouse>,
       in the <dialect> dialect. Run the one statement your answer states, whole, before you
       answer."

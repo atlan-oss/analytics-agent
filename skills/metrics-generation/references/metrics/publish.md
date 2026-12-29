@@ -210,7 +210,7 @@ its `etag`, then call `registry__append_artifact_version` with:
 
 - `artifact_id`: the existing metric or saved-query ID;
 - `if_match`: the exact head ETag reviewed;
-- `metadata`: the complete `definition`, preserved `source_version` and `source_metadata`, and
+- `metadata`: the complete `definition` from `metrics.json` or `queries.json`, as this version's `CONTEXT check` left it (it takes rows of data out), preserved `source_version` and `source_metadata`, and
   `auto_release` as the caller says (an improve round sends `false`); omit line fields such as
   `name` and `workspace_id`;
 - `idempotency_key`: one unique key for this reviewed change, reused with identical arguments

@@ -146,6 +146,12 @@ class GuidedAsk(unittest.TestCase):
             for change in changes:
                 self.assertNotEqual(source_id(binding), source_id({**binding, **change}), change)
         self.assertEqual(source_id(host), source_id({**host, 'binds': 'native'}), 'how inputs are passed changes no number')
+        self.assertEqual(source_id({**file, 'tables': ['a', 'b']}), source_id({**file, 'tables': ['b', 'a', 'b']}))
+        # A guided build records the connection first and names the tool later: both describe one source.
+        from check_record import execution_binding
+        named = {'execution': {'kind': 'warehouse', 'dialect': 'snowflake', 'tool': 'snow'}}
+        one, two = (execution_binding(named, {'warehouse': {'kind': 'snowflake', 'tool': 'snow', 'profile': p}}) for p in ('test', 'live'))
+        self.assertNotEqual(source_id(one), source_id(two))
 
     def test_warehouse_checks_follow_the_tool_and_dialect(self):
         run, _ = self.build()

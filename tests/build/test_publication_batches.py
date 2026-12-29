@@ -72,6 +72,11 @@ class PublicationBatches(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'rows of data'):
             self.prepare()
         import publication_followup as followup
+        documents['plan']['queries'][0]['action'] = 'revise'
+        self.write(documents)
+        self.approve(documents)
+        with self.assertRaisesRegex(ValueError, 'rows of data'):
+            self.prepare()
         folder = self.root / 'publish-batches'
         folder.mkdir(exist_ok=True)
         payload = batches.encode({'items': documents['queries']})

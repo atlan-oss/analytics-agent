@@ -88,6 +88,8 @@ def prepare(context, authorization, workspace, sources, max_bytes=BATCH_BYTES):
             if not item['ok']:
                 deferred['held'] += 1
                 continue
+            if item['action'] != 'reuse':   # a new version is sent whole too
+                context_contracts.without_data(kind, by_source[source])
             if item['action'] != 'create':
                 deferred[item['action']] += 1
                 continue
@@ -96,7 +98,6 @@ def prepare(context, authorization, workspace, sources, max_bytes=BATCH_BYTES):
                 raise ValueError('A create must target the selected workspace without an existing match.')
             if len(encode({'items': [{**body, 'workspace_id': workspace}]})) > MAX_BYTES:
                 raise ValueError('One definition exceeds the local batch limit; nothing was truncated.')
-            context_contracts.without_data(kind, body)
             errors, _ = check(body)
             if errors:
                 raise ValueError('A create body failed validation; run the publication checker again.')

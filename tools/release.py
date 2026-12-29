@@ -284,17 +284,17 @@ def check_engine(root, base):
     return f' It also publishes engine {number}, which reaches people when a plugin moves to it.'
 
 
-def check_pin(root, base, api, always=False):
+def check_pin(root, base, api, always=False, ref='HEAD'):
     """Check the file uv.lock downloads against the published wheel: when a pull request changes it, and in every release."""
     if not always and not git(root, 'diff', '--name-only', base, 'HEAD', '--', *PINS):
         return
-    current = engine_pin(root, 'HEAD')
+    current = engine_pin(root, ref)
     if not current:
         if engine_pin(root, base):
             raise Refused('Cannot find the engine pin in pyproject.toml and uv.lock.')
         return
     release = published_engine(current[2], api)
-    if engine_files(root, 'HEAD', current, release)[PINS[1]] != git(root, 'show', f'HEAD:{PINS[1]}', strip=False):
+    if engine_files(root, ref, current, release)[PINS[1]] != git(root, 'show', f'{ref}:{PINS[1]}', strip=False):
         raise Refused(f'The engine in uv.lock is not the file that {release["tag_name"]} published.')
 
 
@@ -468,6 +468,7 @@ def publish(root='.', api=github, *, commit=None):
     if not commit:
         raise Refused(f'CI has not passed on {version} yet.')
     said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
+    check_pin(root, commit, api, always=True, ref=commit)   # the file may have changed since the pull request
     given = for_people(root, commit, version, api)
     point(STABLE, given, api)
     made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': given,

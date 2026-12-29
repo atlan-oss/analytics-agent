@@ -11,6 +11,9 @@ import json
 import re
 from pathlib import Path
 
+import check_record
+from context_state import digest
+
 PLACEHOLDER = re.compile(r'\{\{\s*([A-Za-z_][A-Za-z_0-9]*)\s*\}\}')
 CURRENCY = {'GBP': '£', 'USD': '$', 'EUR': '€', 'JPY': '¥', 'INR': '₹'}
 BREAKDOWN_ROWS = 30
@@ -32,7 +35,7 @@ def _from(definition):
 def _filters(definition):
     """The metric's own conditions. One that holds an OR gets brackets, or the next AND would bind to half of it."""
     found = [str(f).strip() for f in definition.get('mandatory_filters') or [] if str(f).strip()]
-    return ['(%s)' % f if re.search(r'\bOR\b', f, re.I) else f for f in found]
+    return ['(%s\n)' % f if '--' in f else '(%s)' % f if re.search(r'\bOR\b', f, re.I) else f for f in found]
 
 
 def tile_sql(definition):
@@ -42,6 +45,11 @@ def tile_sql(definition):
         return ''
     filters = _filters(definition)
     return 'SELECT %s AS "value"\nFROM %s' % (formula, frm) + ('\nWHERE ' + '\n  AND '.join(filters) if filters else '')
+
+
+def _spaced(sql):
+    """One space wherever the SQL has any, except inside quotes."""
+    return re.sub(r"""('(?:[^']|'')*'|"(?:[^"]|"")*")|\s+""", lambda m: m[1] or ' ', str(sql)).strip()
 
 
 def breakdown_sql(definition, dimension, order):
@@ -54,10 +62,11 @@ def breakdown_sql(definition, dimension, order):
         if not found or not found.get('to') or not found.get('sql'):
             raise PageError('The dimension "%s" needs the join "%s", which its metric does not declare. Choose another '
                             'dimension.' % (dimension['name'], dimension['required_join']))
-        plain = lambda sql: re.sub(r'\s+', ' ', sql).strip().casefold()  # noqa: E731
-        if re.search(r'\bJOIN\s+%s\s+ON\s+\(?\s*%s(?!\w)' % (re.escape(plain(found['to'])), re.escape(plain(found['sql']))), plain(frm), re.I):
+        same = r'(?i:\bJOIN)\s+%s\s+(?i:ON)\s+\(?\s*%s\s*\)?\s*(?=$|,|(?i:(?:(?:NATURAL|LEFT|RIGHT|FULL|INNER|CROSS|OUTER)\s+)*JOIN\b))' % (
+            re.escape(_spaced(found['to'])), re.escape(_spaced(found['sql'])))
+        if re.search(same, _spaced(frm)):
             pass   # the source has this very join
-        elif re.search(r'\bJOIN\s+%s(?!\w)' % re.escape(plain(found['to'])), plain(frm), re.I):
+        elif re.search(r'\bJOIN\s+%s(?!\w)' % re.escape(_spaced(found['to'])), _spaced(frm), re.I):
             # The same table for another role, such as the buyer where this is the seller: the total fits, and the names are wrong.
             raise PageError('The metric already joins %s in another way, so "%s" could name the wrong rows. Choose another dimension.'
                             % (found['to'], dimension['name']))
@@ -88,7 +97,7 @@ def fmt(value, unit):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return str(value)
     unit = str(unit or '')
-    if unit.lower() in ('fraction', 'ratio', 'share'):
+    if unit.lower() in ('fraction', 'ratio', 'share') or 0 <= value <= 1 and re.match(r'(fraction|ratio|share)\b', unit, re.I):
         return '%.1f%%' % (value * 100)
     sign = '-' if value < 0 else ''
     number = abs(value)
@@ -165,10 +174,21 @@ def build(project, request, execute, keep):
     kind = binding.get('kind')
     if kind not in ('duckdb', 'sqlite', 'warehouse'):
         raise PageError('This run has no data to query yet: bind its database or record its warehouse first.')
+    path = project.context / 'candidate-checks.json'
+    checks = project.read(path) if path.exists() else {}
+
+    def held(m):
+        """Why this metric is held back, or ''. Its number is one that the build itself doesn't stand behind."""
+        check = check_record.current(checks.get('metric:' + str(m.get('name'))), digest(m.get('definition') or {}), binding)
+        return '' if not check or check_record.passed(check) or check.get('status') == 'schema_checked' and not check.get('errors') else \
+            'held back: ' + next(iter(check.get('errors') or []), 'its check did not pass')
+
     statements = []   # (key, sql, parameters, limit), or the reason a tile's statement cannot be made
     for m in metrics:
         definition = m.get('definition') or {}
         try:
+            if held(m):
+                raise PageError(held(m))
             sql = tile_sql(definition)
             if not sql:
                 raise PageError('has no formula or source')
@@ -179,6 +199,8 @@ def build(project, request, execute, keep):
     if asked:
         if not isinstance(asked, dict) or asked.get('metric') not in by_name:
             raise PageError('Name the breakdown\'s metric as the run names it: ' + ', '.join(sorted(map(str, by_name))) + '.')
+        if held(by_name[asked['metric']]):
+            raise PageError('"%s" is %s' % (asked['metric'], held(by_name[asked['metric']])))
         definition = by_name[asked['metric']].get('definition') or {}
         dims = {d.get('name'): d for d in definition.get('dimensions') or [] if d.get('sql')}
         if asked.get('by') not in dims:

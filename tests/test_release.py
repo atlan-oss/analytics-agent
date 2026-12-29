@@ -471,6 +471,8 @@ class EngineUpdates(Repo):
         self.github.releases['engine-v1.0.0']['assets'][0]['digest'] = 'sha256:' + 'f' * 64
         with self.assertRaisesRegex(release.Refused, 'is not the file that engine-v1.0.0 published'):
             release.check_pr(self.git('rev-parse', 'HEAD^'), self.root, 'ann', api=self.github)
+        with self.assertRaisesRegex(release.Refused, 'is not the file that engine-v1.0.0 published'):
+            self.publish(commit=self.git('rev-parse', 'HEAD'))   # swapped after the pull request was checked
 
     def test_an_engine_only_plugin_release_follows_due_and_publish(self):
         self.engine('1.1.0', 'b')

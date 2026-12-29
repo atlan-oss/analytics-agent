@@ -52,6 +52,40 @@ class CurrencyIteratorTest(unittest.TestCase):
             with self.subTest(expr=expr):
                 self.assertEqual(self.evaluate(expr, data), Decimal(expected))
 
+    def test_currency_divided_by_a_whole_column_rounds_each_row(self):
+        data = [('1.0000', 3, 1)] * 2
+        expr = 'Fees[unit fee] / Fees[units]'
+        self.assertAlmostEqual(self.evaluate(expr, data), 0.6666, places=9)
+        self.assertAlmostEqual(self.evaluate(f'({expr}) * 3', data), 1.9998, places=9)
+        self.assertAlmostEqual(self.evaluate(expr, [('80001.0001', -2, 1)]), -40000.5001, places=9)
+        self.assertEqual(self.evaluate(expr, [('-1', 0, 1), *data]), float('-inf'))
+        self.assertIsNone(self.evaluate(expr, [(None, 0, 1)]))
+
+    def test_context_rounds_each_row_of_a_currency_sum(self):
+        import shop
+        from test_everyday_formulas import Answers
+        from test_dax_by_its_rules import FormulaCompiler, in_context
+
+        make = shop._model
+        def model(formulas, kind):
+            info = make(formulas, kind)
+            orders = next(t for t in info["model"]["tables"] if t["name"] == "Orders")
+            next(c for c in orders["columns"] if c["name"] == "Amount")["dataType"] = "decimal"
+            return info
+
+        def database(duckdb):
+            db = shop.database(duckdb)
+            db.execute("ALTER TABLE shop.sales.orders ALTER net_amt TYPE DECIMAL(19,4)")
+            db.execute("UPDATE shop.sales.orders SET quantity = -2, net_amt = "
+                       "CASE WHEN order_id = 1 THEN 80001.0001 END")
+            return db
+
+        with mock.patch.object(shop, "_model", model), mock.patch("test_everyday_formulas.database", database), \
+                mock.patch.object(FormulaCompiler, "compile_unit", in_context):
+            got = Answers().answers({"charge": ("SUMX(Orders,Orders[Amount]/Orders[Quantity])", None)},
+                                    {"card": (None, [])})
+        self.assertAlmostEqual(got["charge|card"][0][0], -40000.5001, places=9)
+
     def test_exact_large_negative_quotient(self):
         self.assertEqual(self.evaluate('Fees[unit fee] / -2', [('800000000000001.0001', 1, 1)]),
                          Decimal('-400000000000000.5001'))

@@ -398,10 +398,12 @@ class OtherRules(Answers, unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(why, self.answers({name: (dax, None)})[f'{name}|whole'])
 
-    def test_a_picked_region_under_a_filter_that_is_not_a_list_is_refused_by_name(self):
+    def test_a_picked_region_under_a_range_filter(self):
         found = self.answers({'region': ('IF(SELECTEDVALUE(Customers[Region])="North",[Revenue])', None)}, {
             'numbered': (None, [('Customers', 'Customer ID', '>=', 3)])})
-        self.assertIn('filter on', found['region|numbered'])
+        context = Context([('Customers', 'Customer ID', lambda value: (value or 0) >= 3)])
+        regions = {row[2] for row in context.members('Customers')}
+        self.assertEqual(found['region|numbered'], [(revenue(context) if regions == {'North'} else None,)])
 
     def test_a_date_minus_a_date_has_a_form_for_every_warehouse(self):
         import sqlglot

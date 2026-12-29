@@ -141,7 +141,10 @@ rules:
 
   - id: dax.round
     match: {language: dax, function: ROUND}
-    emit: {template: "ROUND({0}, {1})"}
+    emit:
+      template: "ROUND({0}, {1})"
+      # Postgres rounds a DOUBLE PRECISION to whole numbers only.
+      dialect_templates: {postgres: "ROUND(CAST({0} AS NUMERIC), {1})"}
     tier: stable
     evidence: dax
     note: DAX ROUND always takes the digit count; half away from zero in both DAX and Snowflake.
@@ -1757,7 +1760,10 @@ rules:
     note: An unknown (NULL) test gives the fourth argument, NULL when it is left out.
   - id: tableau.round
     match: {language: tableau-calc, function: ROUND}
-    emit: {template: "ROUND({0}, {1})", defaults: {"1": "0"}}
+    emit:
+      template: "ROUND({0}, {1})"
+      dialect_templates: {postgres: "ROUND(CAST({0} AS NUMERIC), {1})"}
+      defaults: {"1": "0"}
     tier: stable
     evidence: tableau-calc
   - id: tableau.ceiling
@@ -2380,6 +2386,9 @@ rules:
     match: {operator: null_safe_eq}
     emit:
       template: "{0} IS NOT DISTINCT FROM {1}"
+      hash_templates:
+        postgres: &hash_keys "(COALESCE({0}, {2}) = COALESCE({1}, {2}) AND ({0} IS NULL) = ({1} IS NULL))"
+        bigquery: *hash_keys
       # Where IS NOT DISTINCT FROM is not spelled, the test written out: equal, or both NULL.
       # It is never negated by the engine, so its NULL (one side NULL) reads as no match.
       dialect_templates:
@@ -2610,6 +2619,12 @@ rules:
       # The ISO day of week (Monday = 1 ... Sunday = 7): a week's start is the day moved back
       # to the weekday the filter states.
       weekday_iso:
+        sqlite: "((CAST(STRFTIME('%w', {0}) AS INTEGER) + 6) % 7 + 1)"
+        trino: "DAY_OF_WEEK({0})"
+        presto: "DAY_OF_WEEK({0})"
+        athena: "DAY_OF_WEEK({0})"
+        oracle: "(TRUNC({0}) - TRUNC({0}, 'IW') + 1)"
+        teradata: "(MOD(MOD(CAST({0} AS DATE) - DATE '1900-01-01', 7) + 7, 7) + 1)"
         snowflake: "DAYOFWEEKISO({0})"
         duckdb: "ISODOW({0})"
         postgres: "(MOD(CAST(EXTRACT(DOW FROM {0}) AS INTEGER) + 6, 7) + 1)"

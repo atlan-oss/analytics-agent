@@ -131,7 +131,7 @@ TABLEAU = {
     "tableau.isdate": "ISDATE([txt])",
     "tableau.dateparse": "DATEPARSE('yyyy-MM-dd', [txt])",
     "tableau.split": "SPLIT([txt], '-', -2)",
-    "tableau.regexp_match": "REGEXP_MATCH([txt], 'a\\d')",
+    "tableau.regexp_match": "IIF(REGEXP_MATCH([txt], 'a\\d'), 1, 0)",
     "tableau.regexp_extract": "REGEXP_EXTRACT([txt], 'a(\\d)')",
     "tableau.regexp_extract_nth": "REGEXP_EXTRACT_NTH([txt], 'a(\\d)(b)', 2)",
     "tableau.regexp_replace": "REGEXP_REPLACE([txt], 'a', 'b')",

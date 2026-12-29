@@ -51,7 +51,9 @@ def merge(parts: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
     for plug, facts in parts:
         out["models"].append({"id": plug, "plug": plug, "vendor": facts["vendor"],
                               "model_name": facts.get("model_name") or "",
-                              "source_file": facts["source_file"]})
+                              "source_file": facts["source_file"],
+                              **({"value_filter_behavior": facts["value_filter_behavior"]}
+                                 if "value_filter_behavior" in facts else {})})
         for key in ITEMS:
             for item in facts.get(key) or []:
                 item = {**item, "model": plug}
@@ -78,6 +80,8 @@ def partitions(facts: dict[str, Any]) -> list[tuple[str | None, dict[str, Any]]]
         part = {k: v for k, v in facts.items() if k not in ITEMS and k not in ("models", "vendors")}
         part.update(vendor=m["vendor"], source_file=m["source_file"],
                     model_name=f"{m['plug']}:{m['model_name'] or m['vendor']}")
+        if "value_filter_behavior" in m:
+            part["value_filter_behavior"] = m["value_filter_behavior"]
         for key in ITEMS:
             if key in facts:
                 # The tag is the merged document's; within its own partition an item is read

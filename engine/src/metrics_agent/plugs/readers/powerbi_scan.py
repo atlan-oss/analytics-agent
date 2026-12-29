@@ -294,7 +294,7 @@ def dataset_facts(ws: dict, ds: dict, source_file: str, *, where: str) -> dict[s
                 "The scan was run without datasetExpressions=true; re-run it with it."))
     hidden = {m["name"] for m in measures if m.get("isHidden")}
     facts = _tabular.parse_model(model, source_file, str(ds.get("name") or ds.get("id")),
-                                 usage=[])
+                                 usage=[], date_mark_known=False)
     for rel, src in zip(facts["relationships"],
                         [r for r in model["relationships"]
                          if r.get("fromTable") and r.get("toTable")]):

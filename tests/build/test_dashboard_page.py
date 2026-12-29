@@ -194,6 +194,13 @@ class DashboardPage(unittest.TestCase):
                 (fragments / (title + '.widget.json')).write_text(json.dumps({'unit_id': 'bi::%s::%s' % (page, title), 'title': title}), encoding='utf-8')
             out = self.build({'file': 'yard-dashboard.html'})
         self.assertEqual([n['title'] for n in out['not_drawn']], ['Forecast'])
+        self.assertIn('Not on this page: 1', (self.work / 'yard-dashboard.html').read_text(encoding='utf-8'))
+
+    def test_a_chart_looks_as_on_the_report(self):
+        rows = [{'label': 'Rob', 'value': 1}]
+        for drawn_as, kind in (('clusteredColumnChart', 'column'), ('lineChart', 'line'), ('areaChart', 'line'), ('clusteredBarChart', 'bar'), ('treemap', 'bar'), (None, 'bar')):
+            self.assertEqual(dashboard_page.kind_of({'drawn_as': drawn_as}, rows), kind)
+        self.assertEqual(dashboard_page.kind_of({}, [{'label': '2026-10', 'value': 1}]), 'column', 'time runs from left to right')
 
     def test_a_changed_rule_changes_its_charts_too(self):
         # The saved query still counts the old way. The metric's own breakdown counts the new one.

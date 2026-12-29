@@ -8,12 +8,12 @@ that was made and tested for it. A breakdown that the request names groups a met
 drawn is returned with its reason, so that the person hears of it.
 """
 from datetime import date
-import html
 import json
 import re
 from pathlib import Path
 
 import check_record
+import drawn
 from context_state import digest
 
 PLACEHOLDER = re.compile(r'\{\{\s*([A-Za-z_][A-Za-z_0-9]*)\s*\}\}')
@@ -155,63 +155,36 @@ def _link(name, links):
     return url if isinstance(url, str) and re.fullmatch(r'https://[^\s"<>]+', url) else None
 
 
-def _chart(chart):
-    e, rows = html.escape, chart['rows']
-    top = max([abs(r['value']) for r in rows] or [1]) or 1
-    low = min([r['value'] for r in rows] + [0])
-    high = max([r['value'] for r in rows] + [0])
-    span = (high - low) or top
-    lines = []
-    for r in rows:
-        # Widths are geometry only: the bar's length, never a number shown. An amount follows its bar, so it can't lie on it.
-        before = (min(r['value'], 0) - low) / span
-        lines.append('<div class="row"><span class="lab">%s%s</span><span class="track"><i style="width:calc((100%% - 7em) * %.4f)"></i>'
-                     '<b class="bar%s" style="width:calc((100%% - 7em) * %.4f)"></b><span class="num">%s</span></span></div>' % (
-                         e(r['label']), ' <small>%s</small>' % e(r['note']) if r.get('note') else '', before,
-                         ' neg' if r['value'] < 0 else '', abs(r['value']) / span, e(r['shown'])))
-    if not rows:
-        lines.append('<p>No rows.</p>')
-    more = '<p class="says">%d of %s are shown.</p>' % (len(rows), chart['of']) if chart['of'] != len(rows) else ''
-    table = ''.join('<tr><td>%s</td><td class="r">%s</td></tr>' % (e(r['label']), e(r['shown'])) for r in rows)
-    return ('<section><h2>%s</h2>%s<div class="chart">%s</div>%s<details><summary>As a table</summary><table><thead><tr><th>%s</th>'
-            '<th class="r">%s</th></tr></thead><tbody>%s</tbody></table></details></section>') % (
-        e(chart['title']), '<p class="says">%s</p>' % e(chart['says']) if chart.get('says') else '', ''.join(lines), more,
-        e(chart['by']), e(chart['metric'] or 'Value'), table)
+MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
 
 
-def render(title, tiles, charts):
-    e = html.escape
-    cards, full = [], []
-    for t in tiles:
-        name = '<a href="%s">%s</a>' % (e(t['link']), e(t['metric'])) if t.get('link') else e(t['metric'])
-        says = short(t.get('description'))
-        cards.append('<article class="tile"><h3>%s</h3><div class="value">%s</div>%s</article>' % (
-            name, e(t['shown']), '<p>%s</p>' % e(says) if says else ''))
-        if ' '.join(str(t.get('description') or '').split()) != says:
-            full.append('<dt>%s</dt><dd>%s</dd>' % (e(t['metric']), e(t['description'])))
-    rules = '<details class="rules"><summary>How each number is counted</summary><dl>%s</dl></details>' % ''.join(full) if full else ''
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, '
-            'initial-scale=1"><meta name="generator" content="atlan-analytics dashboard-page"><title>%s</title><style>'
-            ':root{--bg:#fff;--fg:#1f2328;--muted:#5b616b;--card:#f6f7f9;--line:#e3e6ea;--bar:#2a5bd7;--neg:#c2410c}'
-            '@media (prefers-color-scheme:dark){:root{--bg:#18191b;--fg:#e8e9eb;--muted:#a1a6ad;--card:#222326;'
-            '--line:#33353a;--bar:#7aa2ff;--neg:#fb923c}}'
-            'body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,sans-serif}'
-            'main{max-width:1080px;margin:0 auto;padding:24px 16px}h1{font-size:24px;margin:0 0 20px}'
-            'h2{font-size:17px;margin:0}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}'
-            '.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}'
-            '.tile h3{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px}.tile a{color:inherit}'
-            '.value{font-size:24px;font-weight:650}.tile p,.says,dd,small,summary,footer{font-size:13px;color:var(--muted)}.tile p{margin:8px 0 0}'
-            '.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%%,440px),1fr));gap:12px;margin-top:12px}'
-            'section{border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}.says{margin:4px 0 0}.chart{margin:14px 0 10px}'
-            '.row{display:grid;grid-template-columns:minmax(0,38%%) minmax(0,1fr);gap:10px;align-items:center;font-size:13px;margin:7px 0}'
-            '.lab{overflow-wrap:anywhere}.track{display:flex;align-items:center}.bar{height:16px;min-width:2px;border-radius:3px;background:var(--bar)}'
-            '.bar.neg{background:var(--neg)}.num{margin-left:6px;color:var(--muted);white-space:nowrap}'
-            'summary{cursor:pointer}table{border-collapse:collapse;width:100%%;margin-top:8px;font-size:13px}'
-            'td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}.r{text-align:right}'
-            '.rules{margin-top:20px}dt{font-weight:600;margin-top:10px}dd{margin:2px 0 0}footer{margin-top:20px}'
-            '</style></head><body><main><h1>%s</h1><div class="grid">%s</div>%s%s<footer>Numbers from %s. The page does not update by itself.'
-            '</footer></main></body></html>') % (
-        e(title), e(title), ''.join(cards), '<div class="charts">%s</div>' % ''.join(map(_chart, charts)) if charts else '', rules, today())
+def _named(label):
+    """2026-10 as a person writes it."""
+    found = re.fullmatch(r'(\d{4})-(0[1-9]|1[0-2])(?:-01)?', label)
+    return '%s %s' % (MONTHS[int(found[2]) - 1], found[1]) if found else label
+
+
+def kind_of(chart, rows):
+    """As the original drew it. Without that, time runs from left to right and everything else is a list of bars."""
+    drawn_as = str(chart.get('drawn_as') or '').lower()
+    if 'line' in drawn_as or 'area' in drawn_as:
+        return 'line'
+    if 'column' in drawn_as:
+        return 'column'
+    return 'bar' if drawn_as or not rows or not all(PERIOD.fullmatch(r['label']) for r in rows) else 'column' if len(rows) <= 12 else 'line'
+
+
+def render(title, tiles, charts, not_drawn=()):
+    """The page, drawn by the file that BI Migration shares. Every text is finished here."""
+    rules = [{'title': t['metric'], 'text': ' '.join(str(t['description']).split())} for t in tiles
+             if t.get('description') and ' '.join(str(t['description']).split()) != short(t['description'])]
+    return drawn.page({
+        'title': title, 'footer': 'Numbers from %s. The page does not update by itself.' % today(), 'rules': rules,
+        'missing': [{'title': n['title'], 'why': n['reason']} for n in not_drawn],
+        'tiles': [{'title': t['metric'], 'text': t['shown'], 'note': short(t.get('description')), 'link': t.get('link')} for t in tiles],
+        'charts': [{'title': c['title'], 'kind': kind_of(c, c['rows']), 'columns': [c['by'], c['metric'] or 'Value'],
+                    'note': ' '.join(x for x in (c.get('says'), '%d of %s are shown.' % (len(c['rows']), c['of']) if c['of'] != len(c['rows']) else '') if x),
+                    'parts': [{'name': _named(r['label']), 'value': r['value'], 'text': r['shown'], 'note': r.get('note')} for r in c['rows']]} for c in charts]})
 
 
 def not_built(project):
@@ -249,6 +222,7 @@ def report_charts(project, metrics):
     rows_of = lambda x: sorted({json.dumps([f.get(k) for k in ('column', 'op', 'value', 'negated')], default=str) for f in x.get('filters') or []   # noqa: E731
                                 if isinstance(f, dict) and f.get('stage') != 'having'})
     evidence = {marks(q).get('vq_id'): marks(q).get('evidence') or {} for q in queries}
+    drawn_as = {str(t.get('unit_id')): t.get('visual_type') for t in map(project.read, sorted(project.root.glob('*/fragments/*.widget.json'))[:500])}
 
     def by(x):
         """What its rows are broken down by. `group_by` also names a grouping deep inside a total's SQL; the result's columns don't."""
@@ -268,6 +242,7 @@ def report_charts(project, metrics):
                     for o in marks(m or {}).get('derived_from') or [] if o in evidence)
         charts.append({'key': 'sql_query:' + str(q.get('name')), 'title': str((lane.get('bi') or {}).get('visual') or q.get('name')),
                        'sql': (q.get('definition') or {}).get('sql'), 'definition': q.get('definition') or {}, 'metric': m, 'by': by(seen),
+                       'drawn_as': drawn_as.get(str((lane.get('bi') or {}).get('unit_id'))),
                        'says': short(m.get('description')) if m and plain else short(q.get('description')), 'own_filter': not plain,
                        'changed': bool(m) and first.get(m.get('name'), _counts(definition)) != _counts(definition)})
     return charts
@@ -346,10 +321,11 @@ def build(project, request, execute, keep):
             not_drawn.append({'title': chart['title'], 'reason': 'it is broken down by %s at once, and this page draws one' % ' and '.join(map(str, chart['by']))})
         elif not chart['changed']:
             charts.append({'title': chart['title'], 'metric': (m or {}).get('name'), 'by': same['name'] if same else str(chart['by'][0]), 'says': chart['says'],
-                           'unit': (((m or {}).get('definition') or {}).get('output') or {}).get('unit'), 'report': True})
+                           'unit': (((m or {}).get('definition') or {}).get('output') or {}).get('unit'), 'report': True, 'drawn_as': chart['drawn_as']})
             statements.append(('chart:%d' % len(charts),) + _bound(chart['sql'], chart['definition'], kind) + (FETCH_ROWS,))
         elif same and not chart['own_filter']:
             broken_down(m, same, 'desc', chart['title'])
+            charts[-1]['drawn_as'] = chart['drawn_as']
         else:
             not_drawn.append({'title': chart['title'], 'reason': 'its rule was changed since, and the chart counts something of its own beside it'})
     results = {}
@@ -392,7 +368,7 @@ def build(project, request, execute, keep):
             failed.append({'metric': m.get('name'), 'reason': got['error']})
         tile['shown'] = 'Not available' if 'error' in got else fmt(tile['value'], unit)
         tiles.append(tile)
-    drawn = []
+    shown = []
     for n, chart in enumerate(charts, 1):
         got = results.get('chart:%d' % n) or {'error': 'no result'}
         rows = got.get('rows') or []
@@ -402,17 +378,17 @@ def build(project, request, execute, keep):
             not_drawn.append({'title': chart['title'], 'reason': got.get('error') or 'it shows more than one number for each %s, and this page draws one' % chart['by']})
             continue
         kept, of = chart_rows(rows, chart['unit'], chart.get('order'))
-        drawn.append({**{k: chart[k] for k in ('title', 'metric', 'by', 'says')}, 'rows': kept, 'of': 'more than %d' % of if len(rows) >= FETCH_ROWS else of})
+        shown.append({**{k: chart.get(k) for k in ('title', 'metric', 'by', 'says', 'drawn_as')}, 'rows': kept, 'of': 'more than %d' % of if len(rows) >= FETCH_ROWS else of})
     title = str(request.get('title') or 'Dashboard')
     out = {'status': 'ok', 'title': title, 'tiles': [{k: t[k] for k in ('metric', 'value', 'shown', 'unit')} for t in tiles],
-           'charts': drawn, 'failed': failed, 'not_drawn': not_drawn}
+           'charts': shown, 'failed': failed, 'not_drawn': not_drawn}
     name = request.get('file')
     if name:
         if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*\.html', name):
             raise PageError('Give "file" as a plain file name ending in .html, such as "job-profit-dashboard.html".')
         folder = project.root.parent.parent if project.root.parent.name == '.atlan-analytics' else Path.cwd()
         page = folder / name
-        page.write_text(render(title, tiles, drawn), encoding='utf-8')
+        page.write_text(render(title, tiles, shown, not_drawn), encoding='utf-8')
         out.update(file=str(page), url=page.as_uri())
     out['next'] = (('Say where it is in one line, as the dashboard reference words it, and what it shows in one more. '
                     + ('Name the metrics in `failed` as not drawn, and why, in one line. ' if failed else '')

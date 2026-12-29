@@ -124,8 +124,10 @@ def rank_window(parser, args, order, ties):
     rest = plan.relation(f"SELECT DISTINCT {', '.join(around)} FROM {parser.frame.relation}")
     inside = parser.sub(frame=type(parser.frame)(rest, tuple(keys)), filters=filters)
     rows = inside.table_rows(args[0])
-    value, kind = inside.row_scalar(rows, args[1])
+    by_zero = []
+    value, kind = inside.row_scalar(rows, args[1], by_zero)
     require(kind == "num" and not rows.weight, "RANKX needs a numeric expression")
+    parser.rows_divide_by_zero(by_zero, rows.frame.relation, [(k, k) for k in keys])
     place = f"{'DENSE_RANK' if ties == 'DENSE' else 'RANK'}() OVER (PARTITION BY {', '.join(keys)} ORDER BY COALESCE({value}, 0) {order}) AS place"
     members = [f"{plan.normalized(c, rows.columns[c])} AS member{i}" for i, c in enumerate(cols)]
     ranked = plan.relation(f"SELECT {', '.join([*keys, *members, place])} FROM {rows.frame.relation}")

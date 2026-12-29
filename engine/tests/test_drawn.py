@@ -25,6 +25,16 @@ class Drawn(unittest.TestCase):
                     for words in ('Margin by job', 'not compared yet', 'Contract less costs', *(drawn.escape(p[k]) for p in parts for k in ('name', 'text', 'note') if k in p)):
                         self.assertIn(words, html)
 
+    def test_a_number_without_an_end_is_written_and_not_drawn(self):
+        """A division by zero is Infinity in Power BI, and so in most databases."""
+        for value in (float('inf'), float('-inf'), float('nan')):
+            for kind in ('bar', 'column', 'line', 'table'):
+                with self.subTest(kind=kind, value=value):
+                    html = page(kind, [*MONTHS, {'name': 'Jan', 'value': value, 'text': 'Infinity'}])
+                    self.assertIn('Infinity', html)
+                    self.assertEqual(re.findall(r'[\d.]*(?:nan|inf)\b', html), [])
+                    self.assertEqual(html.replace('Jan', '').replace('Infinity', '').count('style='), page(kind, [*MONTHS, {'name': 'Jan', 'value': None, 'text': 'Infinity'}]).count('style='))
+
     def test_a_text_is_never_markup(self):
         bad = '<img src=x onerror=alert(1)>"\''
         html = drawn.page({'title': bad, 'subtitle': bad, 'footer': bad, 'rules': [{'title': bad, 'text': bad}],

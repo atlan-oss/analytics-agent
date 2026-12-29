@@ -1,13 +1,20 @@
 """DAX worked out by hand over the shop's rows: no SQL, and nothing from the engine. A filter is a set of allowed values for some
-columns, a row is a dict, and every formula is built together with the function that computes it."""
+columns, a row is a dict, and every formula is built together with the function that computes it. `Writer` makes formulas that ask much of
+the filter context, `Everyday` those that people write around their measures."""
 import calendar
+import math
 import random
 from collections import namedtuple
+from contextlib import contextmanager
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 
-from shop import CALENDAR, CUSTOMERS, DAY_ZERO, ORDERS, PRODUCTS, TABLES
+from shop import CALENDAR, CUSTOMERS, DAY_ZERO, ORDERS, PRODUCTS, TABLES, WAREHOUSE, Order
 
+# A row of zeros that is alone in its region, two refunds, and a product that isn't listed.
+MORE = [Order(17, date(2024, 2, 3), date(2024, 2, 4), 6, 6, 0, 60.0, 0.0, 'Paid'), Order(18, date(2024, 3, 31), None, 1, 3, 1, 9.0, -9.0, 'Refunded'),
+        Order(19, date(2025, 3, 3), date(2025, 3, 5), 5, 6, 2, 60.0, -120.0, 'Refunded'), Order(20, date(2023, 12, 31), None, 4, 98, 1, 5.0, 5.0, None)]
 ROWS = {'Orders': ORDERS, 'Products': PRODUCTS, 'Customers': CUSTOMERS, 'Date': CALENDAR}
 LINK = {'Products': ('Product ID', 'Product ID'), 'Customers': ('Customer ID', 'Customer ID'), 'Date': ('Order Date', 'Date')}
 OWN = {t: [(t, c) for c, _ in cols] for t, cols in TABLES.items()}
@@ -20,6 +27,22 @@ Node = namedtuple('Node', 'dax value')
 
 class Unsure(Exception):
     """What Power BI does here is not certain, so there is no answer to compare with."""
+
+
+@contextmanager
+def more_orders(con, table):
+    """The shop with the orders of `MORE` too: in a database, and in what is worked out here."""
+    con.executemany(f'INSERT INTO {table} VALUES ({", ".join("?" * len(TABLES["Orders"]))})',
+                    [[str(v) if table == WAREHOUSE['Orders'] and isinstance(v, date) else v for v in row] for row in MORE])
+    def use(orders):
+        ROWS['Orders'] = orders
+        for each in (expanded, has_unlisted, rows_kept):
+            each.cache_clear()
+    use([*ORDERS, *MORE])
+    try:
+        yield
+    finally:
+        use(ORDERS)
 
 
 def key(value):
@@ -144,17 +167,51 @@ def divide(a, b, other=None):
     return other if b in (None, 0) else None if a is None else a / b
 
 
+by_zero = []        # each `/` by zero or by a blank, as it happens: IFERROR looks at it
+
+
+def over_zero(a, b):
+    """`a / b` is Infinity or NaN where b is zero or blank (seen live)."""
+    if a is None or b not in (None, 0):
+        return None if a is None else a / b
+    by_zero.append(a)
+    return math.copysign(math.inf, a) if a else math.nan
+
+
+def rounded(a, digits):
+    if a is None or not math.isfinite(a):
+        return a
+    exact = Decimal(repr(round(a, 11))).scaleb(digits)
+    return float(exact.to_integral_value(ROUND_HALF_UP).scaleb(-digits))
+
+
+def as_text(a):
+    """A number joined to a text: up to 15 digits that count, and no zeros behind them."""
+    if a is None or isinstance(a, str):
+        return a or ''
+    if not math.isfinite(a) or a and not 1e-4 < abs(a) < 1e15 or not a and math.copysign(1, a) < 0:
+        raise Unsure('a number that is written with an E, or as Infinity, or minus zero')
+    return format(Decimal(f'{a:.15g}'), 'f') if a else '0'
+
+
 def compare(op, a, b):
     if a is None or b is None:
         zero = lambda x: '' if isinstance(x, str) else DAY_ZERO if isinstance(x, date) else 0
         a, b = zero(b) if a is None else a, zero(a) if b is None else b
         a, b = zero(b) if a is None else a, zero(a) if b is None else b
     a, b = key(a), key(b)
+    if isinstance(a, float) or isinstance(b, float):
+        if math.isnan(a) or math.isnan(b):
+            raise Unsure('what NaN is compared as')
+        if a != b and abs(a - b) <= 1e-9 * max(abs(a), abs(b)):
+            raise Unsure('two numbers that differ in the last digit')
     return {'=': a == b, '<>': a != b, '<': a < b, '>': a > b, '<=': a <= b, '>=': a >= b}[op]
 
 
 def aggregate(how, values):
     there = [v for v in values if v is not None]
+    if how in ('MIN', 'MAX') and any(v != v for v in there):
+        raise Unsure('the highest of values with a NaN among them')
     if how == 'COUNT':
         return len(there) or None
     if not there:
@@ -162,9 +219,15 @@ def aggregate(how, values):
     return {'SUM': sum, 'MIN': min, 'MAX': max, 'AVERAGE': lambda v: sum(v) / len(v), 'MEDIAN': median}[how](there)
 
 
+def blank_or_negative(values):
+    if None in values and any(v is not None and not isinstance(v, date) and v < 0 for v in values):
+        raise Unsure('whether a blank comes before a negative number')
+
+
 def median(values):
     if not values:
         return None
+    blank_or_negative(values)
     values = sorted(values, key=lambda v: (v is not None, v))
     half = len(values) // 2
     if len(values) % 2 or values[half] is None:
@@ -229,7 +292,9 @@ def summarize(*columns):
 
 def top(n, table, inner, order='DESC'):
     def rows(env):
-        scored = [(number(inner.value(in_row(env, row))), row) for row in table.value(env)]
+        scored = [(inner.value(in_row(env, row)), row) for row in table.value(env)]
+        blank_or_negative([s for s, _ in scored])
+        scored = [(number(s), row) for s, row in scored]
         cut = sorted((s for s, _ in scored), reverse=order == 'DESC')[:n]
         return [row for s, row in scored if cut and (s >= cut[-1] if order == 'DESC' else s <= cut[-1])]
     return Tab(f'TOPN({n},{table.dax},{inner.dax},{order})', rows, table.columns)
@@ -410,10 +475,10 @@ def blank_test(a):
     return Node(f'ISBLANK({a.dax})', lambda env: a.value(env) is None)
 
 
-def let(name, first, body):
+def let(name, first, body, brackets=False):
     """VAR name = first RETURN body(name): worked out once, here."""
     inner = body(Node(name, lambda env: dict(env.names)[name]))
-    return Node(f'VAR {name} = {first.dax} RETURN {inner.dax}', lambda env: inner.value(env._replace(names=(*env.names, (name, first.value(env))))))
+    return Node(('(%s)' if brackets else '%s') % f'VAR {name} = {first.dax} RETURN {inner.dax}', lambda env: inner.value(env._replace(names=(*env.names, (name, first.value(env))))))
 
 
 def let_table(name, first, body):
@@ -534,13 +599,147 @@ class Writer:
         return r.choice(options)()
 
 
+def signed(a):
+    return Node(f'-({a.dax})' if a.dax.startswith('-') else f'-{a.dax}', lambda env: None if a.value(env) is None else -a.value(env))
+
+
+def by_sign(a, b):
+    return Node(f'({a.dax} / {b.dax})', lambda env: over_zero(a.value(env), b.value(env)))
+
+
+def called(name, a, work, *more):
+    def value(env):
+        there = a.value(env)
+        return None if there is None else work(there)
+    return Node(f'{name}({",".join([a.dax, *map(str, more)])})', value)
+
+
+def if_error(a, b):
+    def value(env):
+        before = len(by_zero)
+        there = a.value(env)
+        if len(by_zero) > before:
+            del by_zero[before:]        # caught, so nothing around it sees it
+            return b.value(env)
+        if isinstance(there, float) and not math.isfinite(there):
+            raise Unsure('an error in a variable')
+        return there
+    return Node(f'IFERROR({a.dax},{b.dax})', value)
+
+
+def switch(pairs, other, on=None):
+    """SWITCH(TRUE(), test, value, …) or, with `on`, SWITCH(on, constant, value, …)."""
+    def value(env):
+        there = on and on.value(env)
+        for one, result in pairs:
+            if one.value(env) if on is None else there is not None and compare('=', there, one.value(env)):
+                return result.value(env)
+        return other and other.value(env)
+    written_pairs = ",".join(f"{one.dax},{result.dax}" for one, result in pairs)
+    return Node(f'SWITCH({"TRUE()" if on is None else on.dax},{written_pairs}{"," + other.dax if other else ""})', value)
+
+
+def opposite(a):
+    return Node(f'NOT({a.dax})', lambda env: not a.value(env))
+
+
+def beside(text, a):
+    return Node(f'"{text}" & {a.dax}', lambda env: text + as_text(a.value(env)))
+
+
+def shifted(dax, n):
+    return date_rows(dax, lambda env: calculate(lambda at: {months(day, n) for day in seen_days(at)}, [], env))
+
+
+class Everyday(Writer):
+    """What people write around their measures. Two numbers that were worked out are compared often, and each can be blank."""
+
+    def measure(self):
+        name = self.r.choice(list(MEASURES))
+        return self.r.choice([measure(name, MEASURES[name])] * 3 + [of_column('SUM', AMOUNT), of_column('AVERAGE', AMOUNT), count_rows(bare('Orders')), of_column('SUM', QUANTITY), of_column('MAX', AMOUNT)])
+
+    def filters(self):
+        r = self.r
+        return [r.choice([lambda: change_test(CATEGORY, r.choice(['=', '=', '<>']), r.choice(['Bikes', 'Gear', 'Tools', 'Boats'])), lambda: change_test(STATUS, '=', r.choice(['Paid', 'Open', 'Refunded'])),
+                          lambda: change_test(REGION, r.choice(['=', '<>']), r.choice(['North', 'South', 'West'])), lambda: change_test(YEAR, '=', r.choice([2023, 2024, 2025])),
+                          lambda: change_test(AMOUNT, r.choice(['>', '<', '<>']), r.choice([0, 20])), lambda: change_gone(r.choice([CATEGORY, REGION, YEAR, 'Products', 'Customers', 'Date'])),
+                          lambda: change_table(shifted("SAMEPERIODLASTYEAR('Date'[Date])", -12)), lambda: change_table(shifted("DATEADD('Date'[Date],-1,YEAR)", -12)), lambda: change_table(year_so_far())])()
+                for _ in range(r.choice([1, 1, 1, 2]))]
+
+    def row_number(self):
+        """What a sum over the orders adds up."""
+        r = self.r
+        a, b = cell(r.choice([AMOUNT, QUANTITY, PRICE])), cell(r.choice([AMOUNT, QUANTITY, PRICE]))
+        return r.choice([lambda: two('*', a, b), lambda: two('/', a, b), lambda: by_sign(a, b), lambda: two('-', a, b), lambda: when(test(r.choice(['>', '<>', '=']), a, b), a, r.choice([None, fixed(0), b])),
+                         lambda: when(test('=', cell(STATUS), fixed('Paid')), a, fixed(0)), lambda: called('ROUND', two('/', a, b), lambda x: rounded(x, 1), 1), lambda: coalesce(a, b), lambda: a])()
+
+    def number(self, depth, inside=False):
+        r = self.r
+        if depth <= 0:
+            return self.measure()
+        less = lambda: self.number(depth - 1, inside)
+        members = lambda: values_of(r.choice([CATEGORY, REGION, PRODUCT, CUSTOMER, STATUS, ORDER_CUSTOMER]))
+
+        def share():
+            """A share of a total, a change on the year before, or the year so far: often again inside a CALCULATE that picks something."""
+            whole = r.choice([lambda: change_gone(r.choice([CATEGORY, REGION, YEAR, 'Products', 'Customers', 'Date', 'Orders'])), lambda: change_except('Customers', REGION),
+                              lambda: change_table(all_of(r.choice([CATEGORY, REGION, YEAR]))), lambda: change_table(shifted("SAMEPERIODLASTYEAR('Date'[Date])", -12)), lambda: change_table(year_so_far())])()
+            part = less()
+            return r.choice([lambda: two('/', part, calc(part, whole)), lambda: two('/', two('-', part, calc(part, whole)), calc(part, whole)), lambda: calc(part, whole)])()
+        return r.choice([share, share, lambda: calc(share(), *self.filters()), lambda: calc(share(), *self.filters())] + [lambda: calc(less(), *self.filters())] * 4 + [lambda: two('/', less(), less())] * 2 + [lambda: by_sign(less(), less())] * 2 + [
+            lambda: two(r.choice('+-'), less(), less()), lambda: two('*', less(), fixed(r.choice([2, 100]))), lambda: two('-', fixed(1), two('/', less(), less())), lambda: two('-', fixed(1), by_sign(less(), less())),
+            lambda: when(self.condition(depth - 1, inside), less(), r.choice([None, fixed(0), less(), less()])), lambda: when(self.condition(depth - 1, inside), less(), less()),
+            lambda: switch([(self.condition(depth - 1, inside), less()) for _ in range(r.choice([1, 2]))], r.choice([None, less(), fixed(0)])),
+            lambda: switch([(fixed(n), less()) for n in r.sample([0, 1, 2, 3, 6], 2)], r.choice([None, less()]), on=r.choice([measure('Order Count', MEASURES['Order Count']), of_column('SUM', QUANTITY)])),
+            lambda: called('ROUND', less(), lambda a: rounded(a, digits), digits) if (digits := r.choice([0, 1, 2, -1])) is not None else None,
+            lambda: if_error(r.choice([by_sign, by_sign, lambda a, b: two('/', a, b)])(less(), less()), r.choice([fixed(0), less()])), lambda: coalesce(less(), r.choice([fixed(0), less()])),
+            lambda: called('ABS', less(), abs), lambda: called('INT', less(), lambda a: a if not math.isfinite(a) else math.floor(a + 1e-12 * abs(a))), lambda: signed(less()),
+            lambda: let(self.name(), less(), lambda v: r.choice([lambda: when(test(r.choice(['>', '=', '<>', '<']), v, less()), v, r.choice([None, less()])), lambda: two('/', two('-', less(), v), v), lambda: by_sign(less(), v)])(), True),
+            lambda: over(r.choice(['SUM', 'SUM', 'AVERAGE', 'MAX', 'MIN']), bare('Orders'), self.row_number()), lambda: over('SUM', filtered(bare('Orders'), test(r.choice(['>', '<']), cell(AMOUNT), fixed(r.choice([0, 20])))), self.row_number()),
+            lambda: over(r.choice(['SUM', 'AVERAGE', 'MAX', 'MIN']), members(), self.number(depth - 1, True)),
+            lambda: over('SUM', members(), when(self.condition(depth - 1, True), self.number(depth - 1, True), r.choice([None, fixed(0)])))])()
+
+    def condition(self, depth, inside):
+        r = self.r
+        less = lambda: self.number(depth, inside)
+        options = [lambda: test(r.choice(['>', '<', '>=', '<=', '=', '<>']), less(), less())] * 5 + [lambda: test(r.choice(['>', '<', '>=', '<=', '=', '<>']), less(), fixed(r.choice([0, 0, 1, 20])))] * 3
+        options += [lambda: blank_test(less()), lambda: has_one(r.choice([CATEGORY, REGION, YEAR])), lambda: test('=', selected_value(r.choice([CATEGORY, REGION])), fixed(r.choice(['Bikes', 'North'])))]
+        if depth > 0:
+            options += [lambda: both(r.choice(['&&', '||']), self.condition(depth - 1, inside), self.condition(depth - 1, inside)), lambda: opposite(self.condition(depth - 1, inside))]
+        return r.choice(options)()
+
+    def formula(self):
+        r, depth = self.r, self.r.choice([1, 1, 2, 2, 3])
+        return r.choice([lambda: self.number(depth)] * 6 + [lambda: when(self.condition(depth - 1, False), fixed('up'), r.choice([None, fixed('down')])), lambda: beside(r.choice(['n: ', '']), self.number(depth - 1))])()
+
+
 # ── the visual
+class AroundATable(Everyday):
+    """A table as the filter of a CALCULATE, around a measure with or without a filter of its own."""
+
+    def table(self):
+        r, column, measured = self.r, self.r.choice([STATUS, CATEGORY, PRODUCT, REGION, CUSTOMER, YEAR, ORDER_CUSTOMER]), self.measure()
+        return r.choice([lambda: filtered(bare('Orders'), test(r.choice(['>', '<>']), cell(r.choice([AMOUNT, QUANTITY])), fixed(r.choice([1, 20])))),
+                         lambda: filtered(all_table('Orders'), test('>', cell(QUANTITY), fixed(1))), lambda: filtered(bare('Products'), test('>', cell(COST), fixed(5))),
+                         lambda: filtered(values_of(column), test('>', measured, fixed(r.choice([1, 3, 40])))), lambda: filtered(all_of(column), test('>', measured, fixed(3))),
+                         lambda: filtered(values_of(STATUS), test('<>', cell(STATUS), fixed('Cancelled'))), lambda: filtered(values_of(CATEGORY), test('<>', cell(CATEGORY), fixed('Gear'))),
+                         lambda: values_of(column)])()
+
+    def formula(self):
+        r, measured = self.r, self.measure()
+        change = r.choice([lambda: change_test(STATUS, '=', 'Paid', r.random() < .3), lambda: change_test(CATEGORY, '=', 'Bikes'), lambda: change_test(REGION, '=', 'North'), lambda: change_test(YEAR, '=', 2024),
+                           lambda: change_gone(r.choice(['Products', 'Customers', 'Orders', STATUS, CATEGORY, PRODUCT, REGION, YEAR]))])()
+        inner = r.choice([lambda: measured, lambda: calc(measured, change), lambda: calc(measured, change), lambda: two('/', measured, calc(measured, change)), lambda: two('-', calc(measured, change), measured)])()
+        return calc(inner, change_table(self.table()))
+
+
 def column_values(column, env):
     return [row[column] for row in distinct(rows_of(column[0], env, blank=True), [column])]
 
 
-def visual(node, by, page):
-    """What the visual shows: {its group's values: the number}, with the blank ones left out. `page` is (column, operator, value).
+def visual(node, by, page, divided=None):
+    """What the visual shows: {its group's values: the number}, with the blank ones left out. `page` is (column, operator, value). `divided`
+    collects the groups for which something was divided by zero on the way.
 
     The filters on the columns of one table are one filter: the combinations of those columns, and of the visual's own columns of that
     table, that the table holds under all of them. So a formula that takes one of them away leaves the others the values they have
@@ -564,7 +763,11 @@ def visual(node, by, page):
         cells = [(*cell_, *((c, row[c]) for c in mine)) for cell_ in cells for row in distinct(rows_of(table, there, blank=True), mine)]
     out = {}
     for each in cells:
+        by_zero.clear()
         value = node.value(start._replace(filters=(*start.filters, *(((c,), frozenset([(key(v),)])) for c, v in each))))
+        at = tuple(key(dict(each)[c]) for c in by)
+        if by_zero and divided is not None:
+            divided.add(at)
         if value is not None:
-            out[tuple(key(dict(each)[c]) for c in by)] = value
+            out[at] = value
     return out

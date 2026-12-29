@@ -5,6 +5,7 @@ The rounding is on docs.snowflake.com/en/sql-reference/operators-arithmetic (rea
 decimals. AVG(x) keeps as many as SUM(x) / COUNT(x) (Snowflake's release notes of May 2019). Both are copied into DuckDB here, and the
 statements that the engine writes for Snowflake are run with them."""
 from contextlib import closing
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -141,6 +142,65 @@ class PowerBI(unittest.TestCase):
                     self.assertIsInstance(statement, list, statement)
                     names, rows = ways.ask(con, rounding(statement[0][1]))
                     self.assertEqual(rows[0][names.index(title.split("|")[0].replace(" ", "_"))], 1)
+
+
+class RoundedToDigits(unittest.TestCase):
+    """Power BI rounds the decimal that a number stands for, and a half goes up: its recorded answers are 1.01 for ROUND(1.005, 2) and 2.68 for
+    ROUND(2.675, 2). As floating-point numbers both lie just below the half. SQLite's ROUND goes down there, and DuckDB's now and then."""
+    TIES = [(k * per, 200 * per) for k in range(1, 400, 2) for per in (1, 7)]                        # 0.005, 0.015 and so on
+    BESIDE = [(k * 1000003 // 200 + step, 1000003) for k in range(1, 400, 14) for step in (0, 1)]     # as close to one as such numbers come
+    HELD = {"the tie": "ROUND({0},2)", "less one": "ROUND(1-{0},2)", "in a variable": "VAR r={0} RETURN ROUND(r,2)", "of a measure": "ROUND([part],2)",
+            "of rows": "ROUND(AVERAGEX(Orders,DIVIDE(Orders[Quantity],Orders[Amount])),2)", "of customers": "ROUND(AVERAGEX(VALUES(Orders[Order ID]),[part]),2)"}
+
+    def database(self, dialect, orders):
+        con = shop.sqlite_file(sqlite3) if dialect == "sqlite" else shop.database(duckdb)
+        table = "orders" if dialect == "sqlite" else "shop.sales.orders"
+        con.execute(f"DELETE FROM {table}")
+        con.executemany(f"INSERT INTO {table} (order_id, {', '.join(COLUMNS)}) VALUES (?, ?, ?)", [(n, *each) for n, each in enumerate(orders)])
+        for macro in MACROS if dialect != "sqlite" else ():
+            con.execute(macro)
+        return con
+
+    def test_a_half_goes_up_and_nothing_else_does(self):
+        part = "DIVIDE(SUM(Orders[Quantity]),SUM(Orders[Amount]))"
+        formulas = {"part": part, **{name: formula.replace("{0}", part) for name, formula in self.HELD.items()}}
+        tiles = [(f"{name}|{beside}", [name, beside] if beside else name, ("Orders", "Order ID"), [], "tableEx") for name in self.HELD for beside in ("", ways.SECOND)]
+        orders = self.TIES + self.BESIDE
+        exact = lambda name, q, a: (1 - Decimal(q) / a if name == "less one" else Decimal(q) / a).quantize(Decimal("0.01"), ROUND_HALF_UP)  # noqa: E731
+        for dialect in ("sqlite", "duckdb", "snowflake"):
+            with closing(self.database(dialect, orders)) as con:
+                for title, statement in ways.translated(formulas, tiles, dialect).items():
+                    name = title.split("|")[0]
+                    with self.subTest(title, dialect=dialect):
+                        self.assertIsInstance(statement, list, statement)
+                        sql = statement[0][1].replace("shop.sales.", "") if dialect == "sqlite" else rounding(statement[0][1]) if dialect == "snowflake" else statement[0][1]
+                        names, rows = ways.ask(con, sql)
+                        got = {row[0]: float(row[names.index(name.replace(" ", "_"))]) for row in rows}
+                        wrong = [(q, a, got.get(n)) for n, (q, a) in enumerate(orders) if abs(got.get(n, 9) - float(exact(name, q, a))) > 1e-9]
+                        self.assertEqual(wrong, [])
+
+    def test_a_typed_number(self):
+        con = sqlite3.connect(":memory:")
+        try:
+            for formula, wanted in (("ROUND(1.005,2)", 1.01), ("ROUND(2.675,2)", 2.68), ("ROUND(-2.675,2)", -2.68), ("ROUND(2.67499,2)", 2.67), ("ROUND(12.5,0)", 13), ("ROUND(1234567.005,2)", 1234567.01)):
+                with self.subTest(formula):
+                    self.assertEqual(con.execute("SELECT " + bicompile.compile_expression(formula, "dax", RULES, "t", "sqlite")[0]).fetchone()[0], wanted)
+        finally:
+            con.close()
+
+    def test_tens_and_hundreds(self):
+        """A negative number of digits rounds to tens and hundreds. SQLite's ROUND takes it for none."""
+        orders = [(q, 1) for q in (1, 49, 50, 149, 150, 250, 350, 1234, 99950)]
+        formulas = {"hundreds": "ROUND(SUM(Orders[Quantity]),-2)", "of a share": "ROUND(DIVIDE(SUM(Orders[Quantity]),10),-1)", "worked out": "ROUND(SUM(Orders[Quantity]),COUNTROWS(Orders)-3)", "worked out up": "ROUND(SUM(Orders[Quantity])/8,COUNTROWS(Orders)+1)"}
+        exact = {"hundreds": lambda q: 100 * (Decimal(q) / 100).quantize(Decimal(1), ROUND_HALF_UP), "of a share": lambda q: 10 * (Decimal(q) / 100).quantize(Decimal(1), ROUND_HALF_UP),
+                 "worked out": lambda q: 100 * (Decimal(q) / 100).quantize(Decimal(1), ROUND_HALF_UP), "worked out up": lambda q: (Decimal(q) / 8).quantize(Decimal("0.01"), ROUND_HALF_UP)}
+        tiles = [(f"{name}|{beside}", [name, beside] if beside else name, ("Orders", "Order ID"), [], "tableEx") for name in formulas for beside in ("", ways.SECOND)]
+        with closing(self.database("sqlite", orders)) as con:
+            for title, statement in ways.translated(formulas, tiles, "sqlite").items():
+                name = title.split("|")[0]
+                with self.subTest(title):
+                    names, rows = ways.ask(con, statement[0][1].replace("shop.sales.", ""))
+                    self.assertEqual([float(row[names.index(name.replace(" ", "_"))]) for row in sorted(rows)], [float(exact[name](q)) for q, _ in orders])
 
 
 class PowerQuery(unittest.TestCase):

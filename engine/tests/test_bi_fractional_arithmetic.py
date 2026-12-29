@@ -130,7 +130,7 @@ class FractionalArithmetic(unittest.TestCase):
                                                  "calcs": [{"name": "answer", "expression": formula}]}
                     result = bicompile.compile_unit(unit, RULES, dialect, columns={"orders": {"a", "b"}},
                                                     table_of={"orders": "orders"})
-                    if dialect in ("sqlite", "trino", "presto") and lang != "dax":
+                    if dialect in ("trino", "presto") and lang != "dax" or dialect == "sqlite" and lang == "tableau-calc":
                         self.assertIn("no rule" if lang == "tableau-calc" else "joins its cells", result.reason)
                         continue
                     self.assertTrue(result.sql, result.reason)

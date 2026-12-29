@@ -366,6 +366,8 @@ class _UnitContext:
         self.context_aggs: list[dict] = []
         # The visual keeps only the rows whose measure passes a test (a measure filter).
         self.measure_filtered = False
+        # The rows are the members that an iterator such as SUMX goes over, beside the visual's own.
+        self.member_iterator = False
         # Table calculations over another one's result, each a statement over the grouped
         # rows joined back to them: {n, args, sorts, window} (`_Parser._lifted_window`).
         self.lifts: list[dict] = []
@@ -597,9 +599,6 @@ def _apply(emit: dict, args: list[str], name: str) -> str:
         # truly inert says so with `extra_args_ok`.
         raise CompileError(f"{name.upper()} given {len(args)} argument(s); the rule places "
                            f"{need}, and the rest would be silently dropped")
-    # What a division gives, in floating-point numbers, where the rule wants a decimal. By `/` it may be infinite, and stays as it is.
-    if emit.get("divided") and "AS DOUBLE)" in args[0] and "'Infinity'" not in args[0]:
-        args = [emit["divided"].replace("{0}", args[0]), *args[1:]]
     out = template
     for idx, a in enumerate(args):
         word, upper = ("{" + str(idx) + form + "}" for form in ("!word", "!upper"))
@@ -660,7 +659,7 @@ def _without_literals(formula: str) -> str:
 
 
 def compile_expression(formula: str, language: str, rules, alias: str, dialect: str,
-                       kinds: dict[str, str] | None = None) -> tuple[str, _Parser]:
+                       kinds: dict[str, str] | None = None, divisions: dict[str, str] | None = None) -> tuple[str, _Parser]:
     # LOD IS REFUSED BY NAME, IN THE ENGINE RATHER THAN THE RULE TABLE. An LOD computes at a
     # grain the statement does not have, so no rule row makes it SQL — the table's own header
     # says so. But a row is matched on a FUNCTION name and an LOD is brace syntax, so the
@@ -677,7 +676,7 @@ def compile_expression(formula: str, language: str, rules, alias: str, dialect: 
     # both refused, telling the author their DAX "computes at a grain this statement does not
     # have", which is false. With no force flag by design, a false refusal is permanent.
     p = _Parser(_tokens(formula, language), rules, language, alias, dialect)
-    p.kinds = kinds or {}
+    p.kinds, p.divisions = kinds or {}, divisions or {}
     return p.parse(), p
 
 

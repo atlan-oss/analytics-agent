@@ -172,7 +172,7 @@ FROM site.orders o"""
         on_tiles = {ident for tile in got['tiles'] for ident in tile['numbers']}
         self.assertEqual({'Total Fees', 'Avg Ticket Price', 'Tickets per Order'},
                          {n['name'] for n in got['numbers'] if n['id'] not in on_tiles})
-        self.assertEqual(['Tickets per Order'], [n['name'] for n in got['numbers'] if 'why' in n])
+        self.assertEqual([], [n['name'] for n in got['numbers'] if 'why' in n])
         sales = next(n for n in got['numbers'] if n['name'] == 'Gross Sales')
         self.assertEqual(['t.event_date', 't.order_date', 't.order_ts'], sales['dates'])
 

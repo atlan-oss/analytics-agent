@@ -1,6 +1,7 @@
 """Whether a number from the data is the one that a dashboard or a person shows. Both plugins compare with these rules."""
 from pathlib import Path
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src/metrics_agent/bootstrap'))
@@ -26,6 +27,20 @@ class Shown(unittest.TestCase):
         self.assertIs(shown.agrees(1234, '1.234', mark=shown.decimal_mark(['1.234', '2,50'])), True)
         self.assertIs(shown.agrees(1.234, '1.234', mark=','), False)
         self.check((.005, '0.5%', True), (.5, '0.5%', None), (50, '50%', True))
+
+    def test_infinity_is_written_as_power_bi_writes_it(self):
+        infinity = float('inf')
+        self.check((infinity, 'Infinity', True), (infinity, '∞', True), (infinity, '-Infinity', False), (-infinity, '-Infinity', True), (-infinity, 'Infinity', False),
+                   ('inf', 'Infinity', True), (float('nan'), 'Infinity', False), (float('nan'), 'NaN', True), (infinity, '5', False), (5, 'Infinity', None))
+        self.assertEqual([shown.plainly(value) for value in (infinity, -infinity, float('nan'), 'inf', 'Paid', None)], ['Infinity', '-Infinity', 'NaN', 'Infinity', 'Paid', 'nothing'])
+
+    def test_many_spaces_cost_no_time(self):
+        """A shown number is text from a report, and 400 spaces in it took ten seconds."""
+        started = time.monotonic()
+        for space in (' ', '\u00a0', ' \u00a0', ' \t'):
+            self.check((1234, '1' + space * 200 + '!', None), (1234, '(' + space * 200 + '!', None), (-1200, '(' + space * 200 + '1.2' + space * 200 + 'k' + space * 200 + ')', True))
+        self.check((1234, '1 234', True), (1234, '1 \u00a0234', True), (1234, '1\t234', None))
+        self.assertLess(time.monotonic() - started, 1)
 
     def test_plainly_keeps_every_digit_of_a_whole_number(self):
         self.assertEqual(shown.plainly(9007199254740993), '9,007,199,254,740,993')

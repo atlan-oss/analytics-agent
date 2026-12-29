@@ -85,7 +85,7 @@ cannot export its results, report the check as pending until a read-only runner 
       Answer this question about <firm or project>'s data with the ask skill, from
       <where the context lives>. That is the only context you need; do not search other
       folders. <how to run SQL>
-      End with one JSON object and nothing after it:
+      The JSON is your whole answer, so draw no card. End with one JSON object and nothing after it:
       {"answer": "<the answer>", "sql": "<the one SQL statement whose result you state>",
        "used_context_ids": ["<the id of each metric or query you read, like metric_... or sql_query_...; never empty when you read one>"]}
       ```

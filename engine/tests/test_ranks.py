@@ -83,6 +83,34 @@ class Ranks(unittest.TestCase):
                         with self.subTest(title, rows=rows, member=member):
                             self.assertEqual(rank, place([units(each) for each in PRODUCT], units(category), "up" in name, "dense" in name))
 
+    def test_orders_of_a_product_that_isn_t_listed(self):
+        """They stand in a row without a name, and that row takes a place of its own, also when its orders add up to nothing."""
+        names = [name for name in FORMULAS if name != "Units"]
+        got = ways.translated(FORMULAS, [*tiles(names, CATEGORY), *[(f"{title} by region", *rest) for title, *rest in tiles(names, [CATEGORY, REGION])]])
+        region = {c[0]: c[2] for c in shop.CUSTOMERS}
+        cases = {"between the others": [("Bikes", 1, 3), ("Gear", 1, 9), (None, 1, 5), ("Tools", 3, 2), (None, 3, 20)], "one product without orders": [("Bikes", 1, 3), (None, 1, 5), ("Gear", 3, 1)],
+                 "no amount": [("Bikes", 1, 3), (None, 1, None), ("Gear", 1, -2)]}
+        for case, rows in cases.items():
+            with shop.database(duckdb) as con:
+                self.orders(con, rows)
+                for title, statement in got.items():
+                    name, both, seen = title.split("|")[0], title.endswith(" by region"), set()
+                    self.assertIsInstance(statement, list, statement)
+                    columns, shown = ways.ask(con, statement[0][1])
+                    for row in shown:
+                        category, area, rank = row[columns.index("prod_group")], row[columns.index("sales_area")] if both else None, row[columns.index(name.replace(" ", "_"))]
+
+                        def units(of):
+                            found = [q for c, customer, q in rows if c == of and q is not None and (not both or region[customer] == area)]
+                            return sum(found) if found else None
+                        wanted = place([units(each) for each in (*PRODUCT, None)], units(category), "up" in name, "dense" in name)
+                        if name == "inside" and units(category) is None:
+                            wanted = None
+                        seen.add(category)
+                        with self.subTest(title, case=case, category=category, area=area):
+                            self.assertEqual(rank, wanted)
+                    self.assertIn(None, seen | {None} if name == "inside" else seen, (title, case))
+
     def test_a_sum_with_no_measure_around_it(self):
         """No row filters it, so every member has the same number: all are first, and a TOPN by it keeps them all."""
         bare = "SUM(Orders[Quantity])"

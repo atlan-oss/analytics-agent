@@ -1,5 +1,5 @@
 """SQLite puts only the letters A to Z in capitals. A member that somebody picks is written the way SQLite writes the column's, so picking
-"é" finds "é". Two members that differ only in an accented capital stay two there, and the answer says so."""
+"é" finds "é". Two members that differ only in an accented capital stay two there, and an answer that names one says so."""
 import sqlite3
 import unittest
 
@@ -56,9 +56,11 @@ class AccentsOnSqlite(unittest.TestCase):
                 self.assertEqual(ask('CALCULATE([Base],Sales[g]<>"é")', by_the_rules=by_the_rules)[0], sum(v for g, v in ROWS if g != "é"))
 
     def test_the_answer_says_that_two_members_stay_two(self):
-        self.assertTrue(any("é and É" in note for note in ask("DISTINCTCOUNT(Sales[g])")[1]))
-        self.assertEqual(ask("SUM(Sales[v])")[1], [])
-        self.assertEqual(ask("DISTINCTCOUNT(Sales[g])", dialect="duckdb")[1], [])
+        for formula, picks in (("[Base]", ["é"]), ('CALCULATE([Base],Sales[g]="É")', ())):
+            self.assertTrue(any("é and É" in note for note in ask(formula, picks)[1]))
+            self.assertEqual(ask(formula, picks, "duckdb")[1], [])
+        for formula, picks in (("[Base]", ["plain"]), ("DISTINCTCOUNT(Sales[g])", ())):      # nothing here shows an accented letter
+            self.assertEqual(ask(formula, picks)[1], [])
 
     def test_other_databases_know_every_letter(self):
         for picked, wanted in (("é", 7), ("É", 7), ("zoë b", 64), ("Plain", 243)):

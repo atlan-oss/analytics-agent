@@ -1658,6 +1658,7 @@ def _compile_next_due(unit, model, dialect):
     return result
 
 
+# Said where an accented letter is picked or named. That a table holds two such names can't be seen here (`_Parser._text_key`).
 _ACCENTS = ("SQLite tells an accented small letter from its capital (é and É), and Power BI doesn't: two names that differ only in that "
             "stay two here.")
 
@@ -1864,7 +1865,8 @@ class FormulaCompiler:
             _QUALIFIED_MEASURES.reset(token)
         if too_deep:
             return Compiled(reason=f"measure {', '.join(repr(m['name']) for m in unit.get('measures') or [])}: {TOO_DEEP}")
-        if dialect == "sqlite" and "UPPER(RTRIM(" in made.sql and _ACCENTS not in made.gotchas:
+        if dialect == "sqlite" and "UPPER(RTRIM(" in made.sql and any(
+                ord(letter) > 127 and letter.upper() != letter.lower() for text in re.findall(r"'[^']*'", made.sql) for letter in text):
             made.gotchas.append(_ACCENTS)
         return made
 

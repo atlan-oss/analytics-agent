@@ -172,7 +172,8 @@ one only when the person asks for another chart. Send `CARD`, which is
 
 **The text**, straight after the card, in this order:
 
-1. **The answer** in one or two sentences, with the number and its window, and the one thing worth noticing.
+1. **The answer** in one or two sentences, with the number and its window, and the one thing worth noticing. When you left records out by a rule nobody confirmed,
+   lead with both: "59 orders in November, 50 of them paid."
 2. **How it's calculated**: the rule in business words, one or two lines.
 3. **Based on**: one line. "The rule you gave me", the definition's name, the past queries followed and how often they
    ran, the file that calculates it, or "the table columns only, so check the rule with someone who owns this number".

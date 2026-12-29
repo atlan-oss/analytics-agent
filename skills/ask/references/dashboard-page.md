@@ -28,11 +28,12 @@ One HTML file in the project folder that loads nothing from elsewhere and reads 
 - **A period that isn't over is marked,** such as the month under way or one where the data stops early: "December, to the 28th".
 - **What was left out, with its size:** "8 test orders, 79,992".
 - **Amounts beside their bars,** never on a bar or a name, losses too. Long names wrap.
+- **Rows that are full.** Four or six numbers, laid out so that none stands alone in a second row.
 - **The date of the numbers,** and that the page doesn't update by itself.
 
 ## 4. Look at it, then answer
 
-Open the page when you can, and compare it with the request and with the query results: each chart is there, each number is the same. When you can't open it, compare the
+When you have a browser tool, open the page and look at it once. Compare it with the request and with the query results: each chart is there, each number is the same. Without such a tool, compare the
 file itself, and say that you haven't seen it drawn.
 
 Then give the link, what it shows in one line, and at most two things that change how it is read. End with one question about the rules, all at once:

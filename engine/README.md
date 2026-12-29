@@ -111,6 +111,7 @@ Run `python -m metrics_agent.dashboard request.json` with a Power BI or Tableau 
 Give the dashboard an absolute path. The run folder must be empty. The engine creates it if needed. Keep the request file and the dashboard outside that
 folder. Give the dialect when the dashboard names several warehouses or gives no warehouse.
 The reply has a `read` object with the numbers, tiles, lists, tables, and parameters. Each number has SQL or a reason.
+A tile names the kind of chart as the dashboard's file does, `visual`, and its `subtitle` when there is one.
 
 To read a published report, give its link to the same command.
 

@@ -496,7 +496,7 @@ class _Parser(_Dates):
         kind, value = self.peek()
         if kind == "op" and value in ("-", "+"):
             self.take()
-            inner = self._text_as_number(self._dax_unary())
+            inner = self._number_operand(self._dax_unary())
             return f"-{inner}" if value == "-" else inner
         return self._dax_power()
 
@@ -516,7 +516,7 @@ class _Parser(_Dates):
         kind, value = self.peek()
         if kind == "op" and value in ("-", "+"):
             self.take()
-            inner = self._dax_unary_operand()
+            inner = self._number_operand(self._dax_unary_operand())
             return f"-{inner}" if value == "-" else inner
         return self.term()
 
@@ -528,12 +528,17 @@ class _Parser(_Dates):
     # operator's template doubles or quadruples the text at every level of nesting.
     _MAX_EXPRESSION_CHARS = 100_000
 
+    def _number_operand(self, sql):
+        if self._blank_kind(sql) == "bool":
+            return f"CASE WHEN {sql} THEN 1 WHEN NOT ({sql}) THEN 0 END"
+        return self._text_as_number(sql)
+
     def _dax_sum(self, terms: list[tuple[str, str]]) -> str:
         """`a + b - c` as one expression. A blank is 0 and the result is blank only when every
         operand is, as DAX applies pairwise. Written once per chain, so the statement grows
         with the number of operands rather than doubling with each one."""
         self.used.append("engine.dax_blank_arithmetic")
-        terms = [(op, self._text_as_number(sql)) for op, sql in terms]
+        terms = [(op, self._number_operand(sql)) for op, sql in terms]
         if any(self._is_date(sql) for _op, sql in terms):
             return self._date_sum(terms)
         kinds = [self._literal_kind(sql) for _, sql in terms]
@@ -633,7 +638,7 @@ class _Parser(_Dates):
         if op in ("&&", "||"):
             return f"{a} {'AND' if op == '&&' else 'OR'} {b}"
         if op in ("^", "*", "/"):
-            a, b = self._text_as_number(a), self._text_as_number(b)
+            a, b = self._number_operand(a), self._number_operand(b)
         if op == "^":
             return f"POWER({a}, {b})"
         lit_a, lit_b = self._literal_kind(a), self._literal_kind(b)
@@ -2282,6 +2287,9 @@ class _Parser(_Dates):
         pairs, rest = args[1:], None
         if len(pairs) % 2:
             pairs, rest = pairs[:-1], pairs[-1]
+        kinds = {self._blank_kind(v) for v in [*pairs[1::2], rest] if v and v != "NULL"}
+        if len(kinds - {None}) > 1:
+            raise CompileError("SWITCH branches require a common result type")
         conditions = [k for k, _ in first] == ["func", "lparen", "rparen"] \
             and first[0][1].upper() == "TRUE" or [k for k, _ in first] == ["func"] \
             and first[0][1].upper() == "TRUE"
@@ -2993,6 +3001,8 @@ class _Parser(_Dates):
             self.expect("rparen")
         finally:
             self.foreign_ok = was
+        if self._dax and up in ("ABS", "SQRT", "LN", "LOG", "LOG10", "INT", "DIVIDE", "POWER", "SIGN", "ROUND", "DATE"):
+            args = [self._number_operand(a) if self._blank_kind(a) == "bool" else a for a in args]
         if emit.get("variadic"):
             args = [", ".join(args)]
         _check_literal_args(emit, name, self.language, raw)

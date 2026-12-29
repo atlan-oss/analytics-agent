@@ -125,7 +125,7 @@ _SEVERAL_STATEMENTS = {"engine.dax_bound_of_the_row", "engine.dax_member_iterato
                        "engine.detached_members", "engine.blank_member_value"}
 
 
-def _kept_rows(unit: dict, res: Result, rules, dialect: str, kw: dict) -> Result:
+def _kept_rows(unit: dict, res: Result, rules, dialect: str, kw: dict, compile_rows=None) -> Result:
     """A visual filtered by a measure's value shows the rows whose value passes. A plain
     statement tests it in its HAVING. One that is more than that (`_SEVERAL_STATEMENTS`, or a
     measure that reads the tables along another relationship than the tested one) is compiled
@@ -160,7 +160,7 @@ def _kept_rows(unit: dict, res: Result, rules, dialect: str, kw: dict) -> Result
         tests[n] = (f, _measure_alias(name))
     sub = dict(unit, measures=[*shown, *beside], totals=[],
                filters=[f for f in unit["filters"] if not any(f is t for t, _a in tests)])
-    whole = _compile_unit(sub, rules, dialect, **kw)
+    whole = compile_rows(sub) if compile_rows else _compile_unit(sub, rules, dialect, **kw)
     if not whole.sql or whole.coverage == REFUSED:
         return res if res.coverage == REFUSED else whole
     groups, values = _leaf_names(whole, sub)
@@ -349,7 +349,7 @@ def _compile_totals(unit: dict, res: Result, rules, dialect: str,
                 entry["sql"] = _read_statements(r.sql, table_sql) if table_sql else r.sql
                 if r.coverage == PARTIAL:
                     entry["reason"] = r.reason or "partial"
-                res.rules_used += [x for x in r.rules_used if x not in res.rules_used]
+                res.rules_used += [x for x in r.rules_used if x not in res.rules_used and x != "engine.dax_constant_share"]
             else:
                 entry["reason"] = r.reason or "the total does not compile"
         if entry["sql"] is None:
@@ -465,6 +465,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
         before = len(slots)
         constant = _constant_share(m, unit, ctx, measures, table_of)
         if constant:
+            res.rules_used.append("engine.dax_constant_share")
             failed.append(f"{m.get('name')!r}: {constant}")
             res.untranslatable.append({"construct": "share of total with nothing to remove",
                                        "in_measure": m.get("name") or "", "why": constant})
@@ -2243,6 +2244,7 @@ def _cumulative_card(unit, rules, dialect, kw):
             not native or native.get("logical", "").lower() != logical):
         return None
     key = _column_ref(spec.key)
+    key = (kw.get("renames") or {}).get((_bare(source), key.lower()), key)
     # Keep the null-valued member too: in DAX's numeric comparisons BLANK orders as zero.
     # Compare against the unrounded totals, using RANGE to include the entire tied group.
     name = "member_amount"

@@ -1345,6 +1345,17 @@ _DATE_LIT = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?")
 _NUM_LIT = re.compile(r"-?\d+(\.\d+)?")
 
 
+def _typed_filter(f, dtype):
+    if not str(dtype or "").lower().startswith("bool") or f.get("op") not in ("in", "not_in", "eq", "neq"):
+        return f
+    value = f.get("value")
+    def boolean(v):
+        if isinstance(v, str) and v.lower() in ("true", "false"):
+            return v.lower() == "true"
+        return v
+    return {**f, "value": [boolean(v) for v in value] if isinstance(value, list) else boolean(value)}
+
+
 def _foldable(v) -> bool:
     """A filter value compared as text the model folds (case, trailing spaces): a string that
     is not a number or a date literal. A key column's numbers (`ORDER_ID IN (1, 2)`) and a
@@ -1812,7 +1823,7 @@ class _SelectedBridgeText:
 def _plan_filters(unit: dict, rules, alias: str, res: Result,
                   colmap: dict[str, str] | None = None, resolve=None,
                   dialect: str | None = None, place=None, text_key: bool = False,
-                  special: dict | None = None):
+                  special: dict | None = None, types=None):
     """The unit's filters as predicates: (context, dimension, deferred). With `text_key` (a
     model that compares text without case and without a column's trailing spaces), a filter
     on text values compares the column's key with each value's.
@@ -1824,6 +1835,8 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
     ctx, dim, deferred = [], [], []
     for f in unit.get("filters", []):
         column = f.get("column")
+        if types:
+            f = _typed_filter(f, types.get((_bare(f.get("table")), str(column).lower())))
         op = str(f.get("op") or "").lower()
         if op == "top_rank" and unit.get("top_n"):
             # The rank filter of a Top N, already recovered into `top_n`: emitting it as a

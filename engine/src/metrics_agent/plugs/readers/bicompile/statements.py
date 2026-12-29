@@ -28,6 +28,8 @@ def _literal(value: Any, dialect: str | None = None) -> str:
         return "NULL"
     if isinstance(value, (list, tuple, set)):
         raise CompileError("a multi-value filter is not a scalar literal")
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
     text = str(value)
     if re.fullmatch(r"-?\d+(\.\d+)?", text):
         return text
@@ -1229,6 +1231,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
         seen_gaps, seen_unknown = len(res.untranslatable), len(res.unknown)
         constant = _constant_share(m, unit, ctx, measures, table_of)
         if constant:
+            res.rules_used.append("engine.dax_constant_share")
             failed.append(f"{m.get('name')!r}: {constant}")
             res.untranslatable.append({"construct": "share of total with nothing to remove",
                                        "in_measure": m.get("name") or "", "why": constant})
@@ -1436,7 +1439,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
         ctx_preds, dim_preds, deferred = _plan_filters(unit, rules, alias, res, colmap,
                                                        resolve=_calc, dialect=dialect,
                                                        place=plan.at, text_key=text_key,
-                                                       special=special)
+                                                       special=special, types=types)
     except CompileError as exc:
         res.reason = f"filter calc: {exc}"
         return res
@@ -1607,7 +1610,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                                "display": []}
         c_p, d_p, deferred_ = _plan_filters(dict(unit, filters=kept), rules, alias, Result(),
                                             colmap, resolve=_calc, dialect=dialect,
-                                            place=plan.at, text_key=text_key, special=sp)
+                                            place=plan.at, text_key=text_key, special=sp, types=types)
         if deferred_:
             raise CompileError("a filter it keeps does not compile on its own")
         if sp["members"]:

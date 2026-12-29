@@ -88,8 +88,11 @@ class RangeInventoryTest(unittest.TestCase):
             ('Early', 0, 1, 1), ('Empty', 0, None, 0), ('Late', 3, 4, 1)])
         self.assertEqual(duckdb.sql(result.totals[0]['sql']).fetchall(), [(3, 4, 1)])
 
-    def test_mixed_snapshot_requires_the_same_stored_fact_date(self):
-        for field in ('Ends[Day]', 'Cases[End]'):
+    def test_mixed_snapshot_tests_the_requested_date(self):
+        open_ids = [1, 1, 2, 3, 3, None]
+        bands = [[1, None], [1], [2], [3]]
+        visible = sum(len(set(members)) for members in bands)
+        for field, ids in [('Ends[Day]', []), ('Cases[End]', open_ids)]:
             with self.subTest(field=field):
                 result = self.compile(measure=['Visible', 'Missing'], missing_field=field)
-                self.assertFalse(result.sql)
+                self.assertEqual(duckdb.sql(result.sql).fetchall(), [(visible, len(set(ids)))])

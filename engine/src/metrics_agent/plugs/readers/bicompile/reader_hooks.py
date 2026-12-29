@@ -1437,7 +1437,7 @@ def _range_inventory(unit, model, rules, dialect, capture, *, total=False):
              f'LEFT JOIN __bi_rng_den den ON {"TRUE" if axis == band else "g.grp IS NOT DISTINCT FROM den.grp"}')
         if axis and unit.get('blank_rows') == 'hidden':
             sql+=' WHERE '+' OR '.join(f'({v}) IS NOT NULL' for v in measures)
-        return Result(sql=sql, coverage=TRANSLATED)
+        return Result(sql=sql, coverage=TRANSLATED, rules_used=["engine.dax_range_inventory"])
     except (CompileError, _UnsupportedRange):
         return None
 
@@ -1802,7 +1802,7 @@ class FormulaCompiler:
                     "direct": table.get("storage_mode") == "directquery"}
         group_roles = {u["unit_id"]: {str(t or "").lower() for t in u.get("column_tables") or []}
                        for u in facts.get("usage") or []}
-        return {"isolated_native": isolated, "group_roles": group_roles,
+        return {"context_tables": facts["tables"], "isolated_native": isolated, "group_roles": group_roles,
                 "next_due_context": _next_due_context(facts),
                 "count_domains": _native_count_domains(facts),
                 "disconnected_bounds": _disconnected_calendars(facts), "columns": cols_of,
@@ -1833,6 +1833,83 @@ class FormulaCompiler:
             _QUALIFIED_MEASURES.reset(token)
 
     def _compile_model_unit(self, unit, rules, dialect, model, columns, logical, table_of, types):
+        """The shapes this package knows, then DAX's own rules (context.py) for what those refuse. The rules go first
+        where the shapes would leave out a choice that a person made on the page."""
+        from .context import compile_in_context
+        from .context_routing import dax_unit, disconnected_reads, needs_filter_context
+
+        options = dict(model=model, columns=columns, logical=logical, table_of=table_of, types=types)
+        if not model or not dax_unit(unit):
+            return self._pattern_unit(unit, rules, dialect, **options)
+        choices = disconnected_reads(unit, model)
+        result = self._pattern_unit(unit, rules, dialect, **options)
+        if "engine.dax_constant_share" in result.rules_used:
+            return result
+        proven = set(result.rules_used)
+        if result.coverage == TRANSLATED and (proven & {"engine.dax_range_inventory", "engine.dax_calendar_selection"}
+                or not choices and proven & {"engine.dax_calculation_items", "engine.dax_calculation_item",
+                                             "engine.grouped_native_lookup"}):
+            return result
+        guarded = needs_filter_context(unit, model)
+        if choices or guarded or result.coverage != TRANSLATED:
+            refused_totals = {}
+            for i, total in enumerate(result.totals):
+                if total.get("reason"):
+                    groups = total.get("group_by") or []
+                    owners = dict(zip(unit.get("group_by") or [], unit.get("group_by_tables") or []))
+                    grain = dict(unit, totals=[], group_by=groups, group_by_tables=[owners.get(g) for g in groups])
+                    if "engine.dax_constant_share" in self._pattern_unit(grain, rules, dialect, **options).rules_used:
+                        refused_totals[i] = dict(total, sql=None)
+            requested = unit.get("totals") or []
+            sub = dict(unit, totals=[t for i, t in enumerate(requested) if i not in refused_totals]) if refused_totals else unit
+            exact = compile_in_context(sub, model, rules, dialect)
+            if exact.coverage == TRANSLATED:
+                if refused_totals:
+                    totals = iter(exact.totals)
+                    exact.totals = [refused_totals[i] if i in refused_totals else next(totals) for i in range(len(requested))]
+                return exact
+            picks = [f for f in unit.get("filters") or [] if f.get("stage") == "dimension"]
+            bounded = proven & {"engine.dax_bound_of_the_row", "engine.dax_time_running_total"}
+            single_rank = ("engine.dax_rankx" in proven and len(picks) == 1 and picks[0].get("op") == "in"
+                           and (isinstance(picks[0].get("value"), (str, int, float))
+                                or isinstance(picks[0].get("value"), list) and len(picks[0]["value"]) == 1))
+            picked_tables = {f.get("table") for f in picks} | set(unit.get("group_by_tables") or [])
+            if (not choices and result.coverage == TRANSLATED and len(picks) <= 1 and len(picked_tables) <= 1
+                    and (bounded or single_rank)):
+                return result
+            if guarded and result.coverage != REFUSED:
+                result = exact
+            elif choices and not (result.coverage == TRANSLATED and set(result.rules_used) & {
+                    "engine.dax_selected_or_leading", "engine.dax_next_due_row", "engine.dax_range_inventory",
+                    "engine.dax_calendar_selection"}):
+                result = Compiled(reason="The choice on " + ", ".join(sorted(choices)) + " cannot be applied.")
+            if (result.coverage != TRANSLATED and len(unit["measures"]) > 1 and not _unique_aliases(unit)
+                    and not unit.get("sort") and not unit.get("top_n")
+                    and all(f.get("stage") == "dimension" for f in unit.get("filters") or [])):
+                parts = []
+                for measure in unit["measures"]:
+                    sub = dict(unit, measures=[measure])
+                    part = self._compile_model_unit(sub, rules, dialect, model, columns, logical, table_of, types)
+                    if part.coverage != TRANSLATED or not part.sql:
+                        return result
+                    parts.append((sub, part))
+                joined = _joined_statements(unit, parts, rules, dialect)
+                for i, total in enumerate(unit.get("totals") or []):
+                    if any(i >= len(r.totals) or not r.totals[i].get("sql") for _, r in parts):
+                        return result
+                    groups = total.get("group_by") or []
+                    leaves = [(dict(u, group_by=groups), Compiled(sql=r.totals[i]["sql"])) for u, r in parts]
+                    subtotal = _joined_statements(dict(unit, group_by=groups), leaves, rules, dialect)
+                    joined.totals.append(dict(total, sql=subtotal.sql, reason=subtotal.reason))
+                joined.gotchas = list(dict.fromkeys(g for _, r in parts for g in r.gotchas))
+                return joined
+        return result
+
+    def _pattern_unit(self, unit: dict, rules, dialect: str, *, model: dict | None = None,
+                     columns: dict[str, set[str]] | None = None,
+                     logical: dict[str, str] | None = None,
+                     table_of: dict[str, str] | None = None,
+                     types: dict[tuple[str, str], str] | None = None) -> Compiled:
         if model is None:
             return compile_unit(unit, rules, dialect, columns=columns, logical=logical,
                                 table_of=table_of, types=types)
@@ -1850,7 +1927,7 @@ class FormulaCompiler:
         if captured is not None:
             def compile_bounds(pair):
                 bound_unit, bound_model, iterator = pair
-                result = self.compile_unit(bound_unit, rules, dialect, model=bound_model, columns=columns,
+                result = self._pattern_unit(bound_unit, rules, dialect, model=bound_model, columns=columns,
                                            logical=logical, table_of=table_of, types=types)
                 if iterator and result.sql:
                     groups = bound_unit["group_by"][:-1]
@@ -1863,6 +1940,7 @@ class FormulaCompiler:
                         result.sql += " GROUP BY " + ", ".join(keys)
                 return result
             result = compile_bounds(captured)
+            result.rules_used.append("engine.dax_calendar_selection")
             if result.sql and unit.get("totals"):
                 # An interval across quarters must capture its boundaries at the total grain.
                 whole = dict(unit, group_by=[], group_by_tables=[], totals=[])
@@ -1877,7 +1955,7 @@ class FormulaCompiler:
         grouped = _grouped_lookup_exposure(unit, model, rules, dialect)
         if grouped is not None:
             return grouped
-        count = _native_lookup_count(unit, model, rules, dialect, self.compile_unit)
+        count = _native_lookup_count(unit, model, rules, dialect, self._pattern_unit)
         if count is not None:
             return count
         empty = _native_empty_member_count(unit, model, rules, dialect)
@@ -1936,13 +2014,13 @@ class FormulaCompiler:
         if model.get("fixed"):
             from metrics_agent.plugs.readers import fixedtables as _fixed  # noqa: PLC0415
             done = _fixed.compile_with_fixed(
-                unit, model, lambda u, m: self.compile_unit(
+                unit, model, lambda u, m: self._pattern_unit(
                     u, rules, dialect, model=m, columns=columns, logical=logical,
                     table_of=table_of, types=types), dialect)
             if done is not None:
                 return done
         if model.get("calc_groups"):
-            expanded = _calculation_items(unit, model["calc_groups"], lambda u: self.compile_unit(
+            expanded = _calculation_items(unit, model["calc_groups"], lambda u: self._pattern_unit(
                 u, rules, dialect, model=model, columns=columns, logical=logical,
                 table_of=table_of, types=types), rules, dialect)
             if expanded is not None:
@@ -2029,6 +2107,7 @@ from .statements import (  # noqa: E402
     _unique_aliases,
     _ident,
     _leaf_names,
+    _joined_statements,
     _measure_alias,
     _text_of,
     _tables_read,

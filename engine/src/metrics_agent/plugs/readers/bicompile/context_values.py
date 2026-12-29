@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Atlan Pte. Ltd.
+"""Scalar lookups and ordered aggregates over a DAX filter context."""
+import re
+
+from .common import CompileError
+
+
+def require(condition, why):
+    if not condition:
+        raise CompileError(why)
+
+
+def percentile(parser, name, args):
+    if name == "MEDIANX":
+        require(len(args) == 2, name)
+        fraction = "0.5"
+    else:
+        require(len(args) == 3 and len(args[2]) == 1 and args[2][0][0] == "num", name)
+        fraction = args[2][0][1]
+        require(re.fullmatch(r"(?:0|1)(?:\.\d{1,15})?", fraction) and float(fraction) <= 1,
+                f"{name} requires a constant percentile between zero and one")
+    exclusive = name.endswith(".EXC")
+    require(not exclusive or 0 < float(fraction) < 1 and parser.dialect == "duckdb",
+            "Exclusive percentile requires an in-range rank")
+    rows = parser.table_rows(args[0])
+    value, kind = parser.row_scalar(rows, args[1])
+    require(kind == "num", f"{name} requires a numeric expression")
+    keys = ", ".join(parser.frame.keys)
+    members = parser.plan.relation(f"SELECT {keys}, {value} AS x, {rows.weight or '1'} AS weight FROM {rows.frame.relation}")
+    buckets = parser.plan.relation(f"SELECT {keys}, x, SUM(weight) AS w FROM {members} GROUP BY {keys}, x")
+    over = f"PARTITION BY {keys}"
+    rank = f"{fraction} * (n + 1)" if exclusive else f"1 + {fraction} * (n - 1)"
+    ordered = parser.plan.relation(f"SELECT b.*, SUM(w) OVER ({over}) AS n, SUM(w) OVER ({over} "
+                                 f"ORDER BY x NULLS FIRST ROWS UNBOUNDED PRECEDING) AS last_pos FROM {buckets} b")
+    ranked = parser.plan.relation(f"SELECT b.*, {rank} AS pos FROM {ordered} b")
+    binds = [(k, k) for k in parser.frame.keys]
+    def bound(fn):
+        at = f"{fn}(pos)"
+        return parser.plan.collect(parser.frame, ranked, binds,
+                                 f"MAX(CASE WHEN {at} > last_pos - w AND {at} <= last_pos THEN x END)")
+    lo, hi = bound("FLOOR"), bound("CEIL")
+    pos = parser.plan.collect(parser.frame, ranked, binds, "MIN(pos)")
+    outside = ""
+    if exclusive:
+        n = parser.plan.collect(parser.frame, ranked, binds, "MAX(n)")
+        outside = f"WHEN {pos} < 1 OR {pos} > {n} THEN ERROR('percentile rank outside population') "
+    return parser.typed(f"CASE {outside}WHEN {pos} = FLOOR({pos}) THEN {lo} ELSE COALESCE({lo}, 0) + "
+                      f"({pos} - FLOOR({pos})) * ({hi} - COALESCE({lo}, 0)) END", "num")
+
+
+def lookup_value(parser, args):
+    require(len(args) >= 3, "LOOKUPVALUE")
+    plan = parser.plan
+    result = plan.key(args[0])
+    kind = plan.kind(result)
+    require(kind != "bool", "LOOKUPVALUE of a boolean")
+    pairs = list(zip(args[1::2], args[2::2]))
+    cols = [plan.key(col) for col, _ in pairs]
+    unique = any({y for _, y in pairs} <= set(cols) for _, one, pairs, _ in plan.edges if one == result[0])
+    require(unique or len(args) % 2 == 0, "LOOKUPVALUE needs a unique key or an alternate")
+    require(all(c[0] == result[0] for c in cols), "LOOKUPVALUE search across tables")
+    binds, fields = [], []
+    for col, arg in zip(cols, args[2::2]):
+        p = parser.sub()
+        search = p.read(arg)
+        require(search == "NULL" or p._blank_kind(search) == plan.kind(col), "LOOKUPVALUE search type")
+        label = plan.name("search")
+        fields.append(f"{plan.normalized(col, search)} AS {label}")
+        binds.append((plan.normalized(col, plan.value(col, "t")), label))
+    alt = "NULL"
+    if len(args) % 2 == 0:
+        p = parser.sub()
+        alt = p.read(args[-1])
+        require(alt == "NULL" or p._blank_kind(alt) == kind, "LOOKUPVALUE alternate type")
+    plan.flush(parser.frame)
+    parser.frame.relation = plan.relation(f"SELECT f.*, {', '.join(fields)} FROM {parser.frame.relation} f")
+    source = f"{plan.source(result[0])} t"
+    raw = plan.value(result, "t")
+    value = plan.collect(parser.frame, source, binds, f"MIN({raw})")
+    if unique and alt == "NULL":
+        return parser.typed(value, kind)
+    count = plan.collect(parser.frame, source, binds, f"COUNT(DISTINCT {plan.normalized(result, raw)})"
+                         + f" + CASE WHEN COUNT(*) > COUNT({raw}) THEN 1 ELSE 0 END")
+    return parser.typed(f"CASE WHEN {count} = 1 THEN {value} ELSE {alt} END", kind)
+
+
+def top_rows(parser, rows, args):
+    require(len(args) >= 3 and len(args[0]) == 1 and args[0][0][0] == "num" and args[0][0][1].isdigit(),
+            "TOPN needs a constant count")
+    plan = parser.plan
+    order, fields, scores = [], [], []
+    for j in range(2, len(args), 2):
+        value, kind = parser.row_scalar(rows, args[j])
+        direction = args[j+1][0][1].upper() if j+1 < len(args) and len(args[j+1]) == 1 else "DESC"
+        require(direction in ("ASC", "DESC", "0", "1"), "TOPN order")
+        term = parser._text_key(value) if kind == "str" else value
+        if rows.weight:
+            label = plan.name("s")
+            scores.append(label)
+            fields.append(f"{term} AS {label}")
+            term = label
+        order.append(term + (" ASC NULLS FIRST" if direction in ("ASC", "1") else " DESC NULLS LAST"))
+    keys = ", ".join(parser.frame.keys)
+    over = f"PARTITION BY {keys} ORDER BY {', '.join(order)}"
+    limit = int(args[0][0][1])
+    pos = plan.name("pos")
+    if rows.weight:
+        # Count every copy ahead of the tie, keeping the whole tie at the cutoff.
+        scored = plan.relation(f"SELECT r.*, {', '.join(fields)} FROM {rows.frame.relation} r")
+        group = ", ".join([*parser.frame.keys, *scores])
+        buckets = plan.relation(f"SELECT {group}, SUM({rows.weight}) AS w FROM {scored} GROUP BY {group}")
+        ranked = plan.relation(f"SELECT b.*, SUM(w) OVER ({over} ROWS UNBOUNDED PRECEDING) - w AS {pos} FROM {buckets} b")
+        on = " AND ".join(f"l.{k} IS NOT DISTINCT FROM r.{k}" for k in (*parser.frame.keys, *scores))
+        rel = plan.relation(f"SELECT l.* FROM {scored} l JOIN {ranked} r ON {on} WHERE r.{pos} < {limit}")
+    else:
+        ranked = plan.relation(f"SELECT r.*, RANK() OVER ({over}) AS {pos} FROM {rows.frame.relation} r")
+        rel = plan.relation(f"SELECT * FROM {ranked} WHERE {pos} <= {limit}")
+    rows.frame.relation = rel
+    return rows
+
+
+SCALAR_VALUES = {"TIME", "TRIM", "SUBSTITUTE", "FLOOR", "CEILING", "MOD", "INT", "HOUR", "MINUTE", "SECOND",
+                 "LEN", "UPPER", "LOWER", "LEFT", "RIGHT", "MID"}
+
+
+def scalar_value(parser, up, args, end):
+    if up == "TIME":
+        require(len(args) == 3 and all(len(a) == 1 and a[0][0] == "num" and a[0][1].isdigit()
+                                        and int(a[0][1]) <= 32767 for a in args), "TIME requires integer constants")
+        hour, minute, second = [int(a[0][1]) for a in args]
+        minute, second = divmod(hour * 3600 + minute * 60 + second, 60)
+        hour, minute = divmod(minute, 60)
+        parser.i = end + 1
+        dtype = "DATETIME" if parser.dialect == "bigquery" else "TIMESTAMP"
+        return parser.typed(f"{dtype} '1899-12-30 {hour % 24:02}:{minute:02}:{second:02}'", "date")
+    if up in ("TRIM", "SUBSTITUTE"):
+        values, _ = parser._args()
+        require(values and all(parser._blank_kind(v) == "str" for v in values), f"{up} requires text")
+        if up == "SUBSTITUTE":
+            require(len(values) == 3 and args[1][0][0] == "str" and values[1] != "''",
+                    "SUBSTITUTE needs a nonempty search string and replaces every occurrence")
+            return parser.typed(f"REPLACE({', '.join(values)})", "str")
+        require(len(values) == 1 and parser.dialect in ("duckdb","postgres","snowflake","bigquery","databricks"), up)
+        flags = ", 'g'" if parser.dialect in ("duckdb", "postgres") else ""
+        trim = f"TRIM(BOTH ' ' FROM {values[0]})" if parser.dialect == "databricks" else f"TRIM({values[0]}, ' ')"
+        return parser.typed(f"REGEXP_REPLACE({trim}, ' +', ' '{flags})", "str")
+    if up in ("FLOOR", "CEILING"):
+        values, _ = parser._args()
+        require(len(values) == 2 and re.fullmatch(r"\d+(?:\.\d+)?", values[0])
+                and re.fullmatch(r"[1-9]\d*", values[1]), f"{up} requires a nonnegative number and positive whole significance")
+        a, b = values
+        return parser.typed(f"({up}({a} * 1.0 / {b}) * {b})", "num")
+    if up in ("MOD", "INT", "HOUR", "MINUTE", "SECOND", "LEN", "UPPER", "LOWER", "LEFT", "RIGHT", "MID"):
+        values, _ = parser._args()
+        require(values, up)
+        a = values[0]
+        if up == "INT":
+            require(len(values) == 1, up)
+            val = f"CASE WHEN {a} THEN 1 WHEN NOT ({a}) THEN 0 END" if parser._blank_kind(a) == "bool" else f"FLOOR({a})"
+            return parser.typed(val, "num")
+        if up == "MOD":
+            require(len(values) == 2 and re.fullmatch(r"[1-9]\d*(?:\.\d+)?", values[1]), "MOD needs a positive constant divisor")
+            b = values[1]
+            return parser.typed(f"(({a}) - ({b}) * FLOOR(({a}) * 1.0 / ({b})))", "num")
+        if up in ("HOUR", "MINUTE", "SECOND"):
+            require(len(values) == 1 and parser._blank_kind(a) == "date", up)
+            return parser.typed(f"FLOOR(EXTRACT({up} FROM {a}))", "num")
+        require(parser._blank_kind(a) == "str", f"{up} needs text")
+        if up in ("LEN", "UPPER", "LOWER"):
+            require(len(values) == 1, up)
+            return parser.typed(f"{'LENGTH' if up == 'LEN' else up}({a})", "num" if up == "LEN" else "str")
+        if up != "MID" and len(values) == 1:
+            values.append("1")
+        require(len(values) == (3 if up == "MID" else 2) and all(v.isdigit() for v in values[1:]),
+                f"{up} needs constant character positions")
+        return parser.typed(f"{'SUBSTR' if up == 'MID' else up}({', '.join(values)})", "str")

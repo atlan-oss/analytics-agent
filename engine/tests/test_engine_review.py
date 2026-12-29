@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
 from metrics_agent.dashboard import translate
 from metrics_agent.dashboard.collect import dates_of, looks_around, without_notes
 from metrics_agent.dashboard.stages import Stopped

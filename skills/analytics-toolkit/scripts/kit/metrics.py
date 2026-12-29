@@ -395,6 +395,8 @@ def edit_metric(run, request):
     waiting = run.root / (PENDING if metric else 'edit-pending-query-%s.json' % digest(body['name']))
     if 'result' in request and not changes:
         return _finish_on_warehouse(run, kind, path, bodies, body, waiting, request['result'])
+    if metric and not changes and request.get('differs_on_purpose') is True:
+        return _keep_difference(run, body)
     if not changes:
         raise ProjectError('Name at least one change: {"path": "<definition field, dotted>", "value": ...}.')
     if not metric and waiting.exists():
@@ -448,6 +450,20 @@ def edit_metric(run, request):
             'computed': computed, 'checked': [was, _checked(run, kind, body)], **(_still_says(body, changes) if metric else {})}
 
 
+def _keep_difference(run, body):
+    """The person says that this metric counts differently from the dashboard, and that it is right."""
+    path = run.context / 'candidate-checks.json'
+    with run.store.lock():
+        checks = run.read(path) if path.exists() else {}
+        check = check_record.current(checks.get('metric:' + body['name']), digest(body['definition']), run.execution_binding())
+        if not check.get('dashboard_run_status'):
+            raise ProjectError(f'{body["name"]} isn\'t held back for a difference from the dashboard.')
+        dashboard_totals.record(check, {'status': 'unpaired', 'reason': dashboard_totals.CHANGED})
+        run.write(path, checks)
+    return {'status': 'ok', 'name': body['name'], 'passed': check_record.passed(check),
+            'next': 'Say in one line that it is kept as they count it, and that the dashboard shows another number.'}
+
+
 def _computed(changes):
     return any(c['path'].split('.')[0] not in UNCOMPUTED for c in changes)
 
@@ -495,9 +511,10 @@ RULE_WORDS = ('description', 'population', 'exclusions')
 
 def _still_says(body, changes):
     """The words that no change touched, for the agent to read against the new rule."""
-    if not _computed(changes) or any(c['path'].split('.')[0] in RULE_WORDS for c in changes):
+    touched = {c['path'].split('.')[0] for c in changes}
+    if not touched.difference(UNCOMPUTED, RULE_WORDS):
         return {}
-    words = {key: (body if key == 'description' else body['definition']).get(key) for key in RULE_WORDS}
+    words = {key: (body if key == 'description' else body['definition']).get(key) for key in RULE_WORDS if key not in touched}
     words = {key: value for key, value in words.items() if value}
     return {'still_says': words, 'next': DONE + ' First read `still_says`, what the metric says about its rule: when any of it is no longer '
             'true, send the corrected words as another change (paths ' + ', '.join(words) + ').'} if words else {}

@@ -20,9 +20,17 @@ def source_id(binding):
     if not binding:
         return None
     kind = binding.get('kind')
-    fields = ('dialect', 'tool') if kind == 'warehouse' else ('path', 'schema')
+    fields = ('dialect', 'tool', 'server', 'runner', 'profile') if kind == 'warehouse' else ('path', 'schema', 'schema_hash', 'tables')
     data = [kind, *(binding.get(field) for field in fields)]
     return hashlib.sha256(json.dumps(data, separators=(',', ':')).encode()).hexdigest()[:24]
+
+
+def stamp(checks, binding):
+    """Name the source in checks of an earlier version, before the run gets another one."""
+    for check in checks.values():
+        if isinstance(check, dict) and binding and check.get('source_id') is None:
+            check['source_id'] = source_id(binding)
+    return checks
 
 
 def current(check, revision, source=None):

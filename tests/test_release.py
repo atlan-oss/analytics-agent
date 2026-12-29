@@ -462,6 +462,16 @@ class EngineUpdates(Repo):
         with self.assertRaisesRegex(release.Refused, r'^engine-v1\.1\.0 is not a published engine release\.$'):
             release.check_pr(self.first, self.root, 'ann', api=self.github)
 
+    def test_a_release_checks_the_engine_it_keeps(self):
+        """The file behind an address can be swapped after the plugin took it."""
+        before = self.git('rev-parse', 'HEAD')
+        self.change('fix')
+        self.prepare()
+        self.merge()
+        self.github.releases['engine-v1.0.0']['assets'][0]['digest'] = 'sha256:' + 'f' * 64
+        with self.assertRaisesRegex(release.Refused, 'is not the file that engine-v1.0.0 published'):
+            release.check_pr(self.git('rev-parse', 'HEAD^'), self.root, 'ann', api=self.github)
+
     def test_an_engine_only_plugin_release_follows_due_and_publish(self):
         self.engine('1.1.0', 'b')
         self.prepare()

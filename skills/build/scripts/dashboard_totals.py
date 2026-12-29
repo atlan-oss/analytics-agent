@@ -57,6 +57,8 @@ def label(result):
         return AGAIN
     if result.get('status') == "can't be compared":
         return result.get('reason', '')
+    if result.get('status') == 'unpaired':
+        return "It gave another number than the dashboard, and now they can't be compared: " + result.get('reason', 'no matching number.')
     return ''
 
 
@@ -69,7 +71,7 @@ def record(check, result):
             check['status'] = run_status
     check['dashboard_total'] = result
     status = result['status']
-    if status in ('different', 'again') or run_status and status == "can't be compared":
+    if status in ('different', 'again') or run_status and status != 'same' and result.get('reason') != CHANGED:
         error = label(result)
         if error not in check['errors']:
             check['errors'].append(error)

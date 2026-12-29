@@ -90,8 +90,11 @@ cannot export its results, report the check as pending until a read-only runner 
        "used_context_ids": ["<the id of each metric or query you read, like metric_... or sql_query_...; never empty when you read one>"]}
       ```
       `<how to run SQL>` follows `execution.via`. Local: "Run SQL only through the run's query
-      runner, never by opening a database file, one whole command per query and no file:
-      python3 "<build-dir>/scripts/project.py" --run-dir "<run>" execute --limit 1000 --sql "<sql>".
+      runner, never by opening a database file, one whole command per query and no file. The SQL goes between the two
+      SQL lines as it is, so that the shell changes nothing in it:
+      python3 "<build-dir>/scripts/project.py" --run-dir "<run>" execute --limit 1000 --sql - <<'SQL'
+      <sql>
+      SQL
       It refuses DESCRIBE and PRAGMA; `SELECT * FROM <table> LIMIT 0` returns its columns with
       no rows."
       A warehouse: "Run SQL only with <the warehouse query tool>, read-only, on <warehouse>,
@@ -210,7 +213,7 @@ the known answer beside your agent's, and, for a miss, its `cause` in plain word
    new questions." With `generated: false` they brought the set
    themselves, so leave this sentence out.
 
-Never in the chat: bars, the card's numbers said again in the text, counts of answers right or wrong both ways, how many answers
+Leave out of the score, and tell them when they ask: bars, the card's numbers said again in the text, counts of answers right or wrong both ways, how many answers
 a judge decided, the score line said again in other words, or "schema only". The raw pass is
 "column names only" and the context pass "with metrics" everywhere the person reads. The full `EVAL report` keeps those details
 for a reader who asks.
@@ -287,7 +290,7 @@ Write the `Why` value exactly. The report prints the cause as `Shown`, and so do
 
 Report the miss as the set states it, without doubting the set. Name the metric involved when there is one. `harness_error` and `incomplete` questions leave
 the count; name how many (`result.left_out`). How many answers a judge accepted stays in the
-full report, never in the chat.
+full report, and in the chat when they ask.
 
 ## Test again
 

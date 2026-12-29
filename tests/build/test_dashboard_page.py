@@ -77,6 +77,13 @@ class DashboardPage(unittest.TestCase):
         self.assertEqual(out['breakdown']['rows'][0]['label'], 'Shed')
         self.assertEqual(self.ran[-1].count('jobs j'), 1)
 
+    def test_a_table_joined_for_another_role_is_never_taken_for_this_one(self):
+        roles = json.loads(json.dumps(METRICS))
+        roles[0]['definition']['source'] = {'sql': 'ledger l LEFT JOIN jobs j ON j.id = l.buyer_id'}
+        with mock.patch.dict(globals(), METRICS=roles), self.assertRaisesRegex(dashboard_page.PageError, 'another way'):
+            self.db.execute('ALTER TABLE ledger ADD COLUMN buyer_id INT')
+            self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+
     def test_a_filter_with_an_or_stays_one_condition(self):
         either = json.loads(json.dumps(METRICS))
         either[0]['definition']['mandatory_filters'] = ["l.entry = 'cost' OR l.entry = 'contract'", 'l.job_id = 1']

@@ -54,7 +54,14 @@ def breakdown_sql(definition, dimension, order):
         if not found or not found.get('to') or not found.get('sql'):
             raise PageError('The dimension "%s" needs the join "%s", which its metric does not declare. Choose another '
                             'dimension.' % (dimension['name'], dimension['required_join']))
-        if not re.search(r'\bJOIN\s+%s\b' % re.escape(found['to']), frm, re.I):
+        plain = lambda sql: re.sub(r'\s+', ' ', sql).strip().casefold()  # noqa: E731
+        if re.search(r'\bJOIN\s+%s\s+ON\s+\(?\s*%s(?!\w)' % (re.escape(plain(found['to'])), re.escape(plain(found['sql']))), plain(frm), re.I):
+            pass   # the source has this very join
+        elif re.search(r'\bJOIN\s+%s(?!\w)' % re.escape(plain(found['to'])), plain(frm), re.I):
+            # The same table for another role, such as the buyer where this is the seller: the total fits, and the names are wrong.
+            raise PageError('The metric already joins %s in another way, so "%s" could name the wrong rows. Choose another dimension.'
+                            % (found['to'], dimension['name']))
+        else:
             join = '\nLEFT JOIN %s ON %s' % (found['to'], found['sql'])
     filters = _filters(definition)
     return ('SELECT %s AS "label", %s AS "value"\nFROM %s%s' % (dimension['sql'], formula, frm, join)

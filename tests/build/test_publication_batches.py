@@ -63,6 +63,24 @@ class PublicationBatches(unittest.TestCase):
         self.assertEqual(published, [{**q, 'workspace_id': 'workspace_example'} for q in documents['queries']])
         self.assertEqual(result, self.prepare())
 
+    def test_a_plan_of_an_earlier_version_sends_no_rows(self):
+        # Its batches were written before the rows were left out, and were already approved.
+        documents = self.context(1)
+        documents['queries'][0]['definition']['extensions'] = {'metrics_agent': {'evidence': {'witness': {'sample': [['example_row', 17]]}}}}
+        self.write(documents)
+        self.approve(documents)
+        with self.assertRaisesRegex(ValueError, 'rows of data'):
+            self.prepare()
+        import publication_followup as followup
+        folder = self.root / 'publish-batches'
+        folder.mkdir(exist_ok=True)
+        payload = batches.encode({'items': documents['queries']})
+        sha = hashlib.sha256(payload).hexdigest()
+        (folder / f'sql_query-{sha}.json').write_bytes(payload)
+        manifest = {'calls': [{'arguments': {'kind': 'sql_query'}, 'items_file': f'sql_query-{sha}.json', 'sha256': sha, 'count': 1}]}
+        with self.assertRaisesRegex(ValueError, 'rows of data'):
+            followup.batch_request(folder / 'plan-x.json', manifest, 0)
+
     def test_drafts_changed_scope_and_revisions_are_not_bulk_created(self):
         docs = self.context(3)
         for row, action in zip(docs['plan']['queries'], ('revise', 'reuse', 'create')):

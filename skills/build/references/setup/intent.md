@@ -334,11 +334,12 @@ metrics engine learns rules from those two, so there is nothing for it to build 
 file in their place. Suggest the numbers and let the person say how each one is counted, with Ask's own steps:
 
 1. Say it in one line: "Nothing here shows how your team counts yet, so I'll suggest the numbers from your columns and you tell me what's right."
-2. Look at the tables they named with [ask](../../../ask/SKILL.md)'s `ASK open` or `ASK run`: the columns, and the values of each status, type or flag. Nothing from
-   other tables. One that a number needs, such as refunds for net revenue, is named with what it would add.
-3. Show up to six numbers for what they want to answer, in one table: the name, how it's counted in plain words, and its value. Under it, only the choices
+2. Look at the tables they named: the columns, and the values of each status, type or flag. For a file, with [ask](../../../ask/SKILL.md)'s `ASK open` and `ASK run`.
+   For a warehouse, with the read-only query tool they chose. For a DuckDB file, with `PROJECT execute`. Nothing from other tables. One that a number needs, such as refunds for net revenue, is named with what it would add.
+3. Run each number you suggest there first. Show up to six numbers for what they want to answer, in one table: the name, how it's counted in plain words, and its value. Under it, only the choices
    that change a number ("Test orders are left out. They add up to more than all paid orders."). Ask once: "Is this how you count them? Tell me what to change."
-4. Save each one they agreed to with `ASK definitions save`, `came_from` "tables". It runs the rule before it keeps it. Then Ask answers from them in
+4. Save each one they agreed to with `ASK definitions save`, `came_from` "tables". For a SQLite, CSV or Excel file it runs the rule before it keeps it. `not_run` in the
+   reply means that it didn't: then the number you showed from step 3 is the test, and say which ones ran that way. Then Ask answers from them in
    this folder, and its "Share it" step says when to offer them to the team.
 5. End with what they have and one question it answers. When an export of past queries or a dashboard turns up later, build from that.
 

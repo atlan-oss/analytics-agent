@@ -794,6 +794,15 @@ def leave_out_data(kind, body, checks):
         check['definition_hash'] = definition_hash(body)
 
 
+def without_data(kind, body):
+    """Refuse a body that still holds rows: a plan that an earlier version wrote and someone already approved."""
+    clean = json.loads(json.dumps(body))
+    leave_out_data(kind, clean, {})
+    if clean != body:
+        raise ValueError('This save was prepared by an earlier version and still holds rows of data. Run CONTEXT check again, and show the '
+                         'new plan for approval.')
+
+
 def reconciliation_hash(body):
     """Bind a local review to identity, prose and the complete definition, never just SQL."""
     value = {key: body.get(key) for key in ('name', 'display_name', 'description', 'source_id', 'definition')}

@@ -249,6 +249,8 @@ def check_release(root, base, before, after, author, api):
         if git(root, 'diff', '--summary', base, 'HEAD', '--', *PINS):
             raise Refused('A release can only change the engine pin in pyproject.toml and uv.lock.')
         expected = engine_files(root, base, current, update)
+    else:
+        check_pin(root, base, api, always=True)
     pending = notes(root, base)
     major = after == next_major(before)
     if notes(root, 'HEAD') or not major and (not (pending or update) or after != next_version(before, pending)):
@@ -282,9 +284,9 @@ def check_engine(root, base):
     return f' It also publishes engine {number}, which reaches people when a plugin moves to it.'
 
 
-def check_pin(root, base, api):
-    """Check the file uv.lock downloads against the published wheel."""
-    if not git(root, 'diff', '--name-only', base, 'HEAD', '--', *PINS):
+def check_pin(root, base, api, always=False):
+    """Check the file uv.lock downloads against the published wheel: when a pull request changes it, and in every release."""
+    if not always and not git(root, 'diff', '--name-only', base, 'HEAD', '--', *PINS):
         return
     current = engine_pin(root, 'HEAD')
     if not current:

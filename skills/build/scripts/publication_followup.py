@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from context_contracts import Blocked
+from context_contracts import Blocked, without_data
 from publication_batches import INLINE_BYTES, checked_documents, encode, publication_identity, write_once
 from publication_receipts import MAX_BYTES as RESULT_MAX_BYTES, assemble, read, slot_matches
 from retrieval import releases
@@ -46,6 +46,8 @@ def batch_request(manifest_path, manifest, index):
     if hashlib.sha256(data).hexdigest() != batch['sha256']:
         raise ValueError('The prepared batch changed.')
     items = json.loads(data)['items']
+    for item in items:
+        without_data(kind, item)
     lane = 'metrics' if kind == 'metric' else 'queries'
     context = manifest_path.parent.parent
     plan = json.loads(read(context / 'plan.json'))

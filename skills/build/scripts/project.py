@@ -925,6 +925,13 @@ class Project(ContextState):
         return {'status': 'ok', 'config': str(target), 'engine_run': str(self.root / name),
                 'next': 'Run ENGINE prepare with this config and engine_run; do not write another by hand.'}
 
+    def keep_source(self):
+        """Before the run gets another source: its checks belong to the one they ran on."""
+        path = self.context / 'candidate-checks.json'
+        if path.is_file():
+            with self.store.lock():
+                self.write(path, check_record.stamp(self.read(path), self.execution_binding()))
+
     def bind(self, database, tables=None, schema=None):
         state = self.current()
         # Binding is an explicit input independent of the report's filesystem location.
@@ -938,6 +945,7 @@ class Project(ContextState):
         if not selected or not set(selected) <= set(metadata['tables']):
             raise ProjectError('Select existing schema-qualified tables from the inspected database.')
         binding.update(tables=selected, schema_hash=metadata['schema_hash'])
+        self.keep_source()
         previous = dict(state.get('execution') or {})
         # Older builds persisted the interpreter path. It never identified the selected data.
         previous.pop('python', None)
@@ -974,6 +982,7 @@ class Project(ContextState):
         state = self.current()
         binding = {'kind': 'warehouse', 'dialect': dialect, 'tool': tool, 'via': 'host', 'read_only': True,
                    **({'binds': binds} if binds else {})}
+        self.keep_source()
         if state.get('execution') and state['execution'] != binding:
             state.pop('publication', None)
             state['context_changed'] = True
@@ -1388,7 +1397,7 @@ def main():
     run_sql = sub.add_parser('execute')
     given = run_sql.add_mutually_exclusive_group(required=True)
     given.add_argument('request', type=Path, nargs='?')
-    given.add_argument('--sql', help='One SELECT, without a request file')
+    given.add_argument('--sql', help='One SELECT, or - to read it from stdin, where the shell changes nothing in it')
     run_sql.add_argument('--limit', type=int, help='With --sql: the most rows to return')
     args = p.parse_args()
     if args.run_dir:  # a run an earlier version kept elsewhere, where it is now
@@ -1458,6 +1467,8 @@ def main():
             except ValueError:
                 raise ProjectError('The run\'s state.json is not readable JSON: repair it, then record the warehouse again.') from None
             state = state if isinstance(state, dict) else {}
+            if (run / 'run.json').is_file():
+                Project(run).keep_source()
             state['warehouse'] = record
             temp = path.with_suffix('.json.tmp')
             temp.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding='utf-8')
@@ -1799,7 +1810,7 @@ def main():
             # `-` reads the request from stdin, so no request file is written: one in /tmp (a symlink on macOS) was
             # refused at every demo's answer step (scenario runs, 2026-12-02).
             if args.command == 'execute' and args.sql is not None:
-                request = {'sql': args.sql, **({'limit': args.limit} if args.limit is not None else {})}
+                request = {'sql': sys.stdin.read(1_000_001) if args.sql == '-' else args.sql, **({'limit': args.limit} if args.limit is not None else {})}
             elif str(args.request) == '-':
                 raw = sys.stdin.read(4_000_001)
                 if len(raw.encode()) > 4_000_000:

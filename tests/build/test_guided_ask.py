@@ -109,6 +109,30 @@ class GuidedAsk(unittest.TestCase):
         self.cli(*args, 'bind', self.db, '--schema', 'site')
         self.assertEqual([[3]], self.command(entry['next']['argv'], entry['next']['input'])['rows'])
 
+    def test_a_check_of_an_earlier_version_belongs_to_the_source_it_ran_on(self):
+        run, _ = self.build()
+        path = run / 'context/candidate-checks.json'
+        checks = json.loads(path.read_text(encoding='utf-8'))
+        checks['metric:Sales'].pop('source_id')
+        self.write(path, checks)
+        self.assertEqual('passed', self.find()['definitions'][0]['check'], 'an older build keeps answering')
+        other = self.root / 'other.sqlite'
+        with closing(sqlite3.connect(other)) as con, con:
+            con.execute('CREATE TABLE orders (amount INTEGER)')
+        self.cli(PROJECT, '--run-dir', run, 'bind', other, '--schema', 'site')
+        self.assertEqual('not run', self.find()['definitions'][0]['check'])
+
+    def test_a_check_ends_when_the_connection_the_tables_or_their_columns_change(self):
+        sys.path.insert(0, str(PROJECT.parent))
+        from check_record import source_id
+        file = {'kind': 'sqlite', 'path': 'a.sqlite', 'schema': 'site', 'schema_hash': '1', 'tables': ['site.a']}
+        host = {'kind': 'warehouse', 'dialect': 'snowflake', 'tool': 'snow', 'via': 'cli', 'profile': 'test'}
+        for binding, changes in ((file, ({'schema_hash': '2'}, {'tables': ['site.a', 'site.b']})),
+                                 (host, ({'profile': 'live'}, {'server': 'other'}, {'runner': 'other'}))):
+            for change in changes:
+                self.assertNotEqual(source_id(binding), source_id({**binding, **change}), change)
+        self.assertEqual(source_id(host), source_id({**host, 'binds': 'native'}), 'how inputs are passed changes no number')
+
     def test_warehouse_checks_follow_the_tool_and_dialect(self):
         run, _ = self.build()
         args = (PROJECT, '--run-dir', run)
@@ -447,6 +471,24 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
             self.assertEqual(status, result['dashboard_totals']['metric:Changed']['status'])
         check = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))['metric:Changed']
         self.assertEqual(('example_executed', []), (check['status'], check['errors']))
+
+    def test_a_difference_stays_until_it_is_compared_or_meant(self):
+        run, _ = self.build()
+        env = self.dashboard(run)
+        args = (PROJECT, '--full', '--run-dir', run)
+        toolkit = (ROOT / 'skills/analytics-toolkit/scripts/toolkit.py', 'metrics', 'edit', '--run-dir', run)
+        self.cli(*args, 'check-all', env=env)
+        request = self.root / 'edit.json'
+        self.write(request, {'name': 'Changed', 'changes': [{'path': 'mandatory_filters', 'value': ['amount > 1']}]})
+        self.cli(*toolkit, request, env=env)
+        result = self.cli(*args, 'check-dashboard', '-', data={}, env=env)
+        self.assertEqual('unpaired', result['dashboard_totals']['metric:Changed']['status'])
+        changed = lambda: next(item for item in self.find()['definitions'] if item['name'] == 'Changed')  # noqa: E731
+        self.assertEqual('held', changed()['check'])
+        self.assertIn("can't be compared", changed()['reason'])
+        self.write(request, {'name': 'Changed', 'differs_on_purpose': True})
+        self.cli(*toolkit, request, env=env)
+        self.assertEqual('passed', changed()['check'])
 
     def test_save_uses_both_dashboard_comparisons_and_keeps_finished_builds(self):
         run, _ = self.build()

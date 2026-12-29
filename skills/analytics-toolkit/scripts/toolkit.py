@@ -148,7 +148,8 @@ def parser():
 EDIT_REQUEST = ('The request file is {"name", "changes": [{"path", "value"}], "before", "after"}: path is a field of the '
                 "metric's or saved query's definition (formula, source.sql, mandatory_filters, a query's sql, description), "
                 'before and after the rule in plain words. When the rule changes, also send description, population and exclusions as '
-                'they now are, where the metric has them. A passing check keeps the change and hands over the edit card in '
+                'they now are, where the metric has them. For a metric held back because it differs from the dashboard, {"name", '
+                '"differs_on_purpose": true} keeps it, only after the person said that their way of counting is right. A passing check keeps the change and hands over the edit card in '
                 'show_first; a failing check restores the old rule. On a warehouse it returns run_on_warehouse with sql: run '
                 'it, then edit again with {"name", "result"} (the rows, or {"error": ...}).')
 

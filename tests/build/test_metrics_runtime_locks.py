@@ -74,7 +74,6 @@ class AnalyticsLock(unittest.TestCase):
                 continue
             name = package['name']
             self.assertNotIn(name, {'pip', 'setuptools', 'hatchling', 'wheel'})
-            self.assertIn((name, package['version']), constraints)
             from_release = name == 'atlan-analytics-engine' and direct_engine
             if from_release:
                 version = package['version']
@@ -82,10 +81,11 @@ class AnalyticsLock(unittest.TestCase):
                        f'atlan_analytics_engine-{version}-py3-none-any.whl')
                 self.assertEqual(package['source'], {'url': url})
                 wheel, = package['wheels']
-                self.assertEqual(wheel, {'url': url, 'hash': wheel['hash']})
+                self.assertEqual({'url': url, 'hash': wheel['hash']}, {key: value for key, value in wheel.items() if key != 'size'})
                 self.assertEqual(locked_runtime.package_sources(), 'PyPI and GitHub')
             else:
                 self.assertEqual(package['source'], {'registry': 'https://pypi.org/simple'})
+                self.assertIn((name, package['version']), constraints)
             self.assertTrue(package['wheels'], name)
             for item in package['wheels']:
                 if not from_release:

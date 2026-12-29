@@ -54,6 +54,8 @@ class FakeGitHub:
             return {'workflow_runs': [{'status': 'completed', 'conclusion': 'failure' if commit in self.ci_failed else 'success'}]}
         if path.startswith('releases/tags/'):
             return self.releases.get(path.split('/')[-1])
+        if path.startswith('releases?'):
+            return list(self.releases.values())
         if path == 'releases':
             self.releases[body['tag_name']] = body
             self.git('tag', body['tag_name'], body['target_commitish'])
@@ -143,7 +145,7 @@ class Repo(unittest.TestCase):
 class CheckingAPullRequest(Repo):
     def check(self, base=None, author='ann'):
         self.commit()
-        return release.check_pr(base or self.first, self.root, author)
+        return release.check_pr(base or self.first, self.root, author, api=self.github)
 
     def refused(self, word, **how):
         with self.assertRaisesRegex(release.Refused, word):
@@ -156,6 +158,14 @@ class CheckingAPullRequest(Repo):
         self.publish()
         self.write('skills/ask/SKILL.md', 'new')
         self.refused('changelog.d')
+
+    def test_files_that_start_the_tools_need_a_note(self):
+        self.publish()
+        for name in ('pyproject.toml', 'uv.lock', 'locked_runtime.py', 'runtime_check.py', 'package_words.py'):
+            with self.subTest(name):
+                base = self.git('rev-parse', 'HEAD')
+                self.write(name, '# changed\n')
+                self.refused('changelog.d', base=base)
 
     def test_only_what_the_plugin_does_needs_a_note(self):
         self.publish()
@@ -334,6 +344,133 @@ class PreparingARelease(Repo):
         self.change('new', 'minor')
         self.assertRegex(release.preview(self.root), r'(?s)1\.1\.0.*Change new')
         self.assertEqual(self.git('for-each-ref', REMOTE + release.BRANCH), '')
+
+
+class EngineUpdates(Repo):
+    def setUp(self):
+        super().setUp()
+        old = self.engine('1.0.0')['assets'][0]
+        address = old['browser_download_url']
+        self.write('pyproject.toml', f'[project]\ndependencies = ["atlan-analytics-engine @ {address}"]\n')
+        self.write('uv.lock', f'[[package]]\nname = "analytics-agent-runtime"\n[package.metadata]\n'
+                   f'requires-dist = [\n    {{ name = "atlan-analytics-engine", url = "{address}" }},\n]\n\n'
+                   f'[[package]]\nname = "atlan-analytics-engine"\nversion = "1.0.0"\nsource = {{ url = "{address}" }}\n'
+                   f'wheels = [\n    {{ url = "{address}", hash = "{old["digest"]}", size = 123 }},\n]\n')
+        self.first = self.commit()
+        self.github.ci_failed.add(self.git('rev-parse', 'HEAD^'))
+        self.publish()
+
+    def engine(self, version, digest='a', **attributes):
+        tag = f'engine-v{version}'
+        name = f'atlan_analytics_engine-{version}-py3-none-any.whl'
+        asset = {'name': name, 'digest': 'sha256:' + digest * 64, 'size': 123 if version == '1.0.0' else 456,
+                 'browser_download_url': f'https://github.com/atlan-oss/analytics-agent/releases/download/{tag}/{name}'}
+        engine = {'tag_name': tag, 'draft': False, 'prerelease': False, 'body': '- Engine changes.', 'assets': [asset], **attributes}
+        self.github.releases[tag] = engine
+        return engine
+
+    def test_a_first_release_with_the_placeholder_waits_for_the_engine(self):
+        tag = 'engine-v1.0.0'
+        published = self.github.releases.pop(tag)
+        locked = self.git('show', 'HEAD:uv.lock')
+        self.write('uv.lock', locked.replace('sha256:' + 'a' * 64 + '", size = 123', 'HASH_PLACEHOLDER"') + '\n')
+        self.commit()
+        with self.assertRaisesRegex(release.Refused, r'^engine-v1\.0\.0 is not a published engine release\.$'):
+            release.check_pr(self.empty, self.root, 'ann', api=self.github)
+        self.github.releases[tag] = published
+        with self.assertRaisesRegex(release.Refused, 'uv.lock'):
+            release.check_pr(self.empty, self.root, 'ann', api=self.github)
+        self.write('uv.lock', locked + '\n')
+        self.commit()
+        self.assertIn('the first version', release.check_pr(self.empty, self.root, 'ann', api=self.github))
+
+    def test_a_newer_compatible_engine_alone_makes_a_patch_release(self):
+        self.engine('1.9.0')
+        latest = self.engine('1.10.0', 'b')['assets'][0]
+        self.engine('1.11.0', draft=True)
+        self.engine('1.12.0', prerelease=True)
+        self.engine('2.0.0')
+        self.assertIn('this plugin has to change first', self.prepare())
+        self.assertEqual(self.github.pull['title'], 'Release 1.0.1')
+        self.assertIn('- Engine changes.', self.github.pull['body'])
+        self.merge()
+        self.assertIn(latest['browser_download_url'], self.git('show', 'HEAD:pyproject.toml'))
+        locked = self.git('show', 'HEAD:uv.lock')
+        self.assertIn('version = "1.10.0"', locked)
+        self.assertEqual(locked.count(latest['browser_download_url']), 3)
+        self.assertIn(f'hash = "{latest["digest"]}", size = 456', locked)
+        self.assertIn('- Engine changes.', self.git('show', 'HEAD:CHANGELOG.md'))
+        self.assertIn('releases 1.0.1', release.check_pr(self.first, self.root, 'ann', api=self.github))
+
+    def test_a_higher_major_alone_is_reported_and_kept_out(self):
+        self.engine('2.0.0')
+        with self.assertRaisesRegex(release.Refused, '2.0.0.*this plugin has to change first'):
+            self.prepare()
+        self.assertIsNone(self.github.pull)
+        head = self.change('fix')
+        self.assertIn('this plugin has to change first', self.prepare())
+        self.merge()
+        self.assertFalse(self.git('diff', head, 'HEAD', '--', 'pyproject.toml', 'uv.lock'))
+
+    def test_the_check_rejects_a_wrong_fingerprint_or_a_different_lock_edit(self):
+        self.engine('1.1.0', 'b')
+        self.prepare()
+        self.merge()
+        path = self.root / 'uv.lock'
+        locked = path.read_text(encoding='utf-8')
+        for changed in (locked.replace('sha256:' + 'b' * 64, 'sha256:' + 'c' * 64), locked + '\nrevision = 2\n'):
+            path.write_text(changed, encoding='utf-8')
+            self.commit()
+            with self.assertRaisesRegex(release.Refused, 'uv.lock'):
+                release.check_pr(self.first, self.root, 'ann', api=self.github)
+
+    def test_an_ordinary_pull_request_cannot_swap_the_engine(self):
+        """Only the file with the packages changes, so nothing else in the pull request would show it."""
+        base, path = self.git('rev-parse', 'HEAD'), self.root / 'uv.lock'
+        locked = path.read_text(encoding='utf-8')
+        path.write_text(locked + '\n# another package\n', encoding='utf-8')
+        self.note('packages', 'patch')
+        self.commit()
+        release.check_pr(base, self.root, 'ann', api=self.github)
+        source = next(line for line in locked.splitlines() if line.startswith('source = '))
+        changes = {'hash': locked.replace('sha256:' + 'a' * 64, 'sha256:' + 'c' * 64),
+                   'size': locked.replace('size = 123', 'size = 124'),
+                   'address': locked.replace('atlan-oss/analytics-agent', 'someone/analytics-agent'),
+                   'source': locked.replace(source, source.replace('atlan-oss', 'someone')) + f'\n# {source}\n'}
+        for field, changed in changes.items():
+            with self.subTest(field=field):
+                path.write_text(changed, encoding='utf-8')
+                self.commit()
+                with self.assertRaisesRegex(release.Refused, 'uv.lock'):
+                    release.check_pr(base, self.root, 'ann', api=self.github)
+
+    def test_prepare_rejects_an_asset_without_a_fingerprint(self):
+        del self.engine('1.1.0')['assets'][0]['digest']
+        with self.assertRaisesRegex(release.Refused, 'fingerprint'):
+            self.prepare()
+        self.assertIsNone(self.github.pull)
+
+    def test_engine_and_plugin_changes_can_go_together_with_the_published_pin(self):
+        self.write(release.engine.PROJECT, '[project]\nversion = "1.1.0"\n')
+        self.change('fix')
+        self.assertRegex(release.check_pr(self.first, self.root, 'ann', api=self.github),
+                         r'next release, 1\.0\.1.*publishes engine 1\.1\.0')
+        for name in ('pyproject.toml', 'uv.lock'):
+            content = (self.root / name).read_text(encoding='utf-8')
+            self.write(name, content.replace('1.0.0', '1.1.0'))
+        self.commit()
+        with self.assertRaisesRegex(release.Refused, r'^engine-v1\.1\.0 is not a published engine release\.$'):
+            release.check_pr(self.first, self.root, 'ann', api=self.github)
+
+    def test_an_engine_only_plugin_release_follows_due_and_publish(self):
+        self.engine('1.1.0', 'b')
+        self.prepare()
+        self.merge()
+        due, _ = release.due(self.root, self.github)
+        self.assertEqual(due, {'plugin': self.git('rev-parse', 'HEAD')})
+        self.publish(commit=due['plugin'])
+        self.assertTrue(self.same_files(REMOTE + 'stable', due['plugin']))
+        self.assertIn('### Analytics engine 1.1.0', self.github.releases['analytics-agent--v1.0.1']['body'])
 
 
 class PublishingIt(Repo):

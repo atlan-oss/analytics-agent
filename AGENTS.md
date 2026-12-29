@@ -80,11 +80,14 @@ People, and Claude's directory, follow the `stable` branch. It always holds what
 what is only for working on it, and each of its commits names the one on `main` that it came from. So merging a change to `main` reaches nobody until a release, and both branches name the same version. The catalogues
 are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
-1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md` or a
-   `plugin.json`) brought its note.
+1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, `hooks/`, `assets/`, `PRIVACY.md`,
+   `.mcp.json`, a `plugin.json`, `pyproject.toml`, `uv.lock`, `locked_runtime.py`, `runtime_check.py` or `package_words.py`)
+   brought its note.
 2. Press the button: [Actions, Prepare a release](https://github.com/atlan-oss/analytics-agent/actions/workflows/prepare-release.yml),
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and
-   the changelog. It releases nothing. The run's summary has the pull request, or a link that opens it with one click.
+   the changelog. It moves the plugin to the newest published engine with the same major version and includes its release notes.
+   A compatible engine update on its own makes a patch release. The run's summary mentions a higher major version if one is out.
+   It has the pull request, or a link that opens it with one click.
 3. A code owner who did not open it approves it, and one of you merges it. That is the release: "Publish a new version" starts by
    itself, waits for the tests on `main`, puts that version on `stable` and publishes it with the tag `analytics-agent--v1.2.0`.
    It starts only when a version number can have changed, so no other merge needs it. If the tests on `main` fail, re-run them.
@@ -103,7 +106,8 @@ After they say yes to that version, run `gh workflow run prepare-release.yml`, a
 summary. Never fill in the field for a major version, and never approve or merge it for them.
 
 **The engine has releases of its own,** named `engine-v1.0.0`. A pull request that changes it raises its version, and merging
-that one publishes it: no button and no note. It reaches people only when a plugin moves to that version.
+that one publishes it: no button and no note. A pull request can change both the engine and the plugin. The plugin pin must
+match the address, SHA-256 fingerprint and size of a wheel from an engine release that is already out.
 
 `stable` belongs to the release job. Never push to it, and keep it protected from deletion and force pushes. On `main`,
 require the `check` and `test` checks before merging, and branches that are up to date, so that a release never carries a

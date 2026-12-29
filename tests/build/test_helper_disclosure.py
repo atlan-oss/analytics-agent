@@ -76,11 +76,6 @@ class NothingHidesHelpersOrSkipsTheGoAhead(unittest.TestCase):
             found = GO_ON_UNASKED.findall(path.read_text(encoding='utf-8', errors='ignore'))
             self.assertEqual(found, [], str(path.relative_to(ROOT)))
 
-    def test_the_readme_says_what_starts_helpers(self):
-        text = ' '.join((PLUGIN / 'README.md').read_text(encoding='utf-8').split())
-        self.assertIn('A build or a check can use helper agents in your chat: to read sources and write metrics', text)
-        self.assertIn('It says so before the first one starts.', text)
-
     def test_the_listing_description_names_helpers(self):
         manifest = json.loads((PLUGIN / 'plugin.json').read_text(encoding='utf-8'))
         description = manifest['extensions']['com.openai']['interface']['longDescription']

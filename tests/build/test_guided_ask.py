@@ -321,12 +321,6 @@ class GuidedAsk(unittest.TestCase):
         plan = json.loads((run / 'context/plan.json').read_text(encoding='utf-8'))
         self.assertEqual([(m['action'], m['ok']) for m in plan['metrics']], [('reuse', True)], done.stdout)
 
-    def test_privacy_describes_what_sharing_a_scored_check_sends(self):
-        guided = (ROOT / 'PRIVACY.md').read_text(encoding='utf-8').split('## Guided builds', 1)[1].split('## Usage events', 1)[0]
-        self.assertIn('scored check', guided)
-        for field in ('recorded answers', 'SQL', 'scores', 'context', 'workspace', 'access'):
-            self.assertIn(field, guided)
-
     def test_a_saved_query_returns_from_a_build_saved_to_trident(self):
         run, _ = self.build()
         self.write(run / 'interaction.json', {'mode': 'active'})

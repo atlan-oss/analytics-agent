@@ -20,6 +20,24 @@ class SkillGuides(unittest.TestCase):
                 self.assertNotEqual('true', fields.get('disable-model-invocation'))
         self.assertEqual({'ask', 'build', 'demo', 'check'}, visible)
 
+    # A test of a text at the root belongs here: a change to one of them doesn't run the tests in tests/build (tools/ci.py).
+    def test_the_readme_says_how_setup_begins_and_what_starts_helpers(self):
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('Say "set up Analytics Agent"', readme)
+        self.assertNotIn('`core`', readme)
+        self.assertIn('PyPI', readme)
+        self.assertNotRegex(readme, r'/analytics-agent:setup\b')
+        text = ' '.join(readme.split())
+        self.assertIn('A build or a check can use helper agents in your chat: to read sources and write metrics', text)
+        self.assertIn('It says so before the first one starts.', text)
+        self.assertIn('After an update of the plugin, it can fetch the new versions of what you agreed to', text)
+
+    def test_privacy_describes_what_sharing_a_scored_check_sends(self):
+        guided = (ROOT / 'PRIVACY.md').read_text(encoding='utf-8').split('## Guided builds', 1)[1].split('## Usage events', 1)[0]
+        self.assertIn('scored check', guided)
+        for field in ('recorded answers', 'SQL', 'scores', 'context', 'workspace', 'access'):
+            self.assertIn(field, guided)
+
     def test_links_and_script_paths_exist(self):
         guides = [ROOT / 'README.md', ROOT / 'CONTRIBUTING.md']
         for skill in SKILLS.iterdir():

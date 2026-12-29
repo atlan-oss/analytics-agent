@@ -13,7 +13,7 @@ comes before clever.
 | `marketplace.json` in `.claude-plugin/`, `.agents/plugins/`, `.github/plugin/` and `.cursor-plugin/` | Where each tool finds the plugin to install. They send people to the `stable` branch |
 | `engine/` | The code that Atlan's analytics plugins share, with its tests: [its README](https://github.com/atlan-oss/analytics-agent/tree/main/engine). It has its own version and releases, and isn't part of what an install copies |
 | `tests/` | Tests for the scripts and the release flow |
-| `tools/` | `check.py`, what the directory refuses or holds; `release.py`, versions and releases; `release_engine.py`, the engine's |
+| `tools/` | `check.py`, what the directory refuses or holds; `ci.py`, which tests a change needs on GitHub; `release.py`, versions and releases; `release_engine.py`, the engine's |
 | `changelog.d/` | One note per change to the plugin, until it is released |
 
 ## Rules
@@ -67,6 +67,8 @@ breakdown, then the rule and what matters about it in text.
 
 1. Write the test first, and see it fail.
 2. Run `make check`, then `make validate` (it needs Claude Code).
+   On GitHub, `tests` always runs, the build's tests for everything but the texts and pictures that `tools/ci.py` lists, and the engine's for `engine/`.
+   Everything runs once a week. A test that reads a text at the root belongs in `tests/`, not in `tests/build/`.
 3. For a change to what the agent is told, ask it a real question in a session, started as [CONTRIBUTING.md](CONTRIBUTING.md) shows,
    and read the whole answer.
 4. If the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.

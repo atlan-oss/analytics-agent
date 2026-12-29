@@ -490,11 +490,7 @@ class SetupBoundary(unittest.TestCase):
                 self.assertNotIn("scripts/prepare.py", path.read_text(encoding="utf-8"), path)
 
     def test_setup_opens_with_one_plan_and_never_requires_an_argument(self):
-        readme = (PLUGIN / "README.md").read_text(encoding='utf-8')
-        self.assertIn('Say "set up Analytics Agent"', readme)
-        self.assertNotIn("`core`", readme)
-        self.assertIn("PyPI", readme)
-        for path in [PLUGIN / "README.md", *(PLUGIN / "skills").rglob("*.md")]:
+        for path in (PLUGIN / "skills").rglob("*.md"):
             with self.subTest(path=path.relative_to(PLUGIN)):
                 self.assertNotRegex(path.read_text(encoding='utf-8'), r"/analytics-agent:setup\b")
         skill = (SKILL / "SKILL.md").read_text(encoding='utf-8')
@@ -511,7 +507,6 @@ class SetupBoundary(unittest.TestCase):
         self.assertIn("On decline or cancellation, stop", flow)
         self.assertIn("Show the package list, source and approximate download size", " ".join(flow.split()))
         self.assertIn("after a plugin update", " ".join(flow.split()))
-        self.assertIn("After an update of the plugin, it can fetch the new versions of what you agreed to", " ".join(readme.split()))
         self.assertIn("download approval never grants source access", " ".join(flow.split()))
 
     def test_setup_survey_is_a_listing_not_a_project_or_warehouse_read(self):

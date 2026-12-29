@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from tests import BROWSER
@@ -114,7 +115,7 @@ class TridentTest(unittest.TestCase):
 
     def metric(self, **definition):
         """The share of tickets that were refunded, from a small database: 2 of 5 real ones, and 1 of 4 in September."""
-        with sqlite3.connect(self.folder / "project/tickets.sqlite") as data:
+        with closing(sqlite3.connect(self.folder / "project/tickets.sqlite")) as data, data:
             data.executescript("""create table if not exists shows(id, city); delete from shows; insert into shows values (1, 'Rome');
                 create table if not exists tickets(id, show, status, sold); delete from tickets;
                 insert into tickets values (1, 1, 'refunded', '2026-09-02'), (2, 1, 'sold', '2026-09-30'), (3, 9, 'sold', '2026-09-10'),
@@ -129,7 +130,7 @@ class TridentTest(unittest.TestCase):
         path.write_text(json.dumps({"items": items}), encoding="utf-8")
         reply, _ = self.run_it("sql", str(path), *dates)
         self.assertTrue(reply["ok"], reply)
-        with sqlite3.connect(self.folder / "project/tickets.sqlite") as data:
+        with closing(sqlite3.connect(self.folder / "project/tickets.sqlite")) as data, data:
             return [data.execute(query["sql"]).fetchone()[0] for query in reply["queries"]]
 
     def test_a_metric_can_be_run_before_it_is_saved(self):

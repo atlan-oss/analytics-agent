@@ -52,6 +52,7 @@ class DashboardPage(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
         self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
         self.db.executescript(
             "CREATE TABLE jobs(id INT, name TEXT, late INT, done INT);"
             "INSERT INTO jobs VALUES (1,'Shed',0,1),(2,'Porch',1,1),(3,'Gate',0,0);"

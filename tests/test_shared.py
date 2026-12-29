@@ -57,7 +57,7 @@ class Shared(unittest.TestCase):
             (root / scripts).mkdir(parents=True)
             source = root / 'engine/src/metrics_agent/bootstrap'
             source.mkdir(parents=True)
-            names = ('metric.py', 'trident.py', 'locked_runtime.py', 'runtime_check.py', 'prepare.py', 'shown.py')
+            names = ('metric.py', 'trident.py', 'locked_runtime.py', 'runtime_check.py', 'prepare.py', 'shown.py', 'drawn.py')
             for name in names:
                 (source / name).write_text(f'# {name}\n', encoding='utf-8')
             for action in ('update', 'check'):

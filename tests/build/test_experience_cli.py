@@ -32,7 +32,7 @@ class ExperienceCLI(unittest.TestCase):
     def command(self, *args, run=None):
         return subprocess.run([sys.executable, '-I', str(fixtures.SCRIPTS / 'project.py'),
                                '--run-dir', str(run or self.run.root), 'experience', *args],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding='utf-8')
 
     def test_chat_and_details_are_visible_without_changing_evidence(self):
         before = self.files()
@@ -73,12 +73,12 @@ class ExperienceCLI(unittest.TestCase):
         self.assertIn('Restore the selected Atlan connection', claude.stdout)
         invalid = subprocess.run([sys.executable, '-I', str(fixtures.SCRIPTS / 'project.py'),
                                   '--run-dir', str(self.run.root), 'journey', 'resume', '--host', 'codex'],
-                                 capture_output=True, text=True)
+                                 capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(invalid.returncode, 2)
         self.assertEqual(self.files(), before)
         status = subprocess.run([sys.executable, '-I', str(fixtures.SCRIPTS / 'project.py'),
                                  '--run-dir', str(self.run.root), 'journey', 'status',
-                                 '--host', 'codex', '--server', 'atlan'], capture_output=True, text=True)
+                                 '--host', 'codex', '--server', 'atlan'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertNotIn('Restore the selected Atlan connection', json.loads(status.stdout)['chat'])
         self.assertEqual(self.files(), before)

@@ -14,7 +14,7 @@ class ToolkitPathTest(unittest.TestCase):
         # Codex, the earlier review, turn 9: "undefined/analytics-toolkit/scripts/toolkit.py"
         with tempfile.TemporaryDirectory() as folder:
             out = subprocess.run([sys.executable, str(TOOLKIT), '--folder', folder, 'job', 'state'],
-                                 capture_output=True, text=True)
+                                 capture_output=True, text=True, encoding='utf-8')
         result = json.loads(out.stdout)
         self.assertEqual(result['toolkit'], f'python3 "{TOOLKIT.resolve()}"')
 
@@ -36,7 +36,7 @@ class ToolkitPathTest(unittest.TestCase):
                      str(Path(folder) / 'missing.json')],
                     [sys.executable, str(TOOLKIT), '--folder', folder, 'source', 'open', 'nope', folder,
                      '--samples', folder]]
-            got = [json.loads(subprocess.run(argv, capture_output=True, text=True).stdout) for argv in runs]
+            got = [json.loads(subprocess.run(argv, capture_output=True, text=True, encoding='utf-8').stdout) for argv in runs]
         self.assertEqual([g['status'] for g in got], ['blocked', 'error'])
         for g in got:
             self.assertEqual(g['toolkit'], f'python3 "{TOOLKIT.resolve()}"')
@@ -56,7 +56,7 @@ class CheckResultsNameTheToolkit(unittest.TestCase):
         import kit.job
         with tempfile.TemporaryDirectory() as folder:
             kit.job.save_job(folder, {'name': 'demo', 'flow': 'f.json'})
-            job = json.loads(next((Path(folder) / '.atlan-analytics').glob('*-job.json')).read_text())
+            job = json.loads(next((Path(folder) / '.atlan-analytics').glob('*-job.json')).read_text(encoding='utf-8'))
         self.assertEqual(job['toolkit'], f'python3 "{TOOLKIT.resolve()}"')
         for module, argv, func in ((accuracy, ['result', '--evals', 'ev'], 'cmd_result'),
                                    (accuracy, ['fixes', '--evals', 'ev', '--file', 'f'], 'cmd_fixes')):
@@ -104,10 +104,10 @@ class ResultsNameTheirCommandWhole(unittest.TestCase):
         import re
         rule = 'Run each command as written, the whole command in the call itself, never kept in a shell variable.'
         defines = re.compile(r'`[A-Z]+` (?:below )?(?:means|is)\s+`python3')
-        files = [f for f in TOOLKIT.parents[2].rglob('*.md') if defines.search(f.read_text())]
+        files = [f for f in TOOLKIT.parents[2].rglob('*.md') if defines.search(f.read_text(encoding='utf-8'))]
         self.assertGreater(len(files), 5)
         for f in files:
-            text = f.read_text()
+            text = f.read_text(encoding='utf-8')
             self.assertIn(rule, ' '.join(text.split()), f)
             self.assertNotIn('zsh does not split', text, f)
 

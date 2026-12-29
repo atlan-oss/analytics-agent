@@ -65,7 +65,7 @@ class StructuredHoldTests(unittest.TestCase):
                   'publication_holds_sha256': holds.identity(document)}
         for name, value in [('publication-holds', document), ('metrics-source', source),
                             ('metrics', []), ('queries', []), ('links', [])]:
-            (root / (name + '.json')).write_text(json.dumps(value))
+            (root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
         return document
 
     def test_preflight_rejects_reinserted_queries_metrics_links_and_changed_evidence(self):
@@ -85,7 +85,7 @@ class StructuredHoldTests(unittest.TestCase):
                 with self.subTest(metrics=metrics, queries=queries, links=links), self.assertRaisesRegex(ValueError, 'held'):
                     holds.enforce_context(root, metrics, queries, links)
             document['queries'] = []
-            (root / holds.FILE).write_text(json.dumps(document))
+            (root / holds.FILE).write_text(json.dumps(document), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'held-back items changed'):
                 holds.enforce_context(root)
             (root / holds.FILE).unlink()
@@ -96,15 +96,15 @@ class StructuredHoldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             self.context(root)
-            (root / 'queries.json').write_text(json.dumps([{'source_id': 'query:held'}]))
+            (root / 'queries.json').write_text(json.dumps([{'source_id': 'query:held'}]), encoding='utf-8')
             with self.assertRaises(context_contracts.Blocked):
                 context_contracts.cmd_check(types.SimpleNamespace(dir=str(root)))
             (root / 'authorization.json').write_text(json.dumps({'intent': 'publish', 'mode': 'auto',
-                                    'workspace_id': 'workspace_demo', 'sources': ['source_demo']}))
-            (root / 'plan.json').write_text(json.dumps({'metrics': [], 'queries': [], 'links': []}))
+                                    'workspace_id': 'workspace_demo', 'sources': ['source_demo']}), encoding='utf-8')
+            (root / 'plan.json').write_text(json.dumps({'metrics': [], 'queries': [], 'links': []}), encoding='utf-8')
             p = subprocess.run([sys.executable, str(SCRIPTS / 'analytics_flow.py'), '--authorization',
                 str(root / 'authorization.json'), '--context', str(root), '--workspace', 'workspace_demo',
-                '--source', 'source_demo'], text=True, capture_output=True)
+                '--source', 'source_demo'], text=True, capture_output=True, encoding='utf-8')
             self.assertEqual(p.returncode, 2, p.stderr)
             self.assertEqual(json.loads(p.stdout)['decision'], 'needs_context')
 
@@ -121,10 +121,10 @@ class StructuredHoldTests(unittest.TestCase):
                     del stale['checks']['required_member_scope']
                 else:
                     stale['checks']['card_aggregation'] = 0
-                (root / holds.FILE).write_text(json.dumps(stale))
-                marker = json.loads((root / 'metrics-source.json').read_text())
+                (root / holds.FILE).write_text(json.dumps(stale), encoding='utf-8')
+                marker = json.loads((root / 'metrics-source.json').read_text(encoding='utf-8'))
                 marker['publication_holds_sha256'] = holds.identity(stale)
-                (root / 'metrics-source.json').write_text(json.dumps(marker))
+                (root / 'metrics-source.json').write_text(json.dumps(marker), encoding='utf-8')
                 with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'Rebuild them to save'):
                     holds.enforce_context(root)
 
@@ -163,7 +163,7 @@ class ExportHoldTests(unittest.TestCase):
                          {'unit_id': f'unit-{i}', 'parameters': [{'kind': 'member', 'column': 'member_key'}] if 1 <= i <= 6 else [],
                           'filters': [], 'group_by': [], 'warehouse_tables': ['demo.main.items']} for i in range(18)]}}
         for name, value in documents.items():
-            (run / name).write_text(json.dumps(value))
+            (run / name).write_text(json.dumps(value), encoding='utf-8')
         receipt = {'commit': 'synthetic', 'outputs': {name: hashlib.sha256((run / name).read_bytes()).hexdigest()
                    for name in documents if name != 'run_inputs.json'}}
         from metrics_agent.lib import required_filters
@@ -172,7 +172,7 @@ class ExportHoldTests(unittest.TestCase):
         agent.sockets = types.SimpleNamespace(Bundle=lambda *args: None)
         lib = types.ModuleType('metrics_agent.lib')
         lib.card_sql = types.SimpleNamespace(canonical_statement=lambda card: '', aggregation_problems=lambda *args: [])
-        lib.artifacts = types.SimpleNamespace(read=lambda path, name: json.loads((path / name).read_text()))
+        lib.artifacts = types.SimpleNamespace(read=lambda path, name: json.loads((path / name).read_text(encoding='utf-8')))
         checked = types.SimpleNamespace(validation=lambda *args: {})
         with mock.patch.dict(sys.modules, {'metrics_agent': agent, 'metrics_agent.lib': lib, 'validation': checked,
                                             'metrics_agent.lib.required_filters': required_filters}), \
@@ -188,10 +188,10 @@ class ExportHoldTests(unittest.TestCase):
             self.assertEqual((result['metrics'], result['queries'], len(result['held_queries'])), (4, 11, 7))
             self.assertEqual({r['query_id'] for r in result['held_queries']}, {f'q-{i}' for i in range(7)})
             self.assertTrue(all(r['status'] == 'held' for r in result['held_queries']))
-            admitted = json.loads((context / 'queries.json').read_text())
+            admitted = json.loads((context / 'queries.json').read_text(encoding='utf-8'))
             self.assertIn('query-17', {q['name'] for q in admitted})
             self.assertEqual(holds.enforce_context(context)['queries'], result['held_queries'])
-            self.assertNotIn('query-0', {l['from']['name'] for l in json.loads((context / 'links.json').read_text())})
+            self.assertNotIn('query-0', {l['from']['name'] for l in json.loads((context / 'links.json').read_text(encoding='utf-8'))})
 
     def test_metrics_and_dependents_of_held_queries_are_excluded(self):
         for dependency in (True, 'card'):
@@ -201,7 +201,7 @@ class ExportHoldTests(unittest.TestCase):
                 self.assertEqual(result['metrics'], 2)
                 self.assertIn('q-8', {q['query_id'] for q in result['held_queries']})
                 held_names = {'Metric 7', 'Metric 8', *(q['name'] for q in result['held_queries'])}
-                self.assertFalse(any(l[e]['name'] in held_names for l in json.loads((context / 'links.json').read_text())
+                self.assertFalse(any(l[e]['name'] in held_names for l in json.loads((context / 'links.json').read_text(encoding='utf-8'))
                                      for e in ('from', 'to')))
 
     def test_a_metric_with_only_a_privacy_finding_is_held_alone_with_its_dependents(self):
@@ -220,7 +220,7 @@ class ExportHoldTests(unittest.TestCase):
                 if dependency:
                     self.assertEqual(held['Metric 8']['reason'], 'required_metric_held')
                 else:  # its source query keeps its own check and still ships
-                    self.assertIn('query-7', {q['name'] for q in json.loads((context / 'queries.json').read_text())})
+                    self.assertIn('query-7', {q['name'] for q in json.loads((context / 'queries.json').read_text(encoding='utf-8'))})
 
     def test_a_metric_with_another_error_still_refuses_the_export(self):
         def check(body):
@@ -232,11 +232,11 @@ class ExportHoldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             (root / 'run').mkdir()
-            (root / 'run' / 'run.yml').write_text(json.dumps({'privacy': {'reviewed_values': ['Variable Spend']}}))
+            (root / 'run' / 'run.yml').write_text(json.dumps({'privacy': {'reviewed_values': ['Variable Spend']}}), encoding='utf-8')
             self.assertEqual(exporter.reviewed_values({}, root / 'run', root / 'context'), ['Variable Spend'])
-            (root / 'run.json').write_text(json.dumps({'entrypoint': 'project', 'reviewed_values': ['Fixed Cost']}))
+            (root / 'run.json').write_text(json.dumps({'entrypoint': 'project', 'reviewed_values': ['Fixed Cost']}), encoding='utf-8')
             self.assertEqual(exporter.reviewed_values({}, root / 'run', root / 'context'), ['Variable Spend', 'Fixed Cost'])
-            (root / 'run.json').write_text(json.dumps({'entrypoint': 'dashboard', 'reviewed_values': ['Other']}))
+            (root / 'run.json').write_text(json.dumps({'entrypoint': 'dashboard', 'reviewed_values': ['Other']}), encoding='utf-8')
             self.assertEqual(exporter.reviewed_values({}, root / 'run', root / 'context'), ['Variable Spend'])
 
 

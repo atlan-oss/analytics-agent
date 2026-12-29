@@ -36,13 +36,13 @@ class PublicationFixture(unittest.TestCase):
         self.queries = [query('paid-order-count')]
         self.links = [link('sql_query', 'paid-order-count', 'order-amount')] if count == 1 else []
         for name, value in (('metrics', self.metrics), ('queries', self.queries), ('links', self.links), ('existing', [])):
-            (self.ctx / (name + '.json')).write_text(json.dumps(value))
+            (self.ctx / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
         (self.ctx / 'candidate-checks.json').write_text(json.dumps({
             'metric:' + body['name']: {'status': 'executed', 'definition_hash': context_contracts.definition_hash(body)}
-            for body in self.metrics}))
-        (self.run / 'run.json').write_text(json.dumps({'version': 2, 'entrypoint': 'project', 'sources': [], 'source_root': str(self.root)}))
+            for body in self.metrics}), encoding='utf-8')
+        (self.run / 'run.json').write_text(json.dumps({'version': 2, 'entrypoint': 'project', 'sources': [], 'source_root': str(self.root)}), encoding='utf-8')
         context_contracts.cmd_check(SimpleNamespace(dir=str(self.ctx)))
-        self.metrics = json.loads((self.ctx / 'metrics.json').read_text())
+        self.metrics = json.loads((self.ctx / 'metrics.json').read_text(encoding='utf-8'))
         self.artifacts = []
         for kind, bodies in (('metric', self.metrics), ('sql_query', self.queries)):
             for body in bodies:
@@ -82,24 +82,24 @@ class NativePublicationTest(unittest.TestCase):
 
     def test_no_row_and_no_value_from_the_data_goes_along(self):
         path, checks = self.fixture.ctx / 'queries.json', self.fixture.ctx / 'candidate-checks.json'
-        query, = json.loads(path.read_text())
+        query, = json.loads(path.read_text(encoding='utf-8'))
         query['definition']['extensions'] = {'metrics_agent': {'vq_id': 'q', 'evidence': {
             'grain': 'one row per customer', 'witness': {'result': 'pass', 'rows': 2, 'sample': [['Zephyrine Quill', '5040.0']]},
             'observed_values': {'by_column': {'customer_id': [{'value': 'QUILL-7', 'n_users': 4}]}, 'tokens': ['QUILL-7']}}}}
-        path.write_text(json.dumps([query]))
+        path.write_text(json.dumps([query]), encoding='utf-8')
         key = 'sql_query:' + query['name']
-        metrics = json.loads((self.fixture.ctx / 'metrics.json').read_text())
+        metrics = json.loads((self.fixture.ctx / 'metrics.json').read_text(encoding='utf-8'))
         metrics[0]['definition']['examples'] = [{'source': 'authored', 'question': 'How much?', 'sql': 'SELECT 1', 'result': [['Quill', 5040]]}]
-        (self.fixture.ctx / 'metrics.json').write_text(json.dumps(metrics))
+        (self.fixture.ctx / 'metrics.json').write_text(json.dumps(metrics), encoding='utf-8')
         checks.write_text(json.dumps({'metric:' + metrics[0]['name']: {'status': 'executed',
                                                                        'definition_hash': context_contracts.definition_hash(metrics[0])},
-                                      key: {'status': 'executed', 'definition_hash': context_contracts.definition_hash(query)}}))
+                                      key: {'status': 'executed', 'definition_hash': context_contracts.definition_hash(query)}}), encoding='utf-8')
         context_contracts.cmd_check(SimpleNamespace(dir=str(self.fixture.ctx)))
         sent = json.dumps(batches.checked_documents(self.fixture.ctx))
         self.assertNotRegex(sent, '(?i)quill')
         self.assertIn('one row per customer', sent)
-        body, = json.loads(path.read_text())
-        self.assertEqual(context_contracts.definition_hash(body), json.loads(checks.read_text())[key]['definition_hash'], 'its test still counts')
+        body, = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(context_contracts.definition_hash(body), json.loads(checks.read_text(encoding='utf-8'))[key]['definition_hash'], 'its test still counts')
 
     def test_records_and_resumes_more_than_150_writes_and_reads(self):
         self.fixture.configure(150)
@@ -116,7 +116,7 @@ class NativePublicationTest(unittest.TestCase):
             self.capture(self.get(i), self.fixture.artifacts[i])
         command = [sys.executable, native.__file__, '--run-dir', str(self.run), '--manifest',
                    str(self.path), '--workspace', self.workspace, 'status', '--finalize']
-        result = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+        result = json.loads(subprocess.run(command, capture_output=True, text=True, check=True, encoding='utf-8').stdout)
         self.assertEqual(result['artifacts'], 151)
         self.assertEqual(result['unsent_batches'], [])
 
@@ -127,7 +127,7 @@ class NativePublicationTest(unittest.TestCase):
             (segment / f'{i:064x}.json').touch()
         command = [sys.executable, native.__file__, '--run-dir', str(self.run), '--manifest',
                    str(self.path), '--workspace', self.workspace, 'status']
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 2)
         self.assertIn('Too many files in a result segment', json.loads(result.stdout)['reason'])
 
@@ -190,7 +190,7 @@ class NativePublicationTest(unittest.TestCase):
         file = native.prepare_file(self.path, self.manifest, 0)
         trident = Path(native.__file__).resolve().parents[2] / 'ask/scripts/trident.py'
         prepared = subprocess.run([sys.executable, str(trident), 'prepare', file['file'], self.workspace],
-                                  env={**os.environ, 'TMPDIR': str(self.run)}, capture_output=True, text=True, check=True)
+                                  env={**os.environ, 'TMPDIR': str(self.run)}, capture_output=True, text=True, check=True, encoding='utf-8')
         upload = json.loads(prepared.stdout)
         self.assertEqual(upload['request']['sha256'], file['sha256'])
         self.assertEqual(upload['items'], self.manifest['calls'][0]['count'])
@@ -259,7 +259,7 @@ class NativePublicationTest(unittest.TestCase):
 
         def run(*args, payload=None):
             return json.loads(subprocess.run([*command, *args], input=json.dumps(payload),
-                                             capture_output=True, text=True, check=True).stdout)
+                                             capture_output=True, text=True, check=True, encoding='utf-8').stdout)
 
         initial = run('status')
         self.assertEqual(initial['unsent_batches'], [0, 1])
@@ -270,7 +270,7 @@ class NativePublicationTest(unittest.TestCase):
         scratch.write_text(json.dumps({'results': [
             {'batch': 0, 'reply': {'isError': True}},
             {'batch': 1, 'reply': {'items': [{'index': 0, 'ok': True, 'artifact': self.fixture.artifacts[1]}]}}
-        ]}))
+        ]}), encoding='utf-8')
         recorded = run('advance', '--input', str(scratch))
         self.assertEqual(recorded['refused_inputs'], [0])
         self.assertEqual(recorded['captured'], 1)
@@ -296,12 +296,12 @@ class NativePublicationTest(unittest.TestCase):
         self.claim(0)
         command = [sys.executable, native.__file__, '--run-dir', str(self.run), '--manifest',
                    str(self.path), '--workspace', self.workspace, 'file', '1']
-        blocked = subprocess.run(command, capture_output=True, text=True)
+        blocked = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(blocked.returncode, 2)
         self.assertIn('Look up unknown outcomes', json.loads(blocked.stdout)['reason'])
         [lookup] = self.status()['lookup_calls']
         self.capture(lookup, {'items': []})
-        ready = subprocess.run(command, capture_output=True, text=True, check=True)
+        ready = subprocess.run(command, capture_output=True, text=True, check=True, encoding='utf-8')
         self.assertTrue(Path(json.loads(ready.stdout)['file']).is_file())
 
     def test_partial_batch_keeps_success_and_retries_only_missing_read(self):
@@ -326,20 +326,20 @@ class NativePublicationTest(unittest.TestCase):
         self.assertEqual(len(result['held_links']), 1)
         self.assertEqual(result['link_calls'], [])
         self.assertEqual(result['lookup_calls'], [])
-        state = json.loads((self.run / 'progress.json').read_text())
+        state = json.loads((self.run / 'progress.json').read_text(encoding='utf-8'))
         self.assertEqual(state['status'], 'complete-with-held-items')
 
     def test_cannot_dispatch_after_the_approved_definition_changes(self):
         path = self.fixture.ctx / 'metrics.json'
-        value = json.loads(path.read_text())
+        value = json.loads(path.read_text(encoding='utf-8'))
         value[0]['description'] += ' Changed.'
-        path.write_text(json.dumps(value))
+        path.write_text(json.dumps(value), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'changed after approval'):
             native.manifest_data(self.path, self.run, self.workspace)
 
     def test_reuse_requires_release_proof_and_prepares_zero_writes(self):
         (self.fixture.ctx / 'existing.json').write_text(json.dumps(
-            [{**row, 'definition': row['metadata']['definition']} for row in self.fixture.artifacts]))
+            [{**row, 'definition': row['metadata']['definition']} for row in self.fixture.artifacts]), encoding='utf-8')
         context_contracts.cmd_check(SimpleNamespace(dir=str(self.fixture.ctx)))
         self.prepare()
         self.assertEqual(self.manifest['calls'], [])

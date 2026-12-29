@@ -31,7 +31,7 @@ TESTS = {'total': 3, 'answered': 3, 'state': 'scored', 'rows': ROWS, 'name': 'bo
 class TestQuestionsTab(unittest.TestCase):
     def render(self, tests=TESTS, **ui):
         result = subprocess.run([shutil.which('node'), '-e', DRIVER, str(PAGE)], capture_output=True, text=True, timeout=60,
-                                input=json.dumps({'snapshot': {'flow': 'build', 'tests': tests}, 'ui': dict({'list': 'tests'}, **ui)}))
+                                input=json.dumps({'snapshot': {'flow': 'build', 'tests': tests}, 'ui': dict({'list': 'tests'}, **ui)}), encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 

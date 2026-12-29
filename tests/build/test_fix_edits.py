@@ -30,21 +30,21 @@ class FixByNumber(unittest.TestCase):
         ev = self.run.root.parent / 'evals' / 'run_t'
         (ev / 'work').mkdir(parents=True)
         (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [
-            {'id': 'q-01', 'question': 'What did rework cost?'}, {'id': 'q-02', 'question': 'What did building cost?'}]}))
+            {'id': 'q-01', 'question': 'What did rework cost?'}, {'id': 'q-02', 'question': 'What did building cost?'}]}), encoding='utf-8')
         (ev / 'fixes.json').write_text(json.dumps([
             {'kind': 'metric', 'why': 'w', 'misses': ['q-01'], 'metric': 'Cost', 'rule_now': 'Cost is rework only.',
              'rule_proposed': 'Cost is rework, described as such.',
              'changes': [{'path': 'description', 'value': 'Cost of rework.'}]},
             {'kind': 'metric', 'why': 'w', 'misses': ['q-02'], 'metric': 'Build Cost', 'rule_now': 'One figure.',
              'rule_proposed': 'Build cost, described as such.',
-             'changes': [{'path': 'description', 'value': 'Cost of building.'}]}]))
+             'changes': [{'path': 'description', 'value': 'Cost of building.'}]}]), encoding='utf-8')
         return ev
 
     def test_fix_1_and_2_are_applied_by_number_with_no_request_file(self):
         ev = self.check_folder()
         out = subprocess.run([sys.executable, str(TOOLKIT), '--folder', str(self.run.root.parent), 'metrics', 'edit',
                               '--run-dir', str(self.run.root), '--evals', str(ev), '--fix', '1'],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         first = json.loads(out.stdout)
         self.assertEqual((first['status'], first['name'], first['version']), ('ok', 'cost', 2), out.stdout[:400])
         got = io.StringIO()

@@ -199,7 +199,7 @@ class Rerun(unittest.TestCase):
         stages = [{'stage': s, 'verdict': 'ok', 'started_at': '2026-11-23T21:09:45+00:00', 'notes': None,
                    'counts': {'page_scope': 'none'} if s == 'a2_question_units' else {}}
                   for s in ('a1_parse_bi', 'a2_question_units', 'a3_translate')]
-        (self.run / 'manifest.json').write_text(json.dumps({'stages': stages}))
+        (self.run / 'manifest.json').write_text(json.dumps({'stages': stages}), encoding='utf-8')
         self.steps = [runner.Step('a1_parse_bi', 'a1_parse_bi.py'), runner.Step('a2_question_units', 'a2_question_units.py'),
                       runner.Step('a3_translate', 'a3_translate.py')]
 
@@ -235,13 +235,13 @@ class Command(unittest.TestCase):
 
     def manifest(self, digest):
         self.run.mkdir(parents=True, exist_ok=True)
-        (self.run / 'module.json').write_text('{}')
+        (self.run / 'module.json').write_text('{}', encoding='utf-8')
         (self.run / 'manifest.json').write_text(json.dumps({'stages': [
-            {'stage': 'a2_question_units', 'verdict': 'ok', 'counts': {'page_scope': digest}}]}))
+            {'stage': 'a2_question_units', 'verdict': 'ok', 'counts': {'page_scope': digest}}]}), encoding='utf-8')
 
     def test_the_record_is_written_and_read_back_by_the_engine(self):
         doc = driver.record_pages(self.run, ['Coverage', 'Coverage', ' Sessions '])
-        saved = json.loads((self.run / 'page_scope.json').read_text())
+        saved = json.loads((self.run / 'page_scope.json').read_text(encoding='utf-8'))
         self.assertEqual((saved['pages'], saved['all']), (['Coverage', 'Sessions'], False))
         self.assertEqual(doc['pages'], saved['pages'])
         if DEPENDENCIES:

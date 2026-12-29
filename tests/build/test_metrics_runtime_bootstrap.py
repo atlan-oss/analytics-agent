@@ -45,9 +45,9 @@ class RuntimeBootstrap(unittest.TestCase):
         ])
         self.assertFalse(second['reused'])
         self.assertEqual(second['features'], ['duckdb', 'pbix', 'powerbi', 'tableau'])
-        self.assertEqual(json.loads(self.receipt.read_text()), {
+        self.assertEqual(json.loads(self.receipt.read_text(encoding='utf-8')), {
             'module': 'metrics', 'commit': self.sha, 'source_sha256': self.sha, 'features': second['features']})
-        self.assertEqual(self.gate.read_text(), 'Use local evidence.')
+        self.assertEqual(self.gate.read_text(encoding='utf-8'), 'Use local evidence.')
         self.assertFalse((self.root / 'venv').exists())
         self.assertFalse((self.root / 'install.log').exists())
 
@@ -124,14 +124,14 @@ class RuntimeBootstrap(unittest.TestCase):
         self.assertEqual(result['runtime'], str(sibling))
         self.assertEqual(result['features'], [])
         self.assertTrue(driver.setup(self.root, [], new_run=True, demo=True)['reused'])
-        self.assertEqual(json.loads(self.receipt.read_text()), old)
+        self.assertEqual(json.loads(self.receipt.read_text(encoding='utf-8')), old)
         self.assertFalse(self.gate.exists())
         with self.assertRaises(driver.RuntimeMismatch):
             driver.invoke(self.root, 'discover', [])
 
     def test_worker_gets_validated_features_and_the_project_path_only(self):
         driver.setup(self.root, ['pbix', 'tableau'])
-        driver.write(self.receipt, {**json.loads(self.receipt.read_text()), 'python': '/other/python'})
+        driver.write(self.receipt, {**json.loads(self.receipt.read_text(encoding='utf-8')), 'python': '/other/python'})
         done = subprocess.CompletedProcess([], 0, stdout='{"status":"ok"}')
         with mock.patch.object(driver.subprocess, 'run', return_value=done) as launch:
             self.assertEqual(driver.invoke(self.root, 'discover', []), ({'status': 'ok'}, 0))
@@ -161,14 +161,14 @@ class RuntimeBootstrap(unittest.TestCase):
 
     def test_invalid_feature_or_changed_gate_stops_before_launch(self):
         driver.setup(self.root, [])
-        receipt = json.loads(self.receipt.read_text())
+        receipt = json.loads(self.receipt.read_text(encoding='utf-8'))
         with mock.patch.object(driver.subprocess, 'run', side_effect=AssertionError('unexpected launch')):
             for features in (['--unexpected'], ['test'], 'pbix', [None], [['pbix']], None):
                 with self.subTest(features=features), self.assertRaisesRegex(ValueError, 'Unknown runtime feature'):
                     driver.write(self.receipt, {**receipt, 'features': features})
                     driver.invoke(self.root, 'prepare', [])
             driver.write(self.receipt, receipt)
-            self.gate.write_text('edited')
+            self.gate.write_text('edited', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'out of date'):
                 driver.invoke(self.root, 'prepare', [])
 
@@ -181,7 +181,7 @@ class RuntimeBootstrap(unittest.TestCase):
                 reply, exit_code = driver.invoke(self.root, 'prepare', [])
                 self.assertEqual(exit_code, 2)
                 self.assertEqual(reply, {'status': 'BLOCKED', 'reason': driver.locked_runtime.failure()})
-        self.assertNotIn(private, ''.join(path.read_text() for path in self.root.rglob('*') if path.is_file()))
+        self.assertNotIn(private, ''.join(path.read_text(encoding='utf-8') for path in self.root.rglob('*') if path.is_file()))
 
     def test_launcher_classifies_known_uv_failures_without_returning_raw_output(self):
         driver.setup(self.root, [])

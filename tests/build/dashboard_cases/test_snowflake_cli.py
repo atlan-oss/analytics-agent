@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from trident.snowflake_cli import bound_query, scripting, command, discover, execute, CLIError, ConnectionPaused
+from analytics_run import PRIVATE
 import test_eval_flow as flow
 import legacy_snapshot
 
@@ -261,7 +262,7 @@ class ConnectionDiscovery(unittest.TestCase):
         self.assertEqual(args[:3],['auth','login','example-account'])
         self.assertNotIn('--user',args)
         self.assertEqual(run.call_args.args[1],self.home)
-        self.assertEqual((self.home/'config.toml').stat().st_mode & 0o777,0o600)
+        self.assertEqual((self.home/'config.toml').stat().st_mode & 0o777, PRIVATE)
         env=self.discovery.environment(self.home)
         self.assertEqual(env['SNOWFLAKE_HOME'],str(self.home))
         self.assertNotIn('SNOWFLAKE_USER',env)

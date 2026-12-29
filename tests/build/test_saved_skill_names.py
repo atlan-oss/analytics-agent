@@ -68,7 +68,7 @@ with patch.object(toolkit.locked_runtime, "check_ready", return_value=None):
     sys.exit(toolkit.main(sys.argv[2:]))
 ''', str(TOOLKIT)]
                     result = subprocess.run([sys.executable, *command, '--folder', folder, *args],
-                                            cwd=ROOT, text=True, capture_output=True)
+                                            cwd=ROOT, text=True, capture_output=True, encoding='utf-8')
                     self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                     reply = json.loads(result.stdout)
                     self.assertNotIn(reply.get('status'), {'error', 'refused'}, reply)

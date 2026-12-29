@@ -23,8 +23,8 @@ from modules.metrics import driver
 
 class AnalyticsLock(unittest.TestCase):
     def setUp(self):
-        self.manifest = tomllib.loads((PLUGIN / 'pyproject.toml').read_text())
-        self.packages = tomllib.loads((PLUGIN / 'uv.lock').read_text())['package']
+        self.manifest = tomllib.loads((PLUGIN / 'pyproject.toml').read_text(encoding='utf-8'))
+        self.packages = tomllib.loads((PLUGIN / 'uv.lock').read_text(encoding='utf-8'))['package']
 
     def test_one_plain_project_and_one_lock(self):
         self.assertEqual(sorted(path for path in PLUGIN.rglob('pyproject.toml') if 'engine' not in path.relative_to(PLUGIN).parts[:1]), [PLUGIN / 'pyproject.toml'])
@@ -65,7 +65,7 @@ class AnalyticsLock(unittest.TestCase):
 
     def test_every_distribution_has_pypi_wheels_with_hashes_and_ci_versions(self):
         constraints = set()
-        for line in (ENGINE / 'constraints.txt').read_text().splitlines():
+        for line in (ENGINE / 'constraints.txt').read_text(encoding='utf-8').splitlines():
             if m := re.match(r'([\w.-]+)==([^\s;]+)', line):
                 constraints.add((re.sub(r'[-_.]+', '-', m[1]).lower(), m[2]))
         direct_engine = any(dep.startswith('atlan-analytics-engine @ ') for dep in self.manifest['project']['dependencies'])

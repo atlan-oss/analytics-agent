@@ -69,7 +69,7 @@ class Setup(unittest.TestCase):
             self.assertNotIn("core", json.dumps(result))
             self.assertEqual(self.commands()[-1], runtime._command([]) +
                              [str(PLUGIN / "runtime_check.py"), "--verify"])
-        self.assertEqual(json.loads(self.path.read_text())["features"], [])
+        self.assertEqual(json.loads(self.path.read_text(encoding='utf-8'))["features"], [])
 
     def test_cached_selection_recovers_stale_status_without_downloading(self):
         self.cli("--apply", "postgres")
@@ -121,7 +121,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(result["tools_for"], ["demos and local evaluations", "direct Databricks access",
                                                "building metrics on your data", "Power BI files (.pbix)",
                                                "Power BI workspaces"])
-        manifest = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]
+        manifest = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding='utf-8'))["project"]
         expected = manifest["dependencies"].copy()
         for group in ("databricks", "duckdb", "pbix", "powerbi"):
             expected += manifest["optional-dependencies"][group]
@@ -143,7 +143,7 @@ class Setup(unittest.TestCase):
                          + [probe, "--verify", "databricks", "duckdb"])
         for flag in ("--frozen", "--no-dev", "--isolated", "--no-build", "--no-config", "--no-python-downloads"):
             self.assertIn(flag, online)
-        self.assertEqual(json.loads(self.path.read_text()), {
+        self.assertEqual(json.loads(self.path.read_text(encoding='utf-8')), {
             "features": ["databricks", "duckdb"], "fingerprint": runtime.fingerprint(),
             "approved": {"features": ["databricks", "duckdb"], "sources": ["GitHub", "PyPI"]}, **INFO})
         with self.assertRaises(ValueError):
@@ -173,9 +173,9 @@ class Setup(unittest.TestCase):
             self.assertIn("tool you approved", stale["reason"])
             self.run_uv.assert_not_called()
             self.cli("--apply", "core")
-            self.assertEqual(json.loads(self.path.read_text())["features"], [])
+            self.assertEqual(json.loads(self.path.read_text(encoding='utf-8'))["features"], [])
         for invalid in ("[", '{"features":["--with"]}', '{"features":[{}]}'):
-            self.path.write_text(invalid)
+            self.path.write_text(invalid, encoding='utf-8')
             self.assertFalse(self.cli("--status")["recorded"])
             self.assertIn("--offline", self.commands()[-1])
             self.assertNotIn("--extra", self.commands()[-1])
@@ -261,7 +261,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(result["skipped"], skipped)
         self.assertIn("direct Snowflake access", result["tools_for"])
         self.assertNotIn("postgres", " ".join(arg for cmd in self.commands() for arg in cmd))
-        self.assertNotIn("postgres", json.loads(self.path.read_text())["features"])
+        self.assertNotIn("postgres", json.loads(self.path.read_text(encoding='utf-8'))["features"])
         self.libpq.return_value = True
         self.assertNotIn("skipped", self.cli("--plan", "all"))
 
@@ -270,11 +270,11 @@ class Setup(unittest.TestCase):
         (folder / "uv.lock").write_text(
             '[[package]]\nname = "a"\nsource = { registry = "https://pypi.org/simple" }\n'
             '[[package]]\nname = "b"\nsource = { registry = "https://user:secret@mirror.example:8443/simple/" }\n'
-            '[[package]]\nname = "plugin"\nsource = { virtual = "." }\n')
+            '[[package]]\nname = "plugin"\nsource = { virtual = "." }\n', encoding='utf-8')
         with mock.patch.object(runtime, "ROOT", folder):
             self.assertEqual(runtime.package_sources(), "PyPI and mirror.example:8443")
         (folder / "uv.lock").write_text(
-            '[[package]]\nname = "b"\nsource = { registry = "https://mirror.example/simple/" }\n')
+            '[[package]]\nname = "b"\nsource = { registry = "https://mirror.example/simple/" }\n', encoding='utf-8')
         for name in ("pyproject.toml", "runtime_check.py"):
             (folder / name).write_bytes((PLUGIN / name).read_bytes())
         self.run_uv.return_value = MISS
@@ -361,7 +361,7 @@ class Update(unittest.TestCase):
             self.assertEqual(self.downloads(), [])
             self.setup("--apply", "pbix")   # A yes to the new source for one tool does not cover the others.
             self.setup("--apply", "demo")
-        self.assertEqual(json.loads(self.path.read_text())["approved"]["features"], ["duckdb", "pbix"])
+        self.assertEqual(json.loads(self.path.read_text(encoding='utf-8'))["approved"]["features"], ["duckdb", "pbix"])
 
     def test_a_cached_version_is_used_without_contacting_a_source(self):
         self.setup("--apply", "snowflake")
@@ -408,7 +408,7 @@ class Update(unittest.TestCase):
                        {"features": {"duckdb": False}}, {"fingerprint": None}, {"features": 7}):
             with self.subTest(change=change):
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps({**good, **change}))
+                self.path.write_text(json.dumps({**good, **change}), encoding='utf-8')
                 self.pins.return_value = "second"
                 self.calls.clear()
                 self.assertIn("Use the setup skill of Analytics Agent", self.launch("duckdb")[0])
@@ -422,14 +422,14 @@ class Update(unittest.TestCase):
         def save_meanwhile(argv, **kwargs):
             result = self.uv(argv, **kwargs)
             if "--offline" not in argv:
-                saved = json.loads(self.path.read_text())
+                saved = json.loads(self.path.read_text(encoding='utf-8'))
                 saved["approved"]["features"] = ["duckdb", "pbix"]
-                self.path.write_text(json.dumps(saved))
+                self.path.write_text(json.dumps(saved), encoding='utf-8')
             return result
 
         with mock.patch.object(subprocess, "run", side_effect=save_meanwhile):
             self.assertEqual(self.setup("--apply", "duckdb")["status"], "ready")
-        self.assertEqual(json.loads(self.path.read_text())["approved"]["features"], ["duckdb", "pbix"])
+        self.assertEqual(json.loads(self.path.read_text(encoding='utf-8'))["approved"]["features"], ["duckdb", "pbix"])
 
     def test_two_setups_at_once_keep_both_approvals(self):
         def finish_another_setup(argv, **kwargs):
@@ -441,7 +441,7 @@ class Update(unittest.TestCase):
 
         with mock.patch.object(subprocess, "run", side_effect=finish_another_setup):
             self.setup("--apply", "pbix")
-        self.assertEqual(json.loads(self.path.read_text())["approved"]["features"], ["duckdb", "pbix", "snowflake"])
+        self.assertEqual(json.loads(self.path.read_text(encoding='utf-8'))["approved"]["features"], ["duckdb", "pbix", "snowflake"])
 
     def test_a_record_that_cannot_be_written_leaves_nothing_behind(self):
         self.setup("--apply", "duckdb")
@@ -456,7 +456,7 @@ class Update(unittest.TestCase):
         (folder / "uv.lock").write_text(
             '[[package]]\nname = "a"\nsource = { registry = "https://pypi.org/simple" }\n'
             'wheels = [\n    { url = "https://user:secret@files.mirror.example/a.whl", hash = "sha256:0" },\n'
-            "    { url = 'https://other.example/a.whl' },\n]\n")
+            "    { url = 'https://other.example/a.whl' },\n]\n", encoding='utf-8')
         with mock.patch.object(runtime, "ROOT", folder):
             self.assertEqual(runtime.source_names(), {"PyPI", "files.mirror.example", "other.example"})
         self.assertEqual(runtime.source_names(), {"PyPI", "GitHub"})
@@ -474,11 +474,11 @@ class SetupBoundary(unittest.TestCase):
             self.assertIn("refresh the plugin", path.read_text(encoding="utf-8"))
 
     def test_only_explicit_setup_uses_cache_preparation(self):
-        text = (SKILL / "SKILL.md").read_text()
+        text = (SKILL / "SKILL.md").read_text(encoding='utf-8')
         frontmatter = text.split("---", 2)[1]
         self.assertNotIn("disable-model-invocation: true", frontmatter)
         self.assertIn("user-invocable: false", frontmatter)
-        self.assertNotIn("allow_implicit_invocation: false", (SKILL / "agents/openai.yaml").read_text())
+        self.assertNotIn("allow_implicit_invocation: false", (SKILL / "agents/openai.yaml").read_text(encoding='utf-8'))
         for path in (PLUGIN / "skills").rglob("*.py"):
             source = path.read_text(encoding="utf-8")
             if path != SCRIPT:
@@ -490,14 +490,14 @@ class SetupBoundary(unittest.TestCase):
                 self.assertNotIn("scripts/prepare.py", path.read_text(encoding="utf-8"), path)
 
     def test_setup_opens_with_one_plan_and_never_requires_an_argument(self):
-        readme = (PLUGIN / "README.md").read_text()
+        readme = (PLUGIN / "README.md").read_text(encoding='utf-8')
         self.assertIn('Say "set up Analytics Agent"', readme)
         self.assertNotIn("`core`", readme)
         self.assertIn("PyPI", readme)
         for path in [PLUGIN / "README.md", *(PLUGIN / "skills").rglob("*.md")]:
             with self.subTest(path=path.relative_to(PLUGIN)):
-                self.assertNotRegex(path.read_text(), r"/analytics-agent:setup\b")
-        skill = (SKILL / "SKILL.md").read_text()
+                self.assertNotRegex(path.read_text(encoding='utf-8'), r"/analytics-agent:setup\b")
+        skill = (SKILL / "SKILL.md").read_text(encoding='utf-8')
         plan, flow = skill.split("Shall I start?", 1)
         for item in ("before any tool call", "dependencies", "warehouse connections",
                      "name and size", "subfolders", "Atlan", "downloading"):
@@ -516,8 +516,8 @@ class SetupBoundary(unittest.TestCase):
 
     def test_setup_survey_is_a_listing_not_a_project_or_warehouse_read(self):
         survey = PLUGIN / "skills/source-survey"
-        self.assertIn("`setup-survey`", (survey / "SKILL.md").read_text())
-        guide = (survey / "references/discovery.md").read_text()
+        self.assertIn("`setup-survey`", (survey / "SKILL.md").read_text(encoding='utf-8'))
+        guide = (survey / "references/discovery.md").read_text(encoding='utf-8')
         listing = guide.split("## `setup-survey`", 1)[1].split("## `connections`", 1)[0]
         self.assertIn('--workspace "."', listing)
         self.assertIn("mcp__search_tools", listing)

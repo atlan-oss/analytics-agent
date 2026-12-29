@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+from analytics_run import PRIVATE
 import test_local_project as fixtures
 from context_state import ContextState
 import auth_recovery
@@ -42,7 +43,7 @@ class AuthRecovery(unittest.TestCase):
         self.assertEqual(self.run.read(path), {'schema_version': 1, 'observations': [{
             'host': 'codex', 'server': 'atlan-trident', 'status': 'connected',
             'read_tool': 'registry__list_workspaces', 'read_succeeded': True, 'observed_at': 110}]})
-        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.stat().st_mode & 0o777, PRIVATE)
 
     def test_other_host_read_keeps_pending_recovery_and_all_earlier_evidence(self):
         self.begin(host='claude_code')
@@ -130,9 +131,9 @@ class AuthRecovery(unittest.TestCase):
     def test_record_read_uses_existing_project_auth_cli_without_creating_recovery(self):
         request = self.run.root / 'request.json'
         request.write_text(json.dumps({'operation': 'record_read', 'host': 'codex', 'server': 'atlan-trident',
-                                       'read_tool': 'registry__list_workspaces', 'read_succeeded': True}))
+                                       'read_tool': 'registry__list_workspaces', 'read_succeeded': True}), encoding='utf-8')
         process = subprocess.run([sys.executable, '-I', str(fixtures.SCRIPTS / 'project.py'),
-                                  '--run-dir', str(self.run.root), 'auth', str(request)], text=True, capture_output=True)
+                                  '--run-dir', str(self.run.root), 'auth', str(request)], text=True, capture_output=True, encoding='utf-8')
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertEqual(json.loads(process.stdout)['status'], 'connected')
         self.assertFalse((self.run.root / 'auth-recovery.json').exists())
@@ -142,7 +143,7 @@ class AuthRecovery(unittest.TestCase):
         self.assertEqual(state['login_argv'], ['codex', 'mcp', 'login', 'atlan-trident'])
         # A controlled child stands in for the host's long-running OAuth task.
         task = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.readline()'],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
         self.addCleanup(lambda: task.kill() if task.poll() is None else None)
         task_id = str(task.pid)
         state = self.observe(state, 'login_started', task_id=task_id)
@@ -162,7 +163,7 @@ class AuthRecovery(unittest.TestCase):
         self.assertEqual(state['next_action'], 'resume_saved_stage')
         self.assertEqual(state['resume_stage'], 'publish')
         self.assertFalse(state['remote_writes'])
-        self.assertEqual((self.run.root / 'auth-recovery.json').stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.run.root / 'auth-recovery.json').stat().st_mode & 0o777, PRIVATE)
 
     def test_resume_keeps_one_task_and_rejects_other_task_completion(self):
         state = self.observe(self.begin(), 'login_started', task_id='job_123')
@@ -239,10 +240,10 @@ class AuthRecovery(unittest.TestCase):
 
     def test_claude_fallback_and_cli_route_use_the_trident_connection(self):
         request = self.run.root / 'request.json'
-        request.write_text(json.dumps({'operation': 'begin', 'host': 'claude_code', 'reason': 'sign_in'}))
+        request.write_text(json.dumps({'operation': 'begin', 'host': 'claude_code', 'reason': 'sign_in'}), encoding='utf-8')
         process = subprocess.run([sys.executable, '-I', str(fixtures.SCRIPTS / 'project.py'),
                                   '--run-dir', str(self.run.root), 'auth', str(request)],
-                                 text=True, capture_output=True)
+                                 text=True, capture_output=True, encoding='utf-8')
         self.assertEqual(process.returncode, 0, process.stderr)
         result = json.loads(process.stdout)
         self.assertEqual(result['login_argv'], ['claude', 'mcp', 'login', 'atlan-trident'])

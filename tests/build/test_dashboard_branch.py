@@ -195,7 +195,7 @@ class DashboardBranch(unittest.TestCase):
         request = self.run / 'req.json'
         write(request, {'name': 'no-such-query', 'parameters': {}})
         out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run), 'check-query', str(request)],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         self.assertIn('"status": "blocked"', out.stdout)
         self.assertEqual(json.loads((self.run / 'progress.json').read_text(encoding='utf-8'))['status'], 'complete')
 

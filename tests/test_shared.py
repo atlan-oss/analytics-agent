@@ -89,7 +89,7 @@ class Shared(unittest.TestCase):
             def check(version):
                 project.write_text(f'[project]\nname = "atlan-analytics-engine"\nversion = "{version}"\n', encoding='utf-8')
                 return subprocess.run([sys.executable, '-S', str(tool), 'check'], capture_output=True, text=True,
-                                      env={**os.environ, 'PYTHONPATH': str(checkout / 'src')})
+                                      env={**os.environ, 'PYTHONPATH': str(checkout / 'src')}, encoding='utf-8')
 
             wrong = check('7.7.7')
             self.assertEqual((3, ''), (wrong.returncode, wrong.stderr))
@@ -148,12 +148,12 @@ class Shared(unittest.TestCase):
             installed = subprocess.check_output(
                 [sys.executable, '-I', '-c',
                  'from importlib.metadata import version; print(version("atlan-analytics-engine"))'],
-                cwd=root, text=True).strip()
+                cwd=root, text=True, encoding='utf-8').strip()
             self.assertEqual(wheel_version(), installed)
 
             def dashboard(*args):
                 done = subprocess.run([sys.executable, '-I', '-m', 'metrics_agent.dashboard', *map(str, args)],
-                                      cwd=root, capture_output=True, text=True)
+                                      cwd=root, capture_output=True, text=True, encoding='utf-8')
                 self.assertEqual(0, done.returncode, done.stderr or done.stdout)
                 self.assertEqual('', done.stderr)
                 return json.loads(done.stdout)

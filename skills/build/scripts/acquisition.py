@@ -53,5 +53,5 @@ def cached(run, request):
     path = ordinary(request['file'], run.root / 'acquisitions')
     if not path.is_file() or path.stat().st_size > 1024 ** 3:
         raise ValueError('Record a bounded downloaded file inside this run acquisitions directory.')
-    run.write(receipt, {'key': key, 'path': str(path.relative_to(run.root)), 'sha256': file_hash(path)})
+    run.write(receipt, {'key': key, 'path': path.relative_to(run.root).as_posix(), 'sha256': file_hash(path)})
     return {'status': 'recorded', 'path': str(path), 'page_ref': source['page_ref']}

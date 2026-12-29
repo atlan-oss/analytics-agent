@@ -49,7 +49,7 @@ class DashboardPublication(unittest.TestCase):
     def test_workspace_check_uses_the_host_connection(self):
         result = subprocess.run([sys.executable, str(SCRIPTS / 'dashboard.py'), 'registry-inspect',
                                  '--target', 'workspace_demo', '--output', str(self.root / 'inventory.json')],
-                                capture_output=True, text=True, check=True)
+                                capture_output=True, text=True, check=True, encoding='utf-8')
         plan = json.loads(result.stdout)
         self.assertEqual(plan['status'], 'read_in_host')
         self.assertFalse(plan['remote_writes'])
@@ -69,7 +69,7 @@ class DashboardPublication(unittest.TestCase):
         plan=self.pub.plan(self.snapshot)
         operation=self.pub.next(plan['plan_id'])
         self.assertEqual(operation['name'],'registry__create_artifact')
-        body=json.loads((self.context/'metrics.json').read_text())[0]
+        body=json.loads((self.context/'metrics.json').read_text(encoding='utf-8'))[0]
         self.assertEqual(body['definition']['extensions']['atlan_analytics']['dashboard_validation']['parity'],'unmeasured')
         self.assertEqual(self.view['agent_readiness']['state'],'ready_with_warnings')
 
@@ -81,25 +81,25 @@ class DashboardPublication(unittest.TestCase):
                                  'sql_sha256': holds.sql_identity('SELECT 0 AS value')}]}
         marker = {'module': 'metrics', 'outputs': evidence['outputs'],
                   'publication_holds_sha256': holds.identity(evidence)}
-        (self.context / holds.FILE).write_text(json.dumps(evidence))
-        (self.context / 'metrics-source.json').write_text(json.dumps(marker))
+        (self.context / holds.FILE).write_text(json.dumps(evidence), encoding='utf-8')
+        (self.context / 'metrics-source.json').write_text(json.dumps(marker), encoding='utf-8')
         plan = self.pub.plan(self.snapshot)
-        saved = json.loads((self.context / 'queries.json').read_text())
-        (self.context / 'queries.json').write_text(json.dumps(saved + [{'source_id': 'query:held'}]))
+        saved = json.loads((self.context / 'queries.json').read_text(encoding='utf-8'))
+        (self.context / 'queries.json').write_text(json.dumps(saved + [{'source_id': 'query:held'}]), encoding='utf-8')
         with self.assertRaisesRegex(context_contracts.Blocked, 'held-back item was added back'):
             self.pub.next(plan['plan_id'])
         self.assertIsNone(self.pub.read(self.pub.path)['inflight'])
-        (self.context / 'queries.json').write_text(json.dumps(saved))
+        (self.context / 'queries.json').write_text(json.dumps(saved), encoding='utf-8')
         evidence['queries'] = []
         marker['publication_holds_sha256'] = holds.identity(evidence)
-        (self.context / holds.FILE).write_text(json.dumps(evidence))
-        (self.context / 'metrics-source.json').write_text(json.dumps(marker))
+        (self.context / holds.FILE).write_text(json.dumps(evidence), encoding='utf-8')
+        (self.context / 'metrics-source.json').write_text(json.dumps(marker), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'Publication holds changed'):
             self.pub.next(plan['plan_id'])
         self.assertIsNone(self.pub.read(self.pub.path)['inflight'])
 
     def artifact(self):
-        body = json.loads((self.context / "metrics.json").read_text())[0]
+        body = json.loads((self.context / "metrics.json").read_text(encoding='utf-8'))[0]
         return {**body, "id": "metric_demo", "kind": "metric", "workspace_id": "workspace_demo", "etag": "head-v1"}
 
     def test_native_composition_is_one_scalar_not_repeated_per_source_row(self):
@@ -172,7 +172,7 @@ class LivePublicationContracts(unittest.TestCase):
             ev.dump_json(pr.p("state.json"), {"slug": "synthetic", "ids": {
                 "workspace_id": "workspace_example", "agent_id": "agent_example"}})
             (pr.vdir("codex") / "results.jsonl").write_text(json.dumps({
-                "prompt_id": "one", "rep": 0, "prompt": "Question", "answer": "Answer", "model": None}) + "\n")
+                "prompt_id": "one", "rep": 0, "prompt": "Question", "answer": "Answer", "model": None}) + "\n", encoding='utf-8')
             return ev.cmd_publish(SimpleNamespace(dir=folder, variant="codex", sessions_only=sessions_only,
                 workspace=None, agent_id=None, resend=False, baseline=None))
 
@@ -201,11 +201,11 @@ class LivePublicationContracts(unittest.TestCase):
                 "agent_id": "agent_example", "experiments": {variant: "experiment_example"},
                 "scorer_id": "scorer_example", "eval_dataset_id": "dataset_example"}})
             ev.dump_json(pr.p("eval", "records.json"), {"one": "dataset_record_example"})
-            pr.p("eval", "cases.jsonl").write_text(json.dumps({"case_id": "one", "question": "How many?"}) + "\n")
+            pr.p("eval", "cases.jsonl").write_text(json.dumps({"case_id": "one", "question": "How many?"}) + "\n", encoding='utf-8')
             row = {"prompt_id": "one", "prompt": marker, "rep": 0, "grade": {"pass": 1}, "class": "pass",
                    "answer": marker, "sql": marker, "used_context_ids": [marker]}
             vd = pr.vdir(variant)
-            (vd / "results.jsonl").write_text(json.dumps(row) + "\n")
+            (vd / "results.jsonl").write_text(json.dumps(row) + "\n", encoding='utf-8')
             ev.dump_json(vd / "traces" / "one_rep0.json", [{"role": "assistant", "content": marker}])
             ev.dump_json(vd / "publish.json", {"sessions": {"one_rep0": {"id": "session_example"}},
                 "results": {}, "pending": {"step": "messages", "calls": [{"body": marker}]}})
@@ -224,4 +224,4 @@ class LivePublicationContracts(unittest.TestCase):
             item = result["calls"][0]["arguments"]["items"][0]
             self.assertEqual(item["input"], {"question": "How many?"})
             self.assertEqual(item["scores"], {"result_match": 1.0})
-            self.assertNotIn(marker, (vd / "publish.json").read_text())
+            self.assertNotIn(marker, (vd / "publish.json").read_text(encoding='utf-8'))

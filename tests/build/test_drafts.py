@@ -24,7 +24,7 @@ class Drafts(unittest.TestCase):
     def answer(self, gate, name, payload):
         folder = self.engine / 'answers' / gate
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(payload if isinstance(payload, str) else json.dumps(payload))
+        (folder / name).write_text(payload if isinstance(payload, str) else json.dumps(payload), encoding='utf-8')
 
 
     def wait(self, due=(), tasks=True, engine='engine', progress=('build', 'running'), **kw):
@@ -317,7 +317,7 @@ class Drafts(unittest.TestCase):
         self.assertEqual(self.wait(tasks=False)['say'], 'Adding detailed information: 2 of 4 written.')
         # With a live task list (its last update already sent), a printed count would only go stale in the chat.
         # One record per build folder, under its name.
-        record = json.loads((self.run.root / 'drafts-reported.json').read_text())
+        record = json.loads((self.run.root / 'drafts-reported.json').read_text(encoding='utf-8'))
         self.run.write(self.run.root / 'drafts-reported.json', dict(record, engine=dict(record['engine'], said=None, waited=1, waited_at=time.time())))
         live = self.wait(tasks=True, batch_every=999)
         self.assertEqual((live['event'], live['say']), ('quiet', None))

@@ -16,6 +16,8 @@ import tests
 ROOT = Path(tests.__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'skills/build/scripts'
 DEMO = ROOT / 'skills/demo'
+# Windows only tells a read-only file from the others. There a file keeps the access that its folder has.
+PRIVATE = 0o666 if sys.platform == 'win32' else 0o600
 
 
 def _write(path, body):
@@ -27,8 +29,8 @@ def write_checks(run, checks):
     if str(SCRIPTS) not in sys.path:
         sys.path.insert(0, str(SCRIPTS))
     from context_state import digest
-    bodies = [('metric', m) for m in json.loads((run / 'context' / 'metrics.json').read_text())] + \
-             [('sql_query', q) for q in json.loads((run / 'context' / 'queries.json').read_text())]
+    bodies = [('metric', m) for m in json.loads((run / 'context' / 'metrics.json').read_text(encoding='utf-8'))] + \
+             [('sql_query', q) for q in json.loads((run / 'context' / 'queries.json').read_text(encoding='utf-8'))]
     for kind, body in bodies:
         key = kind + ':' + body['name']
         if key in checks:
@@ -129,7 +131,7 @@ def make_run(root, dashboard=True, history=True, saved=True, local=False, demo=F
     bodies = write_checks(run, checks)
     if saved and not local:
         _write(run / 'context' / 'plan.json', {'counts': {'metrics': {'create': 2}, 'queries': {'create': 2}, 'links': 3}, 'links': [{}] * 3})
-        meta = json.loads((run / 'run.json').read_text())
+        meta = json.loads((run / 'run.json').read_text(encoding='utf-8'))
         # The receipt `PROJECT publication` writes: each item read back by its exact definition, in a workspace.
         from context_state import digest
         meta['publication'] = {'workspace_id': 'w1', 'artifacts': [

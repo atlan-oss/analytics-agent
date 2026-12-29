@@ -49,7 +49,7 @@ class RouteMoments(unittest.TestCase):
         self.addCleanup(stop_pages, self.root)
         self.run = make_run(self.root / 'a folder', saved=False)
         self.args = ['--run-dir', str(self.run)]
-        meta = json.loads((self.run / 'run.json').read_text())
+        meta = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
         write(self.run / 'run.json', {**meta, 'entrypoint': 'project'})
         self.state = self.run / 'view' / 'state.json'
         self.terminal = patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': ''})
@@ -158,7 +158,7 @@ class RouteMoments(unittest.TestCase):
         write(self.run / 'engine' / 'metric_cards.json', {'metrics': [{'metric_ref': 'cost', 'name': 'Cost'}]})
 
         def scope(*args):
-            proc = subprocess.run([sys.executable, str(SCOPE), *map(str, args)], capture_output=True, text=True)
+            proc = subprocess.run([sys.executable, str(SCOPE), *map(str, args)], capture_output=True, text=True, encoding='utf-8')
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             return json.loads(proc.stdout)
 
@@ -326,7 +326,7 @@ class AccuracyMoment(unittest.TestCase):
                 self.assertIn('show_first', out['visual'])
                 write(check.ev / 'eval' / 'split.json', {'test_ids': ['a', 'b', 'c']})
                 demo = subprocess.run([sys.executable, str(SCRIPTS.parents[1] / 'check/scripts/accuracy.py'),
-                                       'result', '--evals', str(check.ev), '--widget'], capture_output=True, text=True)
+                                       'result', '--evals', str(check.ev), '--widget'], capture_output=True, text=True, encoding='utf-8')
                 self.assertEqual(demo.returncode, 0, demo.stdout + demo.stderr)
                 got = json.loads(demo.stdout)
                 self.assertIn(out['widget'] if desktop else out['report'], got['show_first'])
@@ -381,7 +381,7 @@ class SavedQueryRoutes(unittest.TestCase):
         self.assertIn('20', done['show_first'])
         kept = Path(done['previous'])
         self.assertNotIn(self.run.root, kept.parents)
-        self.assertEqual(json.loads(kept.read_text())['definition'], self.query['definition'])
+        self.assertEqual(json.loads(kept.read_text(encoding='utf-8'))['definition'], self.query['definition'])
         edited = self.run.read(self.run.context / 'queries.json')[0]['definition']
         self.assertEqual(edited['sql'], self.change['changes'][0]['value'])
         self.assertEqual(self.run.read(export)[0]['definition'], edited)
@@ -425,7 +425,7 @@ class DashboardRouteMoments(unittest.TestCase):
         root = Path(tmp.name).resolve()
         self.addCleanup(stop_pages, root)
         self.run = make_run(root / 'dash', history=False, saved=False)
-        interaction = json.loads((self.run / 'interaction.json').read_text())
+        interaction = json.loads((self.run / 'interaction.json').read_text(encoding='utf-8'))
         write(self.run / 'interaction.json', {**interaction, 'flow': 'dashboard'})
         # Every saved query is a tile's: the dashboard route reads no past queries before its build.
         write(self.run / 'engine' / 'sql_descriptions.json', {'descriptions': {

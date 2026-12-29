@@ -67,7 +67,7 @@ class SideView(unittest.TestCase):
         checks = run / 'context' / 'candidate-checks.json'
         changed = json.loads(checks.read_text(encoding='utf-8'))
         changed['metric:Gross Margin']['composition']['rows'] = [[1.0]]
-        checks.write_text(json.dumps(changed))
+        checks.write_text(json.dumps(changed), encoding='utf-8')
         values = {m['name']: m.get('value') for m in side_page.snapshot(run)['metrics']}
         self.assertEqual(values['Gross margin'], '£1', 'a rule changed after the checks shows its new value, as the edit card does')
 
@@ -137,7 +137,7 @@ class SideView(unittest.TestCase):
         manifest.write_text(json.dumps({'stages': [s for s in stages if not s['stage'].startswith(('m2', 'x'))]}), encoding='utf-8')
         self.assertNotIn('connect', side_view.due(run))
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(run), 'visual', 'connect'],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True, timeout=60, encoding='utf-8')
         self.assertIn('Nothing to show on the side page yet', out.stdout)
         self.assertNotIn('url', out.stdout)
         self.assertFalse((run / 'view' / 'server.json').exists(), 'no page started with nothing on it')
@@ -220,10 +220,10 @@ class SideView(unittest.TestCase):
     def test_an_engine_that_left_counts_out_still_draws(self):
         run = make_run(self.root, saved=False)
         manifest = run / 'engine' / 'manifest.json'
-        manifest.write_text(json.dumps({'stages': [{'stage': 'a4_witness_bi', 'counts': {'witnessed': 2}}, {'stage': 'x2_ingest', 'counts': {}}]}))
+        manifest.write_text(json.dumps({'stages': [{'stage': 'a4_witness_bi', 'counts': {'witnessed': 2}}, {'stage': 'x2_ingest', 'counts': {}}]}), encoding='utf-8')
         self.record(run, 'connect')
         self.assertTrue(side_page.snapshot(run)['build'])
-        manifest.write_text('{"stages": "not a list"}')
+        manifest.write_text('{"stages": "not a list"}', encoding='utf-8')
         self.assertTrue(side_page.snapshot(run)['metrics'], 'a broken manifest leaves the page with less to show, not a crash')
 
     def test_an_engine_folder_named_on_the_command_is_remembered(self):

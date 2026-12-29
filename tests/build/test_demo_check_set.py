@@ -30,7 +30,7 @@ LINGO = {'yard': {'demo-06': 'brew rate', 'demo-07': 'yard tax', 'demo-08': 'off
 
 
 def shipped(demo):
-    return [json.loads(line) for line in (SAMPLES / demo / 'evals' / SET).read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in (SAMPLES / demo / 'evals' / SET).read_text(encoding='utf-8').splitlines() if line.strip()]
 
 
 class ShippedSets(unittest.TestCase):
@@ -63,7 +63,7 @@ class ShippedSets(unittest.TestCase):
                 run = Project(run_dir)
                 run.survey(placed['working_folder'])
                 asked = kit.source.requests(SAMPLES, demo, run_dir)
-                run.prepare(json.loads(Path(asked['prepare']).read_text()))
+                run.prepare(json.loads(Path(asked['prepare']).read_text(encoding='utf-8')))
                 db = sqlite3.connect(':memory:')
                 db.execute('ATTACH DATABASE ? AS ' + asked['schema'], (asked['database'],))
                 for r in shipped(demo):
@@ -118,17 +118,17 @@ class DemoCheckLoadsTheSamplesSet(unittest.TestCase):
         # The load command whole, with this check's values: a bare "load" left --project to memory (validation, 7dca52d0).
         for part in (' load --project ', f'--file "{installed}"', ' --run '):
             self.assertIn(part, res['load_command'])
-        self.assertEqual(installed.read_text(), (SAMPLES / 'yard' / 'evals' / SET).read_text())
+        self.assertEqual(installed.read_text(encoding='utf-8'), (SAMPLES / 'yard' / 'evals' / SET).read_text(encoding='utf-8'))
         # Started again, it is not copied over the one the folder holds.
-        kept = ''.join(installed.read_text().splitlines(keepends=True)[:7])
-        installed.write_text(kept)
+        kept = ''.join(installed.read_text(encoding='utf-8').splitlines(keepends=True)[:7])
+        installed.write_text(kept, encoding='utf-8')
         self.assertEqual(self.check('start', '--project', str(self.tmp))['load'], str(installed))
-        self.assertEqual(installed.read_text(), kept)
+        self.assertEqual(installed.read_text(encoding='utf-8'), kept)
 
     def test_beside_other_sets_the_demo_still_asks_its_own_or_new(self):
         sets = self.tmp / '.atlan-analytics' / 'evals' / 'sets'
         sets.mkdir(parents=True)
-        (sets / 'fixit-more.jsonl').write_text('{"question": "Q?", "sql": "SELECT 1", "generated": true}\n')
+        (sets / 'fixit-more.jsonl').write_text('{"question": "Q?", "sql": "SELECT 1", "generated": true}\n', encoding='utf-8')
         self.job(samples=str(SAMPLES), dataset='yard', check_started=True)
         res = self.check('start', '--project', str(self.tmp), '--questions', '8')
         self.assertEqual([o['label'] for o in res['ask']['options']], ['Use the 8 existing questions', 'Write 8 new questions'])
@@ -140,7 +140,7 @@ class DemoCheckLoadsTheSamplesSet(unittest.TestCase):
         self.assertFalse((self.tmp / '.atlan-analytics' / 'evals' / 'sets').exists())
 
     def test_the_demos_check_move_drafts_no_questions(self):
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         move = next(o for o in flow['questions']['demo.ask.after_answer']['options'] if o['id'] == 'check')['leads_to']
         self.assertNotIn('SCOPE pick', move['say'].split('Write')[0], 'the sample ships its set: nothing to pick')
         self.assertIn('demo.check.pick_set', move['say'])

@@ -37,7 +37,7 @@ class TestQuestions(unittest.TestCase):
         ids = ('a', 'b', 'c')
         dump(self.ev / 'work' / 'spec.json', {'name': 'box-office', 'records': [{'id': i, 'question': 'Question %s?' % i} for i in ids]})
         (self.ev / 'eval').mkdir(parents=True)
-        (self.ev / 'eval' / 'cases.jsonl').write_text(''.join(json.dumps({'case_id': i, 'question': 'Question %s?' % i}) + '\n' for i in ids))
+        (self.ev / 'eval' / 'cases.jsonl').write_text(''.join(json.dumps({'case_id': i, 'question': 'Question %s?' % i}) + '\n' for i in ids), encoding='utf-8')
         dump(self.ev / 'work' / 'selection.json', [{'id': 'a', 'metric': 'Gross Sales', 'from': 'dashboard tile'},
                                                    {'id': 'b', 'metric': 'Sell-Through', 'from': 'past query, used 4 times'}])
         dump(self.ev / 'eval' / 'gold' / 'a.json', {'columns': [{'name': 'g'}], 'rows': [[1550066.18]]})
@@ -56,7 +56,7 @@ class TestQuestions(unittest.TestCase):
         (self.ev / 'hillclimb' / variant / 'results.jsonl').write_text(''.join(json.dumps({
             'prompt_id': i, 'rep': 0, 'prompt': 'Question %s?' % i, 'tags': [], 'grade': {'pass': p, 'exec_ok': 1},
             'class': 'pass' if p else 'wrong_result', 'reason': (reasons or {}).get(i, 'match'),
-            'ts': '2026-11-23T10:00:00+00:00', 'isolation': 'verified'}) + '\n' for i, p in passed.items()))
+            'ts': '2026-11-23T10:00:00+00:00', 'isolation': 'verified'}) + '\n' for i, p in passed.items()), encoding='utf-8')
 
     def scored(self):
         for i, rows in (('a', [[1550066.18]]), ('b', [[0.8150454863540938]]), ('c', [['2025-06-01', 68732.28], ['2025-07-01', 1]])):
@@ -174,8 +174,8 @@ class TestQuestions(unittest.TestCase):
         sets = self.root / '.atlan-analytics' / 'evals' / 'sets'
         sets.mkdir(parents=True, exist_ok=True)
         row = {'question': 'Question?', 'sql': 'SELECT 1'}
-        (sets / 'written.jsonl').write_text(json.dumps({**row, 'id': 'w', 'generated': True}) + '\n')
-        (sets / 'brought.jsonl').write_text(json.dumps({**row, 'id': 'b'}) + '\n')
+        (sets / 'written.jsonl').write_text(json.dumps({**row, 'id': 'w', 'generated': True}) + '\n', encoding='utf-8')
+        (sets / 'brought.jsonl').write_text(json.dumps({**row, 'id': 'b'}) + '\n', encoding='utf-8')
         started = check.cmd_start(argparse.Namespace(project=str(self.root), run=None, questions=20))
         options = {o['label']: o['description'] for o in started['ask']['options']}
         self.assertEqual(options['brought (1 question)'], 'Your own questions, each with its known answer.')
@@ -196,7 +196,7 @@ class TestQuestions(unittest.TestCase):
     def test_without_a_side_page_the_chat_gets_the_table(self):
         import subprocess
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run), 'visual', 'questions'],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         self.assertIn('3 test questions written', out.stdout)
         self.assertIn('send the table `CHECK show` prints', out.stdout)
 
@@ -266,7 +266,7 @@ class OnThePage(unittest.TestCase):
         self.assertEqual([(o['name'], o['metrics'], o['queries']) for o in others], [('Fee ledger', 2, 1)])
         self.assertRegex(others[0]['built'], r'^\d{1,2} [A-Z][a-z]{2}$')
         self.assertNotIn('dashboard', side_page.snapshot(self.run))
-        interaction = json.loads((self.run / 'interaction.json').read_text())
+        interaction = json.loads((self.run / 'interaction.json').read_text(encoding='utf-8'))
         dump(self.run / 'interaction.json', {**interaction, 'dashboard': True, 'dashboard_result': 'built'})
         self.assertEqual(side_page.snapshot(self.run)['dashboard'], {'built': True})
 

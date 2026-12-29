@@ -30,7 +30,7 @@ class EvalRuntimeTest(unittest.TestCase):
     def work(self, *candidates):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "eval work"
         folder.mkdir()
-        (folder / "candidates.json").write_text(json.dumps(candidates))
+        (folder / "candidates.json").write_text(json.dumps(candidates), encoding='utf-8')
         return folder
 
     def test_local_binding_skips_connectors_even_for_matching_dialects(self):
@@ -38,13 +38,13 @@ class EvalRuntimeTest(unittest.TestCase):
 
         local = self.work({"dialect": "snowflake"}, {"dialect": "databricks"})
         other = self.work({"dialect": "snowflake"})
-        (local / "run.json").write_text('{"local": true}')
+        (local / "run.json").write_text('{"local": true}', encoding='utf-8')
         with mock.patch.dict(os.environ, WAREHOUSES, clear=True), \
                 mock.patch.object(schema_check, "rest_configured", return_value=True) as rest:
             for command in ("review", "doctor", "build"):
                 self.assertEqual(evalgen._features(["--work", str(other), command, "--work", str(local)]), [])
             self.assertIsNone(schema_check.route(local))
-            (local / schema_check.SCHEMA_FILE).write_text("{}")
+            (local / schema_check.SCHEMA_FILE).write_text("{}", encoding='utf-8')
             self.assertEqual(schema_check.route(local), "MCP file")
             rest.assert_not_called()
             self.assertEqual(schema_check.route(other), "REST")
@@ -60,7 +60,7 @@ class EvalRuntimeTest(unittest.TestCase):
         (work / "answers.json").write_text(json.dumps({
             "one": {"question_natural": "How much did we sell?"},
             "two": {"question_natural": "How many events took place?"},
-        }))
+        }), encoding='utf-8')
         def run(*args):
             return cli.main(["--work", str(work), *args])
 
@@ -81,14 +81,14 @@ class EvalRuntimeTest(unittest.TestCase):
             connect.assert_not_called()
             snowflake.assert_not_called()
             fetch.assert_not_called()
-        records = json.loads((work / "spec.json").read_text())["records"]
+        records = json.loads((work / "spec.json").read_text(encoding='utf-8'))["records"]
         self.assertEqual(len(records), 2)
         self.assertTrue(all("UNVERIFIED" in r["review_note"] for r in records))
 
     def test_the_plugin_lock_pins_the_tested_sqlglot_release(self):
-        project = tomllib.loads((PLUGIN / "pyproject.toml").read_text())
+        project = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding='utf-8'))
         self.assertIn("sqlglot==30.20.0", project["project"]["dependencies"])
-        packages = tomllib.loads((PLUGIN / "uv.lock").read_text())["package"]
+        packages = tomllib.loads((PLUGIN / "uv.lock").read_text(encoding='utf-8'))["package"]
         parser = next(pkg for pkg in packages if pkg["name"] == "sqlglot")
         self.assertEqual(parser["version"], "30.20.0")
         self.assertTrue(parser["wheels"])
@@ -96,7 +96,7 @@ class EvalRuntimeTest(unittest.TestCase):
             self.assertRegex(wheel["hash"], r"^sha256:[0-9a-f]{64}$")
 
     def test_the_skill_invokes_the_wrapper_with_the_work_folder(self):
-        skill = (SKILL / "SKILL.md").read_text()
+        skill = (SKILL / "SKILL.md").read_text(encoding='utf-8')
         self.assertIn('scripts/evalgen.py" --work "<gen>/work"', skill)
         self.assertNotIn("env PYTHONPATH", skill)
         self.assertNotIn("setup_runtime", skill)
@@ -182,7 +182,7 @@ class EvalRuntimeTest(unittest.TestCase):
                 mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             for contents in (None, "synthetic invalid candidate", "{}", '[{"dialect": ["invalid"]}]'):
                 if contents is not None:
-                    path.write_text(contents)
+                    path.write_text(contents, encoding='utf-8')
                 self.assertEqual(evalgen._features(["review", "--work", str(folder)]), [])
             self.assertEqual(out.getvalue() + err.getvalue(), "")
 
@@ -201,7 +201,7 @@ class EvalRuntimeTest(unittest.TestCase):
         env = dict(os.environ, PYTHONSAFEPATH="1")
         env.pop("PYTHONPATH", None)
         result = subprocess.run([sys.executable, str(SKILL / "scripts/evalgen.py"), "init"],
-                                env=env, capture_output=True, text=True)
+                                env=env, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stderr, "")
         reply = json.loads(result.stdout)

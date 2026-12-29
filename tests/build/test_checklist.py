@@ -213,7 +213,7 @@ class Checklist(unittest.TestCase):
         # it. The step that must not be missed goes to stderr too, which a filter on the output does not drop.
         out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run.root), 'journey', 'readiness', '--answer',
                               '18 of 25 tiles, stage list out of date'], capture_output=True, text=True,
-                             env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop'})
+                             env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop'}, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn('drafts --wait --engine-dir engine', out.stderr)
 
@@ -230,7 +230,7 @@ class Checklist(unittest.TestCase):
         # the agent's tools, so the agent records it, and the checklist asks until it has (on stderr: results get filtered).
         def checklist_cli(entry):
             return subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run.root), 'checklist'], capture_output=True,
-                                  text=True, env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': entry})
+                                  text=True, env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': entry}, encoding='utf-8')
         self.assertIn('journey tasks --answer', checklist_cli('').stderr)
         self.assertNotIn('journey tasks', checklist_cli('claude-desktop').stderr, 'the desktop app keeps one')
         # d7 ran the checklist at the start and never set the app's task list: its plan tool was deferred.
@@ -243,7 +243,7 @@ class Checklist(unittest.TestCase):
         # build ran with no task list. Every run records its flow early (`journey demo`, `journey agentic`).
         def journey_cli(entry, *args):
             return subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run.root), 'journey', *args],
-                                  capture_output=True, text=True, env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': entry})
+                                  capture_output=True, text=True, env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': entry}, encoding='utf-8')
         said = journey_cli('', 'demo').stderr
         self.assertIn('`PROJECT checklist`', said)
         self.assertIn('deferred', said, 'tools a session has to load first')
@@ -361,16 +361,16 @@ class Checklist(unittest.TestCase):
 
     def test_command_reads_only_and_starts_before_a_run_exists(self):
         fresh = Path(self.tmp.name).resolve() / 'not-started'
-        out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(fresh), 'checklist'], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(fresh), 'checklist'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout)['steps'], checklist.initial())
         out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(fresh), 'checklist', '--flow', 'dashboard'],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual((json.loads(out.stdout)['flow'], json.loads(out.stdout)['steps']), ('dashboard', checklist.initial('dashboard')))
         self.assertFalse(fresh.exists())
         before = {str(p): p.read_bytes() for p in self.run.root.rglob('*') if p.is_file()}
-        out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run.root), 'checklist'], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run.root), 'checklist'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(len(json.loads(out.stdout)['steps']), 10, 'seven steps, the build as four')
         self.assertEqual(before, {str(p): p.read_bytes() for p in self.run.root.rglob('*') if p.is_file()})

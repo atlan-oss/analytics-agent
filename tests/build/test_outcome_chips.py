@@ -222,11 +222,11 @@ class Chips(unittest.TestCase):
 
     def tiled(self, run, figure):
         # Gross margin made from the dashboard's Gross margin tile, whose own query returned `figure` on the data.
-        metrics = json.loads((run / 'context' / 'metrics.json').read_text())
+        metrics = json.loads((run / 'context' / 'metrics.json').read_text(encoding='utf-8'))
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         write(run / 'context' / 'metrics.json', metrics)
-        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text()))
-        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
+        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text(encoding='utf-8')))
+        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text(encoding='utf-8'))
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [[figure]]}
         write(run / 'engine' / 'verified_queries.bi.json', bi)
 

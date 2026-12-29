@@ -234,9 +234,9 @@ class Page(unittest.TestCase):
         with mock.patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': ''}):
             first = side_page.open_page(other)
         try:
-            served = json.loads((other / 'view' / 'server.json').read_text())
+            served = json.loads((other / 'view' / 'server.json').read_text(encoding='utf-8'))
             (run / 'view').mkdir(parents=True, exist_ok=True)
-            (run / 'view' / 'server.json').write_text(json.dumps(served))
+            (run / 'view' / 'server.json').write_text(json.dumps(served), encoding='utf-8')
             self.assertEqual(side_page.running(other), first['url'])
             self.assertIsNone(side_page.running(run), "another run's server is not this run's page")
         finally:
@@ -290,11 +290,11 @@ class Page(unittest.TestCase):
     def test_a_metric_from_a_dashboard_tile_carries_the_tile_s_own_figure(self):
         # Proof a first-time reader can check: the number the tile's own query returned, beside the metric's.
         run = make_run(self.root)
-        metrics = json.loads((run / 'context' / 'metrics.json').read_text())
+        metrics = json.loads((run / 'context' / 'metrics.json').read_text(encoding='utf-8'))
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         (run / 'context' / 'metrics.json').write_text(json.dumps(metrics), encoding='utf-8')
-        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text()))
-        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
+        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text(encoding='utf-8')))
+        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text(encoding='utf-8'))
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [['118681.0']]}
         (run / 'engine' / 'verified_queries.bi.json').write_text(json.dumps(bi), encoding='utf-8')
         found = {m['name']: m for m in side_page.snapshot(run)['metrics']}
@@ -317,6 +317,7 @@ class Page(unittest.TestCase):
         self.assertEqual(side_page.running(run), out[0]['url'])
         self.assertFalse((run / 'view' / 'start-failed.json').exists())
 
+    @unittest.skipIf(sys.platform == 'win32', 'there a file keeps the access that its folder has')
     def test_the_records_holding_the_key_are_private(self):
         run = make_run(self.root)
         with mock.patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': ''}):
@@ -593,7 +594,7 @@ class Questions(unittest.TestCase):
         # A fresh reader of h9 met "5 queries marked for a review of their sources" in the chat and "Needs a look 0" on
         # the page. The engine marks a query `needs_review` with notes on what it does (its gotchas): the page shows both.
         run = make_run(self.root, saved=False, local=True)
-        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
+        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text(encoding='utf-8'))
         bi['objects'][0].update(label='needs_review', gotchas=['Returns blank rather than 0 when no job is late.'])
         (run / 'engine' / 'verified_queries.bi.json').write_text(json.dumps(bi), encoding='utf-8')
         (run / 'context' / 'queries.json').write_text(json.dumps([
@@ -750,7 +751,7 @@ class Questions(unittest.TestCase):
         metrics = json.loads((run / 'context' / 'metrics.json').read_text(encoding='utf-8'))
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         (run / 'context' / 'metrics.json').write_text(json.dumps(metrics), encoding='utf-8')
-        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text()))
+        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text(encoding='utf-8')))
         bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text(encoding='utf-8'))
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [[figure]]}
         (run / 'engine' / 'verified_queries.bi.json').write_text(json.dumps(bi), encoding='utf-8')
@@ -931,7 +932,7 @@ class Questions(unittest.TestCase):
         from analytics_run import SCRIPTS
         run = make_run(self.root, local=True)
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(run), 'question', 'close',
-                              '--score', '80', '--scored', '10'], capture_output=True, text=True)
+                              '--score', '80', '--scored', '10'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stderr)
         said = json.loads(out.stdout)
         self.assertEqual(set(said), {'text', 'next'})
@@ -955,7 +956,7 @@ class Questions(unittest.TestCase):
             (run.parent / 'yard-facts.json').write_text(json.dumps(facts()), encoding='utf-8')
             self.assertNotIn('Fixit', questions.save(run)['question'], 'a facts file beside the run is not read')
             out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(run), 'question', 'save',
-                                  '--data', str(given)], capture_output=True, text=True)
+                                  '--data', str(given)], capture_output=True, text=True, encoding='utf-8')
             self.assertEqual(out.returncode, 0, out.stderr)
             text = questions.save(run)['question'] + json.dumps(side_page.snapshot(run))
             if demo:

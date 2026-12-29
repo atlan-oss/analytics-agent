@@ -99,7 +99,7 @@ class HistorySizeBound(unittest.TestCase):
                     {'name': col} for col in ('sql', 'exec', 'users')]}},
                 'result': {'data_typed_array': [
                     {'values': [{'str': 'select 8 from t'}, {'str': '6'}, {'str': '2'}]},
-                    {'values': [{'str': 'select 7 from t'}, {'str': '1'}, {}]}]}}))
+                    {'values': [{'str': 'select 7 from t'}, {'str': '1'}, {}]}]}}), encoding='utf-8')
             mine.cmd_querylog(SimpleNamespace(src=[str(src)], dst=str(dst), append=False, limit=5000))
             rows = {row['sql']: row for row in mine.read_jsonl(dst)}
             self.assertEqual(len(rows), 2)
@@ -111,14 +111,14 @@ class HistorySizeBound(unittest.TestCase):
             root = Path(tmp)
             src = root / 'pull.jsonl'
             src.write_text('\n'.join(json.dumps(r) for r in (
-                {'sql': 'SELECT 1', 'exec': 3}, {'sql': 'SELECT ' + 'x, ' * 400 + '1', 'exec': 7})))
+                {'sql': 'SELECT 1', 'exec': 3}, {'sql': 'SELECT ' + 'x, ' * 400 + '1', 'exec': 7})), encoding='utf-8')
             dst = root / 'querylog.jsonl'
             args = type('A', (), {'src': [str(src)], 'dst': str(dst), 'append': False, 'limit': 5000,
                                   'max_statement_chars': 200})
             result = mine.cmd_querylog(args)
             self.assertEqual(result['statements'], 1)
             self.assertEqual(result['over_size'], {'over_size_statements': 1, 'over_size_runs': 7})
-            coverage = json.loads(Path(result['coverage']).read_text())
+            coverage = json.loads(Path(result['coverage']).read_text(encoding='utf-8'))
             self.assertEqual(coverage['max_statement_chars'], 200)
 
 
@@ -128,7 +128,7 @@ class ModelOnlyScope(unittest.TestCase):
             estate = Path(tmp).resolve() / 'estate'
             (estate / 'definition/tables').mkdir(parents=True)
             (estate / 'definition/tables/orders.tmdl').write_text(
-                'table orders\n\tmeasure Total = SUM ( orders[amount] )\n')
+                'table orders\n\tmeasure Total = SUM ( orders[amount] )\n', encoding='utf-8')
             run = Project(estate / '.atlan-analytics' / 'example')
             survey = run.survey(estate)
             source = next(s for s in survey['sources'] if s['path'].endswith('.tmdl'))
@@ -157,7 +157,7 @@ class OneConnectionPublication(unittest.TestCase):
                          {'name': query(i)['name'], 'source_id': query(i)['source_id'], 'action': 'create',
                           'ok': True, 'match_id': None} for i in range(6)]}}
         for name, value in self.docs.items():
-            (self.root / (name + '.json')).write_text(json.dumps(value))
+            (self.root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
         identity, _ = batches.publication_identity(workspace_id='workspace_target', sources=['src'],
                                                    documents=self.docs)
         self.auth = {'intent': 'publish', 'workspace_id': 'workspace_target', 'sources': ['src'],
@@ -165,21 +165,21 @@ class OneConnectionPublication(unittest.TestCase):
 
     def flow(self):
         auth = self.root.parent / (self.root.name + '-auth.json')
-        auth.write_text(json.dumps(self.auth))
+        auth.write_text(json.dumps(self.auth), encoding='utf-8')
         out = subprocess.run([sys.executable, str(SCRIPTS / 'analytics_flow.py'), '--authorization', str(auth),
                               '--workspace', 'workspace_target', '--context', str(self.root), '--source', 'src'],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         return json.loads(out.stdout)
 
     def test_an_inventory_from_another_workspace_is_refused(self):
         self.assertEqual(self.flow()['decision'], 'continue')
         (self.root / 'existing.json').write_text(json.dumps(
-            [{'kind': 'sql_query', 'name': 'other', 'workspace_id': 'workspace_elsewhere'}]))
+            [{'kind': 'sql_query', 'name': 'other', 'workspace_id': 'workspace_elsewhere'}]), encoding='utf-8')
         result = self.flow()
         self.assertEqual(result['decision'], 'needs_context')
         self.assertIn('another workspace', result['reason'])
-        (self.root / 'existing.json').write_text('[]')
-        (self.root / 'inventory.json').write_text(json.dumps({'workspace_id': 'workspace_elsewhere'}))
+        (self.root / 'existing.json').write_text('[]', encoding='utf-8')
+        (self.root / 'inventory.json').write_text(json.dumps({'workspace_id': 'workspace_elsewhere'}), encoding='utf-8')
         self.assertEqual(self.flow()['decision'], 'needs_context')
 
     def test_preflight_and_small_batches(self):

@@ -43,13 +43,13 @@ class Figures(unittest.TestCase):
         # A warehouse returned the metric's number as text ("118681") and the tile's query a number (118681.0): the two
         # read "£118681" and "£118,681", so a match was reported as a difference.
         run = make_run(self.root)
-        checks = json.loads((run / 'context' / 'candidate-checks.json').read_text())
+        checks = json.loads((run / 'context' / 'candidate-checks.json').read_text(encoding='utf-8'))
         checks['metric:Gross Margin']['composition']['rows'] = [['118681']]
-        metrics = json.loads((run / 'context' / 'metrics.json').read_text())
+        metrics = json.loads((run / 'context' / 'metrics.json').read_text(encoding='utf-8'))
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         write(run / 'context' / 'metrics.json', metrics)
         write_checks(run, checks)
-        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
+        bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text(encoding='utf-8'))
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [['118681.0']]}
         write(run / 'engine' / 'verified_queries.bi.json', bi)
         self.assertTrue(run_facts.RunFacts(run).context['metrics'][0]['tile']['same'])
@@ -72,7 +72,7 @@ class PowerBIWait(unittest.TestCase):
     def test_the_browser_sign_in_address_comes_back_for_when_no_browser_opens(self):
         address = 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=x&state=y'
         self.out.write_text("\nSign in to Power BI in your browser. It opens on its own where it can. If it doesn't, open "
-                            "this address:\n%s\n\n" % address)
+                            "this address:\n%s\n\n" % address, encoding='utf-8')
         got = self.wait()
         self.assertEqual((got['status'], got['address']), ('sign_in', address))
         self.assertIn('only if', got['next'])
@@ -80,11 +80,11 @@ class PowerBIWait(unittest.TestCase):
 
     def test_a_report_already_read_is_done_not_signed_in(self):
         # The sign-in line and the result were both in when the wait first looked: the report was already read.
-        self.out.write_text('Signed in.\n' + json.dumps({'status': 'paused', 'sign_in': 'signed_in'}) + '\n')
+        self.out.write_text('Signed in.\n' + json.dumps({'status': 'paused', 'sign_in': 'signed_in'}) + '\n', encoding='utf-8')
         got = self.wait()
         self.assertEqual(got['status'], 'done')
         self.assertEqual(got['result']['sign_in'], 'signed_in')
-        self.out.write_text('Signed in.\n')
+        self.out.write_text('Signed in.\n', encoding='utf-8')
         got = self.wait()
         self.assertEqual(got['status'], 'signed_in')
         # A 50-tile report took 4m 30s against a promised "about a minute" (live run, 2026-11-27).
@@ -169,7 +169,7 @@ class OldPython(unittest.TestCase):
         old = self.old()
         with tempfile.TemporaryDirectory() as empty:
             out = subprocess.run([old, str(SCRIPTS / 'project.py'), 'status'], capture_output=True, text=True,
-                                 env={**os.environ, 'PATH': empty})
+                                 env={**os.environ, 'PATH': empty}, encoding='utf-8')
         self.assertEqual(out.returncode, 2)
         said = json.loads(out.stdout)
         self.assertEqual(said['status'], 'blocked')
@@ -186,7 +186,7 @@ class OldPython(unittest.TestCase):
             for script, args in ((skills / 'check/scripts/check.py', ['start', '--project', tmp]),
                                  (skills / 'eval-generation/scripts/scope.py', ['inputs', '--project', tmp])):
                 out = subprocess.run([old, str(script), *args], capture_output=True, text=True,
-                                     env={**os.environ, 'PATH': tmp})
+                                     env={**os.environ, 'PATH': tmp}, encoding='utf-8')
                 self.assertEqual(out.returncode, 2, script.name)
                 self.assertIn('Python 3.11 or later', json.loads(out.stdout)['message'], script.name)
 
@@ -211,7 +211,7 @@ class ChipsCarried(unittest.TestCase):
         self.assertTrue(due)
         env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_CODE_ENTRYPOINT'}
         ask = lambda: json.loads(subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(run), 'checklist'],  # noqa: E731
-                                                capture_output=True, text=True, env=env).stdout)
+                                                capture_output=True, text=True, env=env, encoding='utf-8').stdout)
         first = ask()
         self.assertIn('show_first', first)
         self.assertNotIn('side view:', first['show_first'])
@@ -255,7 +255,7 @@ class PathWording(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
         self.run = make_run(self.root, saved=False, local=True, answered=False)
-        meta = json.loads((self.run / 'run.json').read_text())
+        meta = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
         write(self.run / 'run.json', {**meta, 'entrypoint': 'project'})  # as a survey records a setup run
 
     def tearDown(self):
@@ -265,7 +265,7 @@ class PathWording(unittest.TestCase):
     def journey(self, action, answer=None):
         import subprocess
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run), 'journey', action,
-                              *(['--answer', answer] if answer else [])], capture_output=True, text=True)
+                              *(['--answer', answer] if answer else [])], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
     def test_a_build_started_from_a_question_names_it_and_answers_it_first(self):
@@ -304,7 +304,7 @@ class QuietWork(unittest.TestCase):
     SKILLS = SCRIPTS.parent.parent
 
     def text(self, name):
-        return ' '.join((self.SKILLS / name).read_text().split())
+        return ' '.join((self.SKILLS / name).read_text(encoding='utf-8').split())
 
     def test_the_sources_chip_step_points_at_the_result_that_carries_it(self):
         flow = self.text('build/references/setup/dashboard-flow.md')
@@ -339,9 +339,9 @@ class ColumnNamesOnly(unittest.TestCase):
     def execute(self, sql):
         import subprocess
         request = self.run.root / 'schema.json'
-        request.write_text(json.dumps({'sql': sql, 'limit': 5}))
+        request.write_text(json.dumps({'sql': sql, 'limit': 5}), encoding='utf-8')
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root), 'execute',
-                              str(request)], capture_output=True, text=True)
+                              str(request)], capture_output=True, text=True, encoding='utf-8')
         return json.loads(out.stdout)
 
     def test_a_local_run_reads_a_tables_columns_the_way_the_prompt_says(self):
@@ -349,7 +349,7 @@ class ColumnNamesOnly(unittest.TestCase):
         columns = self.execute('SELECT * FROM site.work LIMIT 0')
         self.assertEqual((columns['status'], columns['rows']), ('ok', []))
         self.assertIn('cost', [c['name'] for c in columns['columns']])
-        run = ' '.join((SCRIPTS.parent.parent / 'check/references/run.md').read_text().split())
+        run = ' '.join((SCRIPTS.parent.parent / 'check/references/run.md').read_text(encoding='utf-8').split())
         self.assertIn('`SELECT * FROM <table> LIMIT 0` returns its columns', run)
         self.assertNotIn('schema queries; DESCRIBE TABLE is usually the quickest.', run)
 
@@ -370,7 +370,7 @@ class PageAfterTheBuild(unittest.TestCase):
         import subprocess
         env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_CODE_ENTRYPOINT'}
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(run), 'visual', 'connect',
-                              '--widget'], capture_output=True, text=True, env=env).stdout
+                              '--widget'], capture_output=True, text=True, env=env, encoding='utf-8').stdout
         return json.loads(out.split('side view: ', 1)[1])['next']
 
     def test_a_page_opened_during_the_build_follows_the_build(self):
@@ -440,10 +440,10 @@ class CardsCarried(unittest.TestCase):
         import os
         import subprocess
         request = self.run.root / 'request.json'
-        request.write_text(json.dumps(body))
+        request.write_text(json.dumps(body), encoding='utf-8')
         env = {**{k: v for k, v in os.environ.items() if k != 'CLAUDE_CODE_ENTRYPOINT'},
                **({'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop'} if desktop else {})}
-        out = subprocess.run([sys.executable, *argv, str(request)], capture_output=True, text=True, env=env)
+        out = subprocess.run([sys.executable, *argv, str(request)], capture_output=True, text=True, env=env, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         return json.loads(out.stdout)
 
@@ -495,7 +495,7 @@ class CardsCarried(unittest.TestCase):
         given = {'question': 'What did each kind of work cost?', 'metrics': ['Cost'],
                  'result': {'columns': [{'name': 'kind'}, {'name': 'cost'}], 'rows': [['build', 20], ['rework', 14.75]]}}
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root), 'visual', 'answer',
-                              '--input', '-'], input=json.dumps(given), capture_output=True, text=True, env=env)
+                              '--input', '-'], input=json.dumps(given), capture_output=True, text=True, env=env, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn('What did each kind of work cost?', out.stdout)
         self.assertIn('rework', out.stdout)
@@ -545,12 +545,12 @@ class CardsCarried(unittest.TestCase):
         from unittest import mock
         import project
         run = make_run(self.root / 'saving', saved=False)
-        write(run / 'run.json', {**json.loads((run / 'run.json').read_text()), 'entrypoint': 'project'})
+        write(run / 'run.json', {**json.loads((run / 'run.json').read_text(encoding='utf-8')), 'entrypoint': 'project'})
         released = [{'id': 'metric_%d' % i, 'kind': 'metric', 'name': name, 'release_id': 'rel_%d' % i,
                      'version_id': 'ver_%d' % i, 'channel': 'latest', 'definition': {}}
                     for i, name in enumerate(('Gross margin', 'Rework cost'))]
         request = run / 'readbacks.json'
-        request.write_text(json.dumps({'workspace_id': 'w1', 'workspace': 'Site finance', 'artifacts': []}))
+        request.write_text(json.dumps({'workspace_id': 'w1', 'workspace': 'Site finance', 'artifacts': []}), encoding='utf-8')
         out = io.StringIO()
         with mock.patch.object(project.Project, 'releases', return_value=released), \
                 mock.patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop'}), \
@@ -567,7 +567,7 @@ class CardGuides(unittest.TestCase):
     SKILLS = SCRIPTS.parent.parent
 
     def text(self, name):
-        return ' '.join((self.SKILLS / name).read_text().split())
+        return ' '.join((self.SKILLS / name).read_text(encoding='utf-8').split())
 
     def test_a_guided_answer_keeps_the_run_and_executes_fresh_sql(self):
         ask = self.text('ask/SKILL.md')
@@ -665,14 +665,14 @@ class WholeResults(unittest.TestCase):
         # "Showing the answer card now". The conventions said so, 137 lines in; the skills' own opening is read first.
         skills = SCRIPTS.parent.parent
         for name in ('metrics-generation/SKILL.md', 'check/SKILL.md', 'eval-generation/SKILL.md'):
-            text = ' '.join((skills / name).read_text().split())
+            text = ' '.join((skills / name).read_text(encoding='utf-8').split())
             # The rule itself is the toolkit's, said once (principles review of the earlier review, 2026-12-03): each opening points to it.
             self.assertIn("Your own words follow `analytics-toolkit`'s rule: speak at cards, not between steps.", text, name)
 
     def test_the_engine_says_data_where_it_means_a_local_file_too(self):
         # A rule change on a local SQLite run said the new rule "ran on the warehouse": the grade's reason says so for
         # every source, and an internal stage name rode along (2026-11-27).
-        policy = (Path(__file__).resolve().parents[2] / 'engine/src/metrics_agent/data/agent_policy.yml').read_text()
+        policy = (Path(__file__).resolve().parents[2] / 'engine/src/metrics_agent/data/agent_policy.yml').read_text(encoding='utf-8')
         wording = policy.split('  wording:', 1)[1].split('\n\n', 1)[0]
         self.assertNotIn('warehouse', wording)
         self.assertNotIn('A4', wording)
@@ -680,25 +680,25 @@ class WholeResults(unittest.TestCase):
     def test_metrics_generation_checks_a_setup_run_with_the_setups_own_checks(self):
         # Run directly, metrics generation tested each metric with a script of its own: no check was recorded, and the
         # links chip, the build card and the checks chip never came (2026-11-26).
-        text = ' '.join((SCRIPTS.parent.parent / 'metrics-generation/references/metrics.md').read_text().split())
+        text = ' '.join((SCRIPTS.parent.parent / 'metrics-generation/references/metrics.md').read_text(encoding='utf-8').split())
         self.assertIn('`PROJECT check-all` on local data', text)
         self.assertIn('a script of your own records nothing and shows none of them', text)
 
     def test_the_demos_dashboard_names_the_page_builder(self):
         # Codex wrote a page of its own on 2026-12-29: the step said only "build it from the job's facts".
-        flow = (SCRIPTS.parent.parent / 'demo/flow.json').read_text()
+        flow = (SCRIPTS.parent.parent / 'demo/flow.json').read_text(encoding='utf-8')
         step = next(line for line in flow.splitlines() if 'after_answer.dashboard_built.' in line and '"say"' in line)
         self.assertIn('dashboard-page', step)
         self.assertIn('build/references/dashboard.md', step)
 
     def test_a_build_is_kept_in_the_project(self):
         # A real build of 2026-12-29 went into Claude Code's temporary folder: no page that it had read says where a run belongs.
-        text = ' '.join((SCRIPTS.parent / 'references/setup.md').read_text().split())
+        text = ' '.join((SCRIPTS.parent / 'references/setup.md').read_text(encoding='utf-8').split())
         self.assertLess(text.index('location --workspace'), text.index('## Orient before work'))
 
     def test_a_card_comes_without_an_introduction_and_a_question_about_the_work_gets_an_answer(self):
         # In the demo of 2026-12-29: "I have no question tool, so I'm showing the card as printed".
-        text = ' '.join((SCRIPTS.parent.parent / 'analytics-toolkit/SKILL.md').read_text().split())
+        text = ' '.join((SCRIPTS.parent.parent / 'analytics-toolkit/SKILL.md').read_text(encoding='utf-8').split())
         self.assertIn('A card needs no introduction', text)
         self.assertIn('When they ask how something was done, tell them plainly', text)
 
@@ -707,6 +707,6 @@ class WholeResults(unittest.TestCase):
         # Metrics generation run directly answered its own engine gates and drew 1 of 4 handed-over chips: its skill
         # was the only one without the rule (2026-11-26).
         for name in ('build/SKILL.md', 'analytics-toolkit/SKILL.md', 'metrics-generation/SKILL.md'):
-            text = ' '.join((skills / name).read_text().split())
+            text = ' '.join((skills / name).read_text(encoding='utf-8').split())
             self.assertIn('Run each helper command on its own and read all it returns: a script or filter of yours drops its chip.',
                           text, name)

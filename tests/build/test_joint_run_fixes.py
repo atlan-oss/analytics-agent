@@ -54,7 +54,7 @@ class CollectedInTheForeground(unittest.TestCase):
 
     def rows(self, variant='baseline'):
         path = self.ev / 'hillclimb' / variant / 'results.jsonl'
-        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.exists() else []
 
     def answer(self, case, sql, text="answer"):
         path = self.ev / "hillclimb" / "baseline" / "answers" / f"{case}_rep0.json"
@@ -133,7 +133,7 @@ class CollectedInTheForeground(unittest.TestCase):
 
     def test_tool_call_content_in_an_answer_is_refused(self):
         path = self.answer("a", "SELECT 1")
-        payload = json.loads(path.read_text())
+        payload = json.loads(path.read_text(encoding='utf-8'))
         write(path, {**payload, "messages": [{"role": "user", "content": "unrelated history"}]})
         with self.runner({}):
             refused = self.collect("baseline:a")
@@ -188,7 +188,7 @@ class AfterAnAnswer(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
         self.run = make_run(self.root, local=True)
-        meta = json.loads((self.run / 'run.json').read_text())
+        meta = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
         write(self.run / 'run.json', {**meta, 'entrypoint': 'project'})  # as a survey records a setup run
 
     def tearDown(self):
@@ -198,7 +198,7 @@ class AfterAnAnswer(unittest.TestCase):
     def project(self, *args):
         import subprocess
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run), *args],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         return json.loads(out.stdout)
 
@@ -223,7 +223,7 @@ class AfterAnAnswer(unittest.TestCase):
         import os
         import subprocess
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run), 'question', 'next',
-                              '--accuracy'], capture_output=True, text=True, env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'cli'})
+                              '--accuracy'], capture_output=True, text=True, env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'cli'}, encoding='utf-8')
         asked = json.loads(out.stdout)
         self.assertNotIn('options', asked)
         self.assertTrue(asked['text'].startswith('Next: '))
@@ -237,7 +237,7 @@ class AfterAnAnswer(unittest.TestCase):
         first = before[0]
         metric = first['description'].split(' · ')[0]
         (self.run / 'answer.json').write_text(json.dumps({'question': first['label'], 'proof': [{'name': metric}],
-                                                          'headline': metric + ': 1'}))
+                                                          'headline': metric + ': 1'}), encoding='utf-8')
         after = [o['label'] for o in questions.after_answer(self.run)['options']]
         self.assertNotIn(first['label'], after)
 

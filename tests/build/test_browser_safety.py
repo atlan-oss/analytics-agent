@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as temp:
         for start in ('tests', 'tests/build'):
             with self.subTest(start=start):
                 child = subprocess.run([sys.executable, '-c', probe, start], capture_output=True, text=True,
-                                       cwd=Path(tests.__file__).resolve().parents[1], env=os.environ, timeout=30)
+                                       cwd=Path(tests.__file__).resolve().parents[1], env=os.environ, timeout=30, encoding='utf-8')
                 self.assertEqual(child.returncode, 0, child.stderr)
 
     def test_a_build_from_a_desktop_test_session_leaves_no_page_server(self):
@@ -56,5 +56,5 @@ sys.exit(not result.wasSuccessful())
         with tempfile.TemporaryDirectory() as folder:
             child = subprocess.run([sys.executable, '-c', probe], capture_output=True, text=True,
                                    cwd=Path(tests.__file__).resolve().parents[1], timeout=30,
-                                   env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop', 'TMPDIR': folder})
+                                   env={**os.environ, 'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop', 'TMPDIR': folder}, encoding='utf-8')
             self.assertEqual(child.returncode, 0, child.stderr)

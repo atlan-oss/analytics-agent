@@ -35,10 +35,10 @@ class Run:
     def __init__(self, root, kind='sqlite'):
         self.root, self.context, self.kind = root, root / 'context', kind
         self.context.mkdir(parents=True, exist_ok=True)
-        (self.context / 'metrics.json').write_text(json.dumps(METRICS))
+        (self.context / 'metrics.json').write_text(json.dumps(METRICS), encoding='utf-8')
 
     def read(self, path):
-        return json.loads(Path(path).read_text())
+        return json.loads(Path(path).read_text(encoding='utf-8'))
 
     def execution_binding(self):
         return {'kind': self.kind, 'tool': 'sql_tool'}
@@ -92,7 +92,7 @@ class DashboardPage(unittest.TestCase):
                                     'errors': ["Differs from the dashboard's own formula: 6 here, 3 there"]}}
         folder = self.work / '.atlan-analytics' / 'run_test' / 'context'
         folder.mkdir(parents=True)
-        (folder / 'candidate-checks.json').write_text(json.dumps(checks))
+        (folder / 'candidate-checks.json').write_text(json.dumps(checks), encoding='utf-8')
         out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html'})
         self.assertEqual([t['shown'] for t in out['tiles']], ['Not available', '50.0%'])
         self.assertIn('6 here, 3 there', out['failed'][0]['reason'])
@@ -125,7 +125,7 @@ class DashboardPage(unittest.TestCase):
         # Three statements, each kept with its rows: the tiles' two and the breakdown's, joined as the dimension declares.
         self.assertEqual(len(self.kept), 3)
         self.assertIn('JOIN jobs j ON j.id = l.job_id', self.ran[-1])
-        page = (self.work / 'yard-dashboard.html').read_text()
+        page = (self.work / 'yard-dashboard.html').read_text(encoding='utf-8')
         for shown in ('£599.50', '50.0%', '-£50.50', 'Porch', 'Margin by Job'):
             self.assertIn(shown, page)
         self.assertNotIn('<script', page)   # self-contained: nothing loads or computes in the browser
@@ -169,7 +169,7 @@ class DashboardPage(unittest.TestCase):
 
     def test_the_command_is_on_the_project_helper(self):
         helped = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), 'dashboard-page', '--help'],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(helped.returncode, 0, helped.stderr)
         self.assertIn('request', helped.stdout)
 

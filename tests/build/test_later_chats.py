@@ -86,7 +86,7 @@ class PageInALaterChat(unittest.TestCase):
         dump(ev / 'work' / 'spec.json', {'name': 'box-office', 'records': [{'id': i, 'question': 'Question %s?' % i} for i in 'ab']})
         (ev / 'eval').mkdir(parents=True)
         (ev / 'eval' / 'cases.jsonl').write_text(''.join(json.dumps({'case_id': i, 'question': 'Question %s?' % i}) + '\n'
-                                                         for i in 'ab'))
+                                                         for i in 'ab'), encoding='utf-8')
         # The first chat opened the page and saw it; the page has stopped since.
         dump(self.run / 'view' / 'state.json', {'moments': [{'kind': 'connect'}]})
         dump(self.run / 'view' / 'seen.json', {'at': '2026-11-25T10:00:00+00:00'})
@@ -103,7 +103,7 @@ class PageInALaterChat(unittest.TestCase):
         import subprocess
         env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_CODE_ENTRYPOINT'}
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run), 'visual', 'questions'],
-                             capture_output=True, text=True, env=env)
+                             capture_output=True, text=True, env=env, encoding='utf-8')
         self.assertIn('2 test questions written', out.stdout)
         self.assertRegex(out.stdout, r'http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]+/#l=tests')
 
@@ -122,7 +122,7 @@ class PageInALaterChat(unittest.TestCase):
             self.assertIsNone(side_page.reminder(self.run, tab='tests'))
 
     def test_the_page_lands_on_the_list_its_address_names(self):
-        page = (SCRIPTS / 'side_page.html').read_text()
+        page = (SCRIPTS / 'side_page.html').read_text(encoding='utf-8')
         self.assertIn("p.get('l')", page)
         self.assertIn("p.set('l', UI.list)", page)
 
@@ -219,7 +219,7 @@ class TestQuestionsTab(unittest.TestCase):
         dump(ev / 'work' / 'spec.json', {'name': 'box-office', 'records': [{'id': c, 'question': q} for c, q, _, _ in cases]})
         dump(ev / 'work' / 'selection.json', [{'id': c, 'metric': 'All Tickets Sold'} for c, _, _, _ in cases])
         (ev / 'eval').mkdir(parents=True, exist_ok=True)
-        (ev / 'eval' / 'answers.jsonl').write_text(''.join(json.dumps({'case_id': c, 'gold_sql': sql}) + '\n' for c, _, sql, _ in cases))
+        (ev / 'eval' / 'answers.jsonl').write_text(''.join(json.dumps({'case_id': c, 'gold_sql': sql}) + '\n' for c, _, sql, _ in cases), encoding='utf-8')
         for c, _, _, _ in cases:
             dump(ev / 'eval' / 'gold' / ('%s.json' % c), {'columns': ['show', 'tickets'], 'rows': [['A', 5], ['B', 3]]})
         for variant, right in (('baseline', None), ('raw', False)):
@@ -231,7 +231,7 @@ class TestQuestionsTab(unittest.TestCase):
                 dump(vd / 'agent_results' / ('%s_rep0.json' % c), {'columns': ['show', 'tickets'], 'rows': [['A', 5 if ok else 4], ['B', 3]]})
                 rows.append({'prompt_id': c, 'rep': 0, 'grade': {'pass': int(ok)}, 'class': 'pass' if ok else 'wrong_result',
                              'reason': 'match' if ok else 'A has 4 against 5.', 'used_context_ids': ['metric:x:1' if ok else 'metric:x:2']})
-            (vd / 'results.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+            (vd / 'results.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
             dump(vd / 'summary.json', {'scored_at': scored_at})
         then = time.time() - age
         for f in ev.rglob('*'):
@@ -255,9 +255,9 @@ class TestQuestionsTab(unittest.TestCase):
 
     def test_saved_queries_used_are_counted_not_named_by_their_whole_question(self):
         vd = self.ev / 'hillclimb' / 'baseline'
-        rows = [json.loads(line) for line in (vd / 'results.jsonl').read_text().splitlines()]
+        rows = [json.loads(line) for line in (vd / 'results.jsonl').read_text(encoding='utf-8').splitlines()]
         rows[1]['used_context_ids'] = ['metric:x:1', 'vq:x:g']
-        (vd / 'results.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        (vd / 'results.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
         self.assertEqual(self.read()['rows'][1]['agent']['used'], ['All Tickets Sold', 'a saved query'])
 
     def test_the_tab_carries_its_score_and_when_it_was_scored(self):
@@ -280,7 +280,7 @@ class TestQuestionsTab(unittest.TestCase):
         dump(v1 / 'answers' / 'q1_rep0.json', {'answer': 'Now right.', 'sql': 'SELECT 2'})
         dump(v1 / 'agent_results' / 'q1_rep0.json', {'columns': ['show', 'tickets'], 'rows': [['A', 5], ['B', 3]]})
         (v1 / 'results.jsonl').write_text(json.dumps({'prompt_id': 'q1', 'rep': 0, 'grade': {'pass': 1}, 'class': 'pass',
-                                                      'reason': 'match', 'used_context_ids': ['metric:x:1']}) + '\n')
+                                                      'reason': 'match', 'used_context_ids': ['metric:x:1']}) + '\n', encoding='utf-8')
         dump(v1 / 'summary.json', {'scored_at': '2026-11-26T10:00:00+00:00'})
         tab = self.read()
         self.assertEqual([(r['agent']['answer'], r['agent']['right']) for r in tab['rows']],
@@ -291,11 +291,11 @@ class TestQuestionsTab(unittest.TestCase):
         import argparse
         import analytics_eval
         (self.ev / 'eval' / 'cases.jsonl').write_text(''.join(json.dumps({'case_id': c, 'question': q}) + '\n'
-                                                              for c, q in (('q1', 'A?'), ('q2', 'B?'))))
+                                                              for c, q in (('q1', 'A?'), ('q2', 'B?'))), encoding='utf-8')
         todo = lambda q: analytics_eval.cmd_todo(argparse.Namespace(dir=str(self.ev), variant='v1', ids='all', reps=1,  # noqa: E731
                                                                     questions=q))
         self.assertEqual([t['case_id'] for t in todo('2')['todo']], ['q2'])
-        self.assertEqual(json.loads((self.ev / 'hillclimb' / 'v1' / 'questions.json').read_text()), ['q2'])
+        self.assertEqual(json.loads((self.ev / 'hillclimb' / 'v1' / 'questions.json').read_text(encoding='utf-8')), ['q2'])
         self.assertEqual([t['case_id'] for t in todo(None)['todo']], ['q1', 'q2'])
         with self.assertRaisesRegex(analytics_eval.Blocked, '1 to 2'):
             todo('3')
@@ -321,7 +321,7 @@ class TestQuestionView(unittest.TestCase):
                                            'score': {'agent': [0, 1], 'names': [0, 0], 'scored_at': None}}}
         result = subprocess.run([shutil.which('node'), '-e', DRIVER, str(PAGE)], capture_output=True, text=True,
                                 input=json.dumps({'snapshot': snap, 'ui': dict({'list': 'tests', 'test': '1'}, **ui)}),
-                                timeout=60)
+                                timeout=60, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
@@ -400,7 +400,7 @@ class AccuracyCardOpensAQuestion(unittest.TestCase):
         self.assertEqual(w.count('class="qd" data-q="2" hidden'), 1)
 
     def test_the_guide_opens_a_question_the_person_asks_for(self):
-        run = (SCRIPTS.parents[1] / 'check' / 'references' / 'run.md').read_text()
+        run = (SCRIPTS.parents[1] / 'check' / 'references' / 'run.md').read_text(encoding='utf-8')
         self.assertNotIn('each mark sends', run)
         self.assertIn('"show question 5"', run)
         self.assertIn('CHECK question --evals <evals-run> --n <N>', run)
@@ -440,11 +440,11 @@ class WarehouseRuleChange(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         estate = Path(self.tmp.name).resolve() / 'estate'
         estate.mkdir()
-        (estate / 'notes.sql').write_text('SELECT 1')
+        (estate / 'notes.sql').write_text('SELECT 1', encoding='utf-8')
         self.run = Project(estate / '.atlan-analytics' / 'example')
         self.run.survey(estate)
         (self.run.root / 'state.json').write_text(json.dumps({'warehouse': {'kind': 'snowflake', 'dialect': 'snowflake',
-                                                                            'tool': 'sql_exec'}}))
+                                                                            'tool': 'sql_exec'}}), encoding='utf-8')
         card = {'name': 'cost', 'display_name': 'Cost', 'description': 'Recorded cost.',
                 'definition': {'spec_version': mine.METRIC_SPEC, 'version': 1, 'dialect': 'snowflake',
                                'formula': 'SUM(cost_rows.cost)', 'aggregation': {'type': 'sum'},
@@ -504,7 +504,7 @@ class WarehouseRuleChange(unittest.TestCase):
         self.assertFalse((self.run.root.parent / 'metric-versions').exists(), 'no version kept for no change')
         printed = subprocess.run([sys.executable, str(SCRIPTS.parents[1] / 'analytics-toolkit' / 'scripts' / 'toolkit.py'),
                                   'metrics', 'edit', '--run-dir', str(self.run.root), '--evals', str(self.run.root.parent / 'ev'),
-                                  '--misses', 'q1', str(self._request(same))], capture_output=True, text=True)
+                                  '--misses', 'q1', str(self._request(same))], capture_output=True, text=True, encoding='utf-8')
         got = json.loads(printed.stdout)
         self.assertEqual(got['status'], 'no_change')
         self.assertIn('next picked fix', got['next']['say'])
@@ -512,7 +512,7 @@ class WarehouseRuleChange(unittest.TestCase):
 
     def _request(self, body):
         path = Path(self.tmp.name) / 'request.json'
-        path.write_text(json.dumps(body))
+        path.write_text(json.dumps(body), encoding='utf-8')
         return path
 
     def test_a_result_with_no_change_waiting_is_refused(self):

@@ -82,9 +82,9 @@ class TypedDefinitions(unittest.TestCase):
             metric['definition']['grain'] = ['example.work.id']
             query['definition']['analysis'] = {'filters': ['site.work.kind = ?']}
             for name, value in [('metrics', [metric]), ('queries', [query]), ('links', [])]:
-                (root / (name + '.json')).write_text(json.dumps(value))
+                (root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
             result = mine.cmd_check(argparse.Namespace(dir=folder))
-            plan = json.loads((root / 'plan.json').read_text())
+            plan = json.loads((root / 'plan.json').read_text(encoding='utf-8'))
             self.assertFalse(plan['metrics'][0]['ok'])
             self.assertFalse(plan['queries'][0]['ok'])
             self.assertIn('definition.grain', json.dumps(result))
@@ -117,7 +117,7 @@ class InlinePublication(unittest.TestCase):
     def run_stdin(self, payload):
         return subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'),
             '--run-dir', str(self.run.root), 'publication', '-'], input=json.dumps(payload),
-            text=True, capture_output=True)
+            text=True, capture_output=True, encoding='utf-8')
 
     def test_inline_response_records_same_receipt_without_host_saved_file(self):
         self.run.survey(self.estate)

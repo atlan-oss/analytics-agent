@@ -19,7 +19,7 @@ COLUMN = re.compile(r'^[A-Za-z_][\w$]*(\.[A-Za-z_][\w$]*)+$')
 
 
 def example() -> dict:
-    text = SKILL.read_text()
+    text = SKILL.read_text(encoding='utf-8')
     found = re.search(r'## A complete card that passes the gate.*?```json\n(.*?)```', text, re.S)
     if not found:
         raise AssertionError('the skill has no complete example card')
@@ -28,7 +28,7 @@ def example() -> dict:
 
 class ExampleCard(unittest.TestCase):
     def test_example_uses_only_schema_fields(self):
-        item = json.loads(SCHEMA.read_text())['properties']['metrics']['items']
+        item = json.loads(SCHEMA.read_text(encoding='utf-8'))['properties']['metrics']['items']
         for card in example()['metrics']:
             self.assertEqual(set(card) - set(item['properties']), set())
             self.assertEqual(set(item['required']) - set(card), set())
@@ -41,7 +41,7 @@ class ExampleCard(unittest.TestCase):
                 self.assertRegex(part.strip(), COLUMN)
 
     def test_grain_is_never_described_as_a_sentence(self):
-        self.assertNotIn('"one value for the whole population", not', SKILL.read_text())
+        self.assertNotIn('"one value for the whole population", not', SKILL.read_text(encoding='utf-8'))
 
     def test_example_passes_the_x3_checks(self):
         code = ('import json,sys,jsonschema\n'

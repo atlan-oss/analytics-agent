@@ -24,16 +24,16 @@ class OneFolder(unittest.TestCase):
         run = p / '.atlan-metrics/run_1'
         (run / 'context').mkdir(parents=True)
         (run / 'engine').mkdir()
-        (run / 'context/metrics.json').write_text('[]')
+        (run / 'context/metrics.json').write_text('[]', encoding='utf-8')
         (run / 'run.json').write_text(json.dumps({'source_root': str(p / 'atlan-analytics-demo/yard'),
-                                                  'database': str(p / 'atlan-analytics-demo/yard/data/site.sqlite')}))
-        (run / 'engine/run.yml').write_text(f'history: {run}/context/querylog.clean.jsonl\n')
+                                                  'database': str(p / 'atlan-analytics-demo/yard/data/site.sqlite')}), encoding='utf-8')
+        (run / 'engine/run.yml').write_text(f'history: {run}/context/querylog.clean.jsonl\n', encoding='utf-8')
         (p / '.atlan-metrics/runtime/venv/bin').mkdir(parents=True)
-        (p / '.atlan-metrics/runtime/runtime.json').write_text('{}')
+        (p / '.atlan-metrics/runtime/runtime.json').write_text('{}', encoding='utf-8')
         (p / '.atlan-evals/sets').mkdir(parents=True)
-        (p / '.atlan-evals/sets/mine.jsonl').write_text('{"id": "q1"}\n')
+        (p / '.atlan-evals/sets/mine.jsonl').write_text('{"id": "q1"}\n', encoding='utf-8')
         (p / 'atlan-analytics-demo/yard/data').mkdir(parents=True)
-        (p / 'atlan-analytics-demo/yard/data/crew.csv').write_text('a\n1\n')
+        (p / 'atlan-analytics-demo/yard/data/crew.csv').write_text('a\n1\n', encoding='utf-8')
         return run
 
     def test_a_new_run_starts_in_the_one_folder(self):
@@ -51,21 +51,21 @@ class OneFolder(unittest.TestCase):
         self.assertTrue((new / 'runtime/runtime.json').is_file())
         self.assertTrue((new / 'evals/sets/mine.jsonl').is_file())
         self.assertTrue((new / 'demo/yard/data/crew.csv').is_file())
-        recorded = json.loads((new / 'run_1/run.json').read_text())
+        recorded = json.loads((new / 'run_1/run.json').read_text(encoding='utf-8'))
         self.assertEqual(recorded['source_root'], str(new / 'demo/yard'))
         self.assertEqual(recorded['database'], str(new / 'demo/yard/data/site.sqlite'))
-        self.assertEqual((new / 'run_1/engine/run.yml').read_text(),
+        self.assertEqual((new / 'run_1/engine/run.yml').read_text(encoding='utf-8'),
                          f'history: {new}/run_1/context/querylog.clean.jsonl\n')
         self.assertEqual(layout.adopt(self.project), {'moved': [], 'kept': []})
 
     def test_a_taken_name_is_never_overwritten(self):
         self.earlier()
         (self.project / '.atlan-analytics/run_1').mkdir(parents=True)
-        (self.project / '.atlan-analytics/run_1/mine.txt').write_text('newer')
+        (self.project / '.atlan-analytics/run_1/mine.txt').write_text('newer', encoding='utf-8')
         (self.project / '.atlan-metrics/evals').mkdir()  # a run an earlier version named like a reserved folder
         result = layout.adopt(self.project)
         self.assertEqual(sorted(Path(k).name for k in result['kept']), ['evals', 'run_1'])
-        self.assertEqual((self.project / '.atlan-analytics/run_1/mine.txt').read_text(), 'newer')
+        self.assertEqual((self.project / '.atlan-analytics/run_1/mine.txt').read_text(encoding='utf-8'), 'newer')
         self.assertTrue((self.project / '.atlan-metrics/run_1/run.json').is_file())
         self.assertTrue((self.project / '.atlan-metrics/evals').is_dir())
         self.assertEqual([p.name for p in (self.project / '.atlan-analytics/evals').iterdir()], ['sets'])
@@ -75,16 +75,16 @@ class OneFolder(unittest.TestCase):
         new = self.project / '.atlan-analytics'
         for folder, text in ((old / 'data', 'moved'), (old / 'data_copy', 'kept'), (new / 'data_copy', 'other')):
             folder.mkdir(parents=True)
-            (folder / 'source.txt').write_text(text)
+            (folder / 'source.txt').write_text(text, encoding='utf-8')
         run = old / 'run'
         run.mkdir()
         (run / 'run.json').write_text(json.dumps([str(old / name) for name in
-            ('data', 'data/source.txt', 'data_copy/source.txt', 'data_extra/source.txt')]))
+            ('data', 'data/source.txt', 'data_copy/source.txt', 'data_extra/source.txt')]), encoding='utf-8')
         layout.adopt(self.project)
-        moved, source, kept, missing = map(Path, json.loads((new / 'run/run.json').read_text()))
+        moved, source, kept, missing = map(Path, json.loads((new / 'run/run.json').read_text(encoding='utf-8')))
         self.assertEqual(moved, new / 'data')
-        self.assertEqual(source.read_text(), 'moved')
-        self.assertEqual(kept.read_text(), 'kept')
+        self.assertEqual(source.read_text(encoding='utf-8'), 'moved')
+        self.assertEqual(kept.read_text(encoding='utf-8'), 'kept')
         self.assertEqual(missing, old / 'data_extra/source.txt')
 
     def test_reading_never_moves_and_a_command_moves_once(self):

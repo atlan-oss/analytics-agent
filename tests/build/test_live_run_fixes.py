@@ -29,22 +29,22 @@ class WarehouseRecord(unittest.TestCase):
 
     def record(self, *extra):
         return subprocess.run(PROJECT + ['--run-dir', str(self.run), 'warehouse', *extra],
-                              capture_output=True, text=True, cwd=self.tmp.name)
+                              capture_output=True, text=True, cwd=self.tmp.name, encoding='utf-8')
 
     def test_the_command_writes_the_record_the_tests_read(self):
         done = self.record('--kind', 'snowflake', '--via', 'atlan', '--tool', 'snow-server__sql_exec_tool',
                            '--server', 'snow-server', '--runner', 'mcp__call_read_tool', '--bulk-via', 'tool')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        state = json.loads((self.run / 'state.json').read_text())
+        state = json.loads((self.run / 'state.json').read_text(encoding='utf-8'))
         self.assertEqual(state['warehouse'], {'kind': 'snowflake', 'dialect': 'snowflake', 'via': 'atlan',
                                               'tool': 'snow-server__sql_exec_tool', 'server': 'snow-server',
                                               'runner': 'mcp__call_read_tool', 'bulk': {'via': 'tool'}})
 
     def test_it_keeps_what_the_state_already_holds(self):
         self.run.mkdir(parents=True)
-        (self.run / 'state.json').write_text(json.dumps({'decisions': [{'key': 'k'}]}))
+        (self.run / 'state.json').write_text(json.dumps({'decisions': [{'key': 'k'}]}), encoding='utf-8')
         self.record('--kind', 'databricks', '--via', 'cli', '--tool', 'databricks', '--profile', 'work')
-        state = json.loads((self.run / 'state.json').read_text())
+        state = json.loads((self.run / 'state.json').read_text(encoding='utf-8'))
         self.assertEqual(state['decisions'], [{'key': 'k'}])
         self.assertEqual(state['warehouse']['profile'], 'work')
 
@@ -61,7 +61,7 @@ class MissingRunRecord(unittest.TestCase):
             run = Path(tmp).resolve() / '.atlan-analytics' / 'report'
             (run / 'engine').mkdir(parents=True)
             out = subprocess.run(PROJECT + ['--run-dir', str(run), 'journey', 'agentic'],
-                                 capture_output=True, text=True, cwd=tmp)
+                                 capture_output=True, text=True, cwd=tmp, encoding='utf-8')
             message = json.loads(out.stdout.strip().splitlines()[-1])['message']
             self.assertNotIn('Project step could not complete', message)
             self.assertIn('PROJECT survey', message)
@@ -135,7 +135,7 @@ class SignInRunFixes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp).resolve() / '.atlan-analytics' / 'run'
             (run / 'engine').mkdir(parents=True)
-            (run / 'engine' / 'bi_fetch.json').write_text(json.dumps({'plug': 'powerbi-fabric'}))
+            (run / 'engine' / 'bi_fetch.json').write_text(json.dumps({'plug': 'powerbi-fabric'}), encoding='utf-8')
             found = RunFacts(run).found
             self.assertEqual(found[0], 1)
             self.assertEqual(found[2], ['Power BI report'])
@@ -147,15 +147,15 @@ class SignInRunFixes(unittest.TestCase):
             run = Path(tmp).resolve() / '.atlan-analytics' / 'run'
             (run / 'engine').mkdir(parents=True)
             (run / 'engine' / 'bi_fetch.json').write_text(json.dumps(
-                {'plug': 'powerbi-fabric', 'fetched': {'powerbi-fabric': {'blocked': ['no_access']}}}))
-            (run / 'state.json').write_text(json.dumps({'warehouse': {'kind': 'other', 'dialect': 'trino'}}))
+                {'plug': 'powerbi-fabric', 'fetched': {'powerbi-fabric': {'blocked': ['no_access']}}}), encoding='utf-8')
+            (run / 'state.json').write_text(json.dumps({'warehouse': {'kind': 'other', 'dialect': 'trino'}}), encoding='utf-8')
             facts = RunFacts(run)
             self.assertEqual(facts.warehouse, 'Trino')
             self.assertEqual(facts.found[2], ['Trino warehouse'])
 
     def test_the_browser_page_after_sign_in_says_where_to_go(self):
         source = (Path(__file__).resolve().parents[2] / 'engine/src'
-                  / 'metrics_agent_powerbi/pbi_definition_extract.py').read_text()
+                  / 'metrics_agent_powerbi/pbi_definition_extract.py').read_text(encoding='utf-8')
         self.assertIn('Go back to your', source)
         self.assertIn('a few minutes', source)
 

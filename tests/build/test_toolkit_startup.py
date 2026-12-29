@@ -35,7 +35,7 @@ class ToolkitStartup(unittest.TestCase):
 
     def cli(self, python, *args, script=TOOLKIT, stdin=None):
         process = subprocess.run([python, "-B", script, *args], cwd=self.folder, env=self.env,
-                                 capture_output=True, text=True, input=stdin, timeout=30)
+                                 capture_output=True, text=True, input=stdin, timeout=30, encoding='utf-8')
         self.assertNotIn("Traceback", process.stderr)
         return process.returncode, json.loads(process.stdout)
 
@@ -46,14 +46,14 @@ class ToolkitStartup(unittest.TestCase):
                 saved = jobs / "demo-job.json"
                 if resume:
                     jobs.mkdir()
-                    saved.write_text('{"picks":{"example":"unchanged"}}')
+                    saved.write_text('{"picks":{"example":"unchanged"}}', encoding='utf-8')
                 code, result = self.cli(sys.executable, *START)
                 self.assertEqual((code, result["status"]), (0, "refused"))
                 self.assertIn("uv on PATH", result["reason"])
                 self.assertNotIn("next", result)
                 self.assertNotIn("state", result)
                 if resume:
-                    self.assertEqual(saved.read_text(), '{"picks":{"example":"unchanged"}}')
+                    self.assertEqual(saved.read_text(encoding='utf-8'), '{"picks":{"example":"unchanged"}}')
                 else:
                     self.assertFalse(jobs.exists())
 
@@ -163,7 +163,7 @@ class ToolkitStartup(unittest.TestCase):
                                env=self.env, capture_output=True)
         if found.returncode:
             self.skipTest("no managed Python 3.11 to 3.13 installed")
-        (self.folder / ".python-version").write_text("3.9")
+        (self.folder / ".python-version").write_text("3.9", encoding='utf-8')
         code, result = self.cli("python3", *START)
         # The managed interpreter is usable, but the empty cache cannot start the demo offline.
         self.assertEqual((code, result["status"]), (0, "refused"))

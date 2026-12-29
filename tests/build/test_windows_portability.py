@@ -283,6 +283,7 @@ class WindowsOutput(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('--no-python-downloads', json.loads(done.stdout)['toolkit'])
 
+    @unittest.skipIf(sys.platform == 'win32', 'a link to Python cannot start it there')
     def test_a_nested_uv_launch_still_names_what_the_host_can_run(self):
         # Each uv puts its interpreter's folder first on the child's PATH; the host has neither folder.
         program = ('import os, subprocess, sys\n'

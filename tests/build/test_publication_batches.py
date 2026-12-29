@@ -126,6 +126,6 @@ class PublicationBatches(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare()
         self.auth.update(mode='auto')
-        (self.root / 'metrics-source.json').write_text(json.dumps({'module': 'metrics'}))
+        (self.root / 'metrics-source.json').write_text(json.dumps({'module': 'metrics'}), encoding='utf-8')
         with self.assertRaises(ValueError):
             self.prepare()

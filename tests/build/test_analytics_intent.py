@@ -87,7 +87,7 @@ class IntentCheckpoint(unittest.TestCase):
     def test_cli_records_free_text_and_returns_next_native_question(self):
         command = [sys.executable, '-I', str(fixtures.fixtures.SCRIPTS / 'project.py'),
                    '--run-dir', str(self.run.root), 'journey', 'domain', '--answer', 'Shipping time & late arrivals']
-        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        result = subprocess.run(command, capture_output=True, text=True, check=True, encoding='utf-8')
         data = json.loads(result.stdout)
         self.assertEqual(data['continuation']['action'], 'choose-purpose')
         self.assertEqual(data['interaction']['intent']['domain'], 'Shipping time & late arrivals')

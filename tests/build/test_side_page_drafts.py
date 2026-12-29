@@ -20,7 +20,7 @@ class Batches(unittest.TestCase):
         self.run = Path(self.tmp.name).resolve() / 'run'
         self.engine = self.run / 'engine'
         self.engine.mkdir(parents=True)
-        (self.run / 'run.json').write_text(json.dumps({'entrypoint': 'project', 'sources': []}))
+        (self.run / 'run.json').write_text(json.dumps({'entrypoint': 'project', 'sources': []}), encoding='utf-8')
         self.save('x1', '01.json', {'statements': [
             {'vq_id': 'h-1', 'verdict': 'metrics', 'metrics': [{'name': 'Win rate', 'definition': 'Won deals over closed deals.'}]},
             {'vq_id': 'h-2', 'verdict': 'metrics', 'metrics': [{'name': 'Win %', 'definition': 'Share of deals won.'},
@@ -33,7 +33,7 @@ class Batches(unittest.TestCase):
     def save(self, gate, name, payload):
         folder = self.engine / 'answers' / gate
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(payload if isinstance(payload, str) else json.dumps(payload))
+        (folder / name).write_text(payload if isinstance(payload, str) else json.dumps(payload), encoding='utf-8')
 
     def rows(self):
         return {m['name']: m for m in side_page.details(RunFacts(self.run))['metrics']}
@@ -73,7 +73,7 @@ class Batches(unittest.TestCase):
         self.save('x2', '01.json', {'metrics': [{'name': 'Win rate', 'sources': ['h-1#0']}]})
         (self.engine / 'merged_metrics.json').write_text(json.dumps({'metrics': [
             {'name': 'Win rate', 'sources': [{'proposal_id': 'h-1#0'}, {'proposal_id': 'h-2#0'}]},
-            {'name': 'Pipeline', 'sources': [{'proposal_id': 'h-2#1'}, {'proposal_id': 'h-3#0'}]}]}))
+            {'name': 'Pipeline', 'sources': [{'proposal_id': 'h-2#1'}, {'proposal_id': 'h-3#0'}]}]}), encoding='utf-8')
         rows = self.rows()
         self.assertEqual(sorted(rows), ['Pipeline', 'Win rate'])
         self.assertEqual({m['status'] for m in rows.values()}, {'merged'})
@@ -95,7 +95,7 @@ class Batches(unittest.TestCase):
         # A desktop run's Queries list stayed empty for 20 minutes: it read only the checked context.
         (self.engine / 'verified_queries.json').write_text(json.dumps({'objects': [
             {'vq_id': 'h-1', 'question': 'What is the win rate by month?', 'sql': 'SELECT 1'},
-            {'vq_id': 'bi-1', 'question': 'What is the pipeline?', 'sql': 'SELECT 2'}]}))
+            {'vq_id': 'bi-1', 'question': 'What is the pipeline?', 'sql': 'SELECT 2'}]}), encoding='utf-8')
         queries = side_page.details(RunFacts(self.run))['queries']
         self.assertEqual([q['question'] for q in queries], ['What is the win rate by month?', 'What is the pipeline?'])
         self.assertEqual({q['status'] for q in queries}, {'drafted'})

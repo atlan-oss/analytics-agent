@@ -61,12 +61,12 @@ class ReconciliationTests(unittest.TestCase):
     def check(self, metrics, queries, existing, links=()):
         for name, value in [('metrics', metrics), ('queries', queries),
                             ('existing', existing), ('links', list(links))]:
-            (self.root / (name + '.json')).write_text(json.dumps(value))
+            (self.root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
         mine.cmd_check(SimpleNamespace(dir=str(self.root)))
         return self.read('plan')
 
     def read(self, name):
-        return json.loads((self.root / (name + '.json')).read_text())
+        return json.loads((self.root / (name + '.json')).read_text(encoding='utf-8'))
 
     def test_exact_sql_across_scopes_reuses_live_identity_without_rewriting_notes(self):
         candidate, live = query(), query('saved-query', 'old')
@@ -166,7 +166,7 @@ class ReconciliationTests(unittest.TestCase):
                                    'dimensions': 'Use the existing breakdowns.',
                                    'parameters': 'No additional parameter constraints.',
                                    'limitations': 'Candidate-only examples remain in local history.'}}
-        (self.root / 'reconciliation-decisions.json').write_text(json.dumps([decision]))
+        (self.root / 'reconciliation-decisions.json').write_text(json.dumps([decision]), encoding='utf-8')
 
     def test_different_coverage_requires_review_then_preserves_the_full_live_metric(self):
         candidate = metric()
@@ -243,7 +243,7 @@ class ReconciliationTests(unittest.TestCase):
                     live['definition']['question'] = 'Reviewed wording'
                 record = {'definition_hash': mine.definition_hash(candidate), 'status': 'executed',
                           'samples': {'sample': {'status': 'executed', 'query_id': 'local_check'}}}
-                (self.root / 'candidate-checks.json').write_text(json.dumps({'sql_query:new-query': record}))
+                (self.root / 'candidate-checks.json').write_text(json.dumps({'sql_query:new-query': record}), encoding='utf-8')
                 self.check([], [candidate], [live])
                 checks = self.read('candidate-checks')
                 self.assertNotIn('sql_query:new-query', checks)

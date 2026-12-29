@@ -184,7 +184,7 @@ class OneCommand(unittest.TestCase):
         self.assertEqual([c[0] for c in self.calls], ['prepare', 'advance'])
         self.assertTrue(all(c[2] == '1' for c in self.calls), 'the engine is told a person is here')
         config = self.run_dir.parent / 'private' / 'engine-config.json'
-        self.assertEqual(json.loads(config.read_text()), driver.powerbi_config(CANONICAL, 'snowflake'))
+        self.assertEqual(json.loads(config.read_text(encoding='utf-8')), driver.powerbi_config(CANONICAL, 'snowflake'))
         self.assertIn(str(config), self.calls[0][1])
         self.assertEqual(self.calls[1][1], ['--run', str(self.run_dir), '--model', 'model-id'])
         self.assertEqual(result['sign_in'], 'signed_in')
@@ -193,7 +193,7 @@ class OneCommand(unittest.TestCase):
 
     def test_a_sign_in_from_an_earlier_fetch_is_not_this_ones(self):
         self.run_dir.mkdir(parents=True)
-        (self.run_dir / 'engine.log').write_text('Signed in.\n')
+        (self.run_dir / 'engine.log').write_text('Signed in.\n', encoding='utf-8')
         (result, _), _ = self.fetch(self.fake_invoke(log='=== a3_translate ===\n'))
         self.assertEqual(result['sign_in'], 'not_shown')
 
@@ -221,7 +221,7 @@ class OneCommand(unittest.TestCase):
             _, code = driver.fetch_powerbi(self.root, self.run_dir, CANONICAL, 'snowflake', 'm')
         self.assertEqual(code, 3)
         check.assert_called_once_with(receipt['features'])
-        self.assertEqual(json.loads((self.root / 'runtime.json').read_text()), receipt)
+        self.assertEqual(json.loads((self.root / 'runtime.json').read_text(encoding='utf-8')), receipt)
 
     def test_missing_connector_keeps_the_previous_receipt_and_does_not_begin_sign_in(self):
         receipt = {'module': 'metrics', 'commit': 'test', 'source_sha256': 'test',
@@ -234,7 +234,7 @@ class OneCommand(unittest.TestCase):
             result, code = driver.fetch_powerbi(self.root, self.run_dir, CANONICAL, 'snowflake', 'm')
         check.assert_called_once_with(['duckdb', 'powerbi', 'tableau'])
         self.assertEqual((code, result['status'], result['reason']), (2, 'BLOCKED', 'Set up Power BI.'))
-        self.assertEqual(json.loads((self.root / 'runtime.json').read_text()), receipt)
+        self.assertEqual(json.loads((self.root / 'runtime.json').read_text(encoding='utf-8')), receipt)
         self.assertFalse((self.root / 'source').exists())
         self.assertFalse(self.run_dir.parent.exists())
         self.assertEqual(self.calls, [])

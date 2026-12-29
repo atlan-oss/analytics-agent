@@ -66,7 +66,7 @@ SNAPSHOT = {
 class SidePageView(unittest.TestCase):
     def render(self, snapshot=SNAPSHOT, **ui):
         result = subprocess.run([shutil.which('node'), '-e', DRIVER, str(PAGE)], capture_output=True, text=True,
-                                input=json.dumps({'snapshot': snapshot, 'ui': ui}), timeout=60)
+                                input=json.dumps({'snapshot': snapshot, 'ui': ui}), timeout=60, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 

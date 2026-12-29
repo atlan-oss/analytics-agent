@@ -61,7 +61,7 @@ class WheelTests(unittest.TestCase):
 
     def test_wheel_files_match_tracked_source(self):
         tracked = subprocess.check_output(
-            ['git', 'ls-files', '-z', '--', 'engine/src'], cwd=ROOT, text=True)
+            ['git', 'ls-files', '-z', '--', 'engine/src'], cwd=ROOT, text=True, encoding='utf-8')
         expected = {Path(name).relative_to(SOURCE.relative_to(ROOT)).as_posix()
                     for name in tracked.split('\0') if name}
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,7 +72,7 @@ class WheelTests(unittest.TestCase):
                     self.skipTest('uv is required to build the engine wheel')
                 built = subprocess.run(
                     ['uv', 'build', '--no-config', '--python', '3.12', '--no-python-downloads', '--out-dir', tmp],
-                    cwd=PACKAGE, env=dict(os.environ, UV_OFFLINE='1', UV_CACHE_DIR=str(Path(tmp) / 'cache')), capture_output=True, text=True)
+                    cwd=PACKAGE, env=dict(os.environ, UV_OFFLINE='1', UV_CACHE_DIR=str(Path(tmp) / 'cache')), capture_output=True, text=True, encoding='utf-8')
                 # Offline, uv resolves the build backend from its cache alone, so a missing or stale
                 # cache entry fails here before the engine is built.
                 if built.returncode and 'Failed to resolve requirements from `build-system.requires`' in built.stderr:
@@ -157,7 +157,7 @@ class LaunchTests(unittest.TestCase):
                 shutil.copyfile(SOURCE / 'metrics_agent' / name, package / name)
             (stages / 'probe.py').write_text(
                 'import os, metrics_agent\nprint(metrics_agent.__file__)\n'
-                'print(os.environ["METRICS_AGENT_FEATURES"])\n')
+                'print(os.environ["METRICS_AGENT_FEATURES"])\n', encoding='utf-8')
             program = '''
 import os, subprocess, sys
 sys.path[:0] = sys.argv[1:]
@@ -172,7 +172,7 @@ subprocess.run(_paths.stage_command('probe.py'), env=_paths.child_env(), check=T
 '''
             result = subprocess.run([sys.executable, '-I', '-c', program, str(site), str(MODULE)],
                                     env={k: v for k, v in os.environ.items() if k != 'PYTHONPATH'},
-                                    cwd=root, text=True, capture_output=True)
+                                    cwd=root, text=True, capture_output=True, encoding='utf-8')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), [str(package.resolve() / '__init__.py'),
                                                          'snowflake,tableau'])
@@ -209,7 +209,7 @@ class IdentityTests(unittest.TestCase):
                 policy.parent.mkdir()
                 policy.write_bytes(b'threshold: 1\n')
                 version = '2.0.0' if change == 'wrong version' else '1.0.0'
-                (info / 'METADATA').write_text(f'Name: atlan-analytics-engine\nVersion: {version}\n')
+                (info / 'METADATA').write_text(f'Name: atlan-analytics-engine\nVersion: {version}\n', encoding='utf-8')
                 with (info / 'RECORD').open('w', newline='') as stream:
                     rows = csv.writer(stream)
                     for file in (init, connector, policy):

@@ -3,7 +3,6 @@ import errno
 import json
 import os
 from pathlib import Path
-import pty
 import select
 import subprocess
 import sys
@@ -11,15 +10,21 @@ import tempfile
 import time
 import unittest
 
+try:
+    import pty
+except ImportError:   # Windows
+    pty = None
+
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / 'skills/metrics-generation/modules/metrics'
 
 
+@unittest.skipUnless(pty, 'needs a pseudo-terminal, which Windows has not')
 class TerminalTests(unittest.TestCase):
     def execute(self, body, prompt=None, answer='continue\n', timeout=8):
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / 'check.py'
-            script.write_text('import sys\nsys.path.insert(0, ' + repr(str(MODULE)) + ')\n' + body)
+            script.write_text('import sys\nsys.path.insert(0, ' + repr(str(MODULE)) + ')\n' + body, encoding='utf-8')
             master, slave = pty.openpty()
             proc = subprocess.Popen([sys.executable, str(script)], stdin=slave, stderr=slave,
                                     stdout=subprocess.PIPE)
@@ -74,7 +79,7 @@ from terminal_io import run
 r = run([sys.executable, '-c', "import sys; print(sys.stdin.isatty(), sys.stderr.isatty()); print('diagnostic', file=sys.stderr)"], env=os.environ.copy())
 print(json.dumps({'out': r.stdout, 'err': r.stderr}))
 '''.replace('MODULE', repr(str(MODULE)))
-        proc = subprocess.run([sys.executable, '-c', code], input='', capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, '-c', code], input='', capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stderr, '')
         self.assertEqual(json.loads(proc.stdout), {'out': 'False False\n', 'err': 'diagnostic\n'})

@@ -108,8 +108,8 @@ class CardExecution(unittest.TestCase):
                             {'sql': 'SELECT nope FROM nowhere'}),
                            ([str(toolkit), 'metrics', 'edit', '--run-dir', str(self.run.root)],
                             {'name': 'cost', 'changes': [{'path': 'version', 'value': 9}]})):
-            request.write_text(json.dumps(body))
-            out = subprocess.run([sys.executable, *argv, str(request)], capture_output=True, text=True)
+            request.write_text(json.dumps(body), encoding='utf-8')
+            out = subprocess.run([sys.executable, *argv, str(request)], capture_output=True, text=True, encoding='utf-8')
             self.assertEqual(json.loads(out.stdout)['status'], 'blocked', argv[0])
             self.assertEqual(self.run.read(self.run.root / 'progress.json')['status'], 'complete', argv[0])
 
@@ -118,7 +118,7 @@ class CardExecution(unittest.TestCase):
         import json, subprocess
         self.save(self.card())
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root), 'execute', '-'],
-                             input=json.dumps({'sql': 'SELECT COUNT(*) AS n FROM site.work'}), capture_output=True, text=True)
+                             input=json.dumps({'sql': 'SELECT COUNT(*) AS n FROM site.work'}), capture_output=True, text=True, encoding='utf-8')
         result = json.loads(out.stdout)
         # Final evals (2026-12-02): `-` was compared as a Path to the string '-', so every stdin request fell through to
         # a file named "-" and came back blocked; this test accepted blocked and could not fail.
@@ -126,7 +126,7 @@ class CardExecution(unittest.TestCase):
         self.assertEqual(len(result['rows']), 1, result)
         # Codex final round 4, the earlier review (2026-12-03): a session's own script ran execute for a dashboard and its
         # rows were seen nowhere else; every query's rows are kept in the run, as they came back
-        kept = [json.loads(line) for line in (self.run.root / 'results' / 'queries.jsonl').read_text().splitlines()]
+        kept = [json.loads(line) for line in (self.run.root / 'results' / 'queries.jsonl').read_text(encoding='utf-8').splitlines()]
         self.assertEqual(kept[-1], {'command': 'execute', 'columns': result.get('columns'), 'rows': result['rows']})
 
     def test_execute_takes_the_sql_itself(self):
@@ -135,13 +135,13 @@ class CardExecution(unittest.TestCase):
         self.save(self.card())
         def execute(sql, *arguments):
             out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root), 'execute', '--sql', '-', *arguments],
-                                 capture_output=True, text=True, input=sql)
+                                 capture_output=True, text=True, input=sql, encoding='utf-8')
             return json.loads(out.stdout)
         self.assertEqual(execute("SELECT COUNT(*) AS n FROM site.work WHERE kind = 'rework'\n")['status'], 'ok')
         self.assertEqual(len(execute('SELECT cost FROM site.work', '--limit', '1')['rows']), 1)
         self.assertNotEqual(execute('DELETE FROM site.work')['status'], 'ok')
         # As the check's guide writes it: the shell must not read a quoted column or a `$` in the SQL.
-        guide = (SCRIPTS.parents[1] / 'check/references/run.md').read_text()
+        guide = (SCRIPTS.parents[1] / 'check/references/run.md').read_text(encoding='utf-8')
         self.assertIn("--sql - <<'SQL'", guide)
         self.assertIn('PowerShell', guide)
         if sys.platform == 'win32':
@@ -149,7 +149,7 @@ class CardExecution(unittest.TestCase):
         shell = f'''"{sys.executable}" "{SCRIPTS / 'project.py'}" --run-dir "{self.run.root}" execute --sql - <<'SQL'
 SELECT COUNT(*) AS "net sales $(echo no)" FROM site.work
 SQL'''
-        out = json.loads(subprocess.run(['bash', '-c', shell], capture_output=True, text=True).stdout)
+        out = json.loads(subprocess.run(['bash', '-c', shell], capture_output=True, text=True, encoding='utf-8').stdout)
         self.assertIn('net sales $(echo no)', json.dumps(out['columns']))
 
     def test_a_request_file_under_the_systems_tmp_alias_is_read_and_a_link_of_ones_own_is_not(self):
@@ -166,9 +166,9 @@ SQL'''
         folder.mkdir()
         self.addCleanup(shutil.rmtree, folder, True)
         request = folder / 'q.json'
-        request.write_text(json.dumps({'sql': 'SELECT COUNT(*) AS n FROM site.work'}))
+        request.write_text(json.dumps({'sql': 'SELECT COUNT(*) AS n FROM site.work'}), encoding='utf-8')
         out = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root), 'execute',
-                              str(request)], capture_output=True, text=True)
+                              str(request)], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(json.loads(out.stdout)['status'], 'ok', out.stdout)
         self.assertFalse(layout.linked(request))
         (folder / 'link').symlink_to(Path(tempfile.gettempdir()), target_is_directory=True)

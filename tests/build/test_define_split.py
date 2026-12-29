@@ -32,12 +32,12 @@ class Split(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.run = Path(self.temp.name).resolve() / 'run'
         (self.run / 'engine').mkdir(parents=True)
-        (self.run / 'run.json').write_text(json.dumps({'entrypoint': 'project'}))
+        (self.run / 'run.json').write_text(json.dumps({'entrypoint': 'project'}), encoding='utf-8')
 
     def work_list(self, n, tasks=None):
         (self.run / 'engine' / 'x3_prompt.json').write_text(json.dumps({
             'contract_version': '1.0', 'stage': 'x3_emit', 'instruction': 'See gates/author-metric-card/GATE.md.',
-            'fields': {'required': ['name'], 'optional': []}, 'n_metrics': n, 'tasks': tasks or [task(i) for i in range(1, n + 1)]}))
+            'fields': {'required': ['name'], 'optional': []}, 'n_metrics': n, 'tasks': tasks or [task(i) for i in range(1, n + 1)]}), encoding='utf-8')
 
     def plan(self, n):
         self.work_list(n)
@@ -59,7 +59,7 @@ class Split(unittest.TestCase):
         plan = self.plan(37)
         seen = []
         for share in plan['shares']:
-            body = json.loads(Path(share['share']).read_text())
+            body = json.loads(Path(share['share']).read_text(encoding='utf-8'))
             self.assertEqual(body['instruction'], 'See gates/author-metric-card/GATE.md.')
             self.assertEqual([t['metric_id'] for t in body['tasks']], ['metric-%d' % n for n in body['task_numbers']])
             self.assertEqual(share['tasks'], body['task_numbers'])
@@ -71,7 +71,7 @@ class Split(unittest.TestCase):
         tasks[0]['name'], tasks[1]['name'] = 'Fees Paid', 'Fees paid!'
         self.work_list(24, tasks)
         plan = define_split.split(self.run)
-        roster = json.loads(Path(plan['roster']).read_text())
+        roster = json.loads(Path(plan['roster']).read_text(encoding='utf-8'))
         self.assertEqual(len(roster['metrics']), 24)
         first = roster['metrics'][0]
         self.assertEqual((first['task'], first['name'], first['table']), (1, 'Fees Paid', 'tix.table_1'))

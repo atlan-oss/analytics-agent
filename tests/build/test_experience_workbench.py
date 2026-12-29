@@ -40,7 +40,7 @@ class WorkbenchTest(unittest.TestCase):
         f.write('context/metrics.json', [other, body])
         command = [sys.executable, str(fixtures.SCRIPTS / 'project.py'), '--run-dir', str(f.run.root),
                    'experience', '--format', 'json', '--focus', 'metric-source']
-        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        result = subprocess.run(command, capture_output=True, text=True, check=True, encoding='utf-8')
         model = json.loads(result.stdout)
         self.assertEqual(model['focus'], 'metric:shipped-units')
         self.assertEqual(model['sample']['name'], 'Shipped units')

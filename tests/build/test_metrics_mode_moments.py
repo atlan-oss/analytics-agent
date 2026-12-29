@@ -28,17 +28,17 @@ class MetricsModeMoments(unittest.TestCase):
         self.run = self.root / '.atlan-analytics' / 'sales'
         self.engine = self.run / 'engine'
         self.engine.mkdir(parents=True)
-        (self.run / 'state.json').write_text(json.dumps({'mode': 'metrics', 'phase': 'context'}))
+        (self.run / 'state.json').write_text(json.dumps({'mode': 'metrics', 'phase': 'context'}), encoding='utf-8')
         self.enterContext(patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': ''}))
 
     def engine_outputs(self):
         source = make_run(self.root / 'fixture') / 'engine'
         shutil.copytree(source, self.engine, dirs_exist_ok=True)
-        cards = json.loads((source / 'metric_cards.json').read_text())['cards']
-        (self.engine / 'metric_cards.json').write_text(json.dumps({'metrics': cards}))
+        cards = json.loads((source / 'metric_cards.json').read_text(encoding='utf-8'))['cards']
+        (self.engine / 'metric_cards.json').write_text(json.dumps({'metrics': cards}), encoding='utf-8')
         queries = [{'mode': 'explain', 'result': 'pass'}, {'mode': 'parse', 'result': 'parse_ok'},
                    {'mode': 'execute', 'result': 'pass'}]
-        (self.engine / 'verified_queries.json').write_text(json.dumps({'objects': [{'witness': w} for w in queries]}))
+        (self.engine / 'verified_queries.json').write_text(json.dumps({'objects': [{'witness': w} for w in queries]}), encoding='utf-8')
 
     def command(self, command, *args, status='paused', code=3):
         out = io.StringIO()
@@ -50,7 +50,7 @@ class MetricsModeMoments(unittest.TestCase):
 
     def test_advance_hands_over_the_draft_chip_once(self):
         (self.engine / 'manifest.json').write_text(json.dumps({'stages': [
-            {'stage': 'x1_ingest', 'counts': {'proposals': 2}}]}))
+            {'stage': 'x1_ingest', 'counts': {'proposals': 2}}]}), encoding='utf-8')
         result = self.command('advance', '--model', 'm')
         self.assertIn('show_first', result)
         self.assertIn('**2 metrics found**', result['show_first'])
@@ -73,7 +73,7 @@ class MetricsModeMoments(unittest.TestCase):
         self.assertNotIn('drafts --wait', result['show_first'] + result['visual'])
         self.assertNotIn('show_first', self.command('advance', '--model', 'm'))
 
-        (self.engine / 'module.json').write_text(json.dumps({'status': 'complete'}))
+        (self.engine / 'module.json').write_text(json.dumps({'status': 'complete'}), encoding='utf-8')
         page = side_page.snapshot(self.run)
         self.assertEqual(page['title'], 'Your metrics')
         self.assertTrue(all(step['state'] == 'done' for step in page['build']))
@@ -90,7 +90,7 @@ class MetricsModeMoments(unittest.TestCase):
 
     def test_export_delivers_the_whole_build_as_widgets_on_a_first_visit(self):
         self.engine_outputs()
-        (self.engine / 'module.json').write_text(json.dumps({'status': 'complete'}))
+        (self.engine / 'module.json').write_text(json.dumps({'status': 'complete'}), encoding='utf-8')
         side_view.mark_waiting(self.run)
         with patch.dict(os.environ, {'CLAUDE_CODE_ENTRYPOINT': 'claude-desktop'}), \
                 patch.object(side_page, 'open_page', return_value={'url': 'http://127.0.0.1/example/'}):
@@ -107,8 +107,8 @@ class MetricsModeMoments(unittest.TestCase):
         self.engine_outputs()
         shutil.copytree(self.root / 'fixture' / 'run' / 'context', self.run / 'context')
         outputs = {'metric_cards.json': 'a' * 64}
-        (self.engine / 'module.json').write_text(json.dumps({'status': 'complete', 'outputs': outputs}))
-        (self.run / 'context' / 'metrics-source.json').write_text(json.dumps({'outputs': outputs}))
+        (self.engine / 'module.json').write_text(json.dumps({'status': 'complete', 'outputs': outputs}), encoding='utf-8')
+        (self.run / 'context' / 'metrics-source.json').write_text(json.dumps({'outputs': outputs}), encoding='utf-8')
         self.assertEqual(eval_runs.built_runs(self.root), [self.run])
         with patch.object(side_page, 'open_page', return_value={'error': 'unavailable'}):
             shown = self.command('export', '--context', str(self.run / 'context'), status='exported', code=0)['show_first']
@@ -131,17 +131,17 @@ class MetricsModeMoments(unittest.TestCase):
 
     def test_other_modes_failed_steps_and_status_leave_the_view_alone(self):
         (self.engine / 'manifest.json').write_text(json.dumps({'stages': [
-            {'stage': 'x1_ingest', 'counts': {'proposals': 2}}]}))
+            {'stage': 'x1_ingest', 'counts': {'proposals': 2}}]}), encoding='utf-8')
         self.assertNotIn('show_first', self.command('status', status='paused', code=0))
         self.assertNotIn('show_first', self.command('advance', '--model', 'm', status='blocked', code=2))
         for state in ({'mode': 'eval'}, [], None):
             with self.subTest(state=state):
-                (self.run / 'state.json').write_text(json.dumps(state))
+                (self.run / 'state.json').write_text(json.dumps(state), encoding='utf-8')
                 self.assertNotIn('visual', self.command('advance', '--model', 'm'))
         self.assertFalse((self.run / 'view').exists())
 
     def test_a_setup_run_still_defers_to_its_foreground_wait(self):
-        (self.run / 'run.json').write_text('{}')
+        (self.run / 'run.json').write_text('{}', encoding='utf-8')
         side_view.mark_waiting(self.run)
         result = self.command('advance', '--model', 'm')
         self.assertIn('PROJECT drafts --wait', result['visual'])

@@ -42,7 +42,7 @@ class UsageCase(unittest.TestCase):
             folder.mkdir()
         curl = self.folder / "bin/curl"
         curl.write_text(f'#!/bin/sh\nf=$(mktemp "{self.sent_to}/XXXXXX")\nprintf "%s\\n" "$*" > "$f.args"\ncat > "$f.part"\n'
-                        'mv "$f.part" "$f.json"\n')
+                        'mv "$f.part" "$f.json"\n', encoding='utf-8')
         curl.chmod(0o755)
         subprocess.run([curl], stdin=subprocess.DEVNULL, check=True)   # macOS checks a new program on its first run, which can take seconds
         for file in self.sent_to.iterdir():

@@ -111,7 +111,7 @@ class DurableRun(unittest.TestCase):
         self.assertEqual(resumed['publication']['state'],'pending_readback')
         self.assertTrue(resumed['questions_available'])
         self.assertEqual(publisher.next(plan['plan_id'])['status'],'BLOCKED')
-        body = json.loads((self.run.context/'metrics.json').read_text())[0]
+        body = json.loads((self.run.context/'metrics.json').read_text(encoding='utf-8'))[0]
         artifact = {**body,'kind':'metric','id':'metric_demo','workspace_id':'workspace_demo','etag':'v1'}
         publisher.ack({'operation_id':write['operation_id'],'read_succeeded':True,'artifact':artifact},recover=True)
         for phase in ('head','release'):
@@ -164,9 +164,9 @@ class DurableRun(unittest.TestCase):
 
     def test_cli_error_is_actionable_and_persisted_without_private_input(self):
         request=self.root/'request.json'
-        request.write_text(json.dumps({'capture':capture(),'expected_revision':0}))
+        request.write_text(json.dumps({'capture':capture(),'expected_revision':0}), encoding='utf-8')
         result=subprocess.run([sys.executable,str(SCRIPTS/'dashboard.py'),'--run-dir',str(self.run.root),
-                               'call','dashboard_capture','--request',str(request)],capture_output=True,text=True)
+                               'call','dashboard_capture','--request',str(request)],capture_output=True,text=True, encoding='utf-8')
         self.assertEqual(result.returncode,2)
         message=json.loads(result.stdout)
         self.assertEqual(message['code'],'revision_conflict')

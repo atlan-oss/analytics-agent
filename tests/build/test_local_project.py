@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
+from analytics_run import PRIVATE
 from project import Project
 import local_data
 import local_prepare
@@ -54,7 +55,7 @@ class LocalProject(unittest.TestCase):
         self.run = Project(self.estate / '.atlan-analytics' / 'example')
 
     def seed(self):
-        (self.estate / 'model.bim').write_text(json.dumps(model()))
+        (self.estate / 'model.bim').write_text(json.dumps(model()), encoding='utf-8')
         with zipfile.ZipFile(self.estate / 'report.pbit', 'w') as z:
             z.writestr('DataModelSchema', json.dumps(model()))
             z.writestr('Report/Layout', json.dumps({'sections': [{'name': 'page'}]}))
@@ -62,18 +63,18 @@ class LocalProject(unittest.TestCase):
         (history / 'queries.jsonl').write_text('\n'.join(json.dumps({
             'sql': q, 'exec': 4, 'users': 2}) for q in (
                 'SELECT SUM(cost) FROM site.work',
-                "SELECT kind, SUM(cost) FROM site.work GROUP BY kind")))
+                "SELECT kind, SUM(cost) FROM site.work GROUP BY kind")), encoding='utf-8')
 
     def test_a_survey_keeps_the_past_query_count_without_its_text(self):
         history = self.estate / 'querylog.jsonl'
         word = 'survey_query_text_marker'
-        history.write_text(json.dumps({'sql': f'SELECT * FROM {word}'}) + '\n')
+        history.write_text(json.dumps({'sql': f'SELECT * FROM {word}'}) + '\n', encoding='utf-8')
         reply = self.run.survey(self.estate)
         source, = reply['sources']
         self.assertEqual((source['kind'], source['records']), ('query_history', 1))
         for path in (self.run.path, self.run.root / 'progress.json', self.run.root / 'progress-events.jsonl',
                      *self.run.context.glob('*.json')):
-            self.assertNotIn(word, path.read_text(), path.name)
+            self.assertNotIn(word, path.read_text(encoding='utf-8'), path.name)
         self.assertNotIn(word, json.dumps(reply))
         self.assertEqual(self.run.current()['sources'][0]['records'], 1)
         self.assertEqual(self.run.read(self.run.root / 'progress.json')['completed_items'], 1)
@@ -94,23 +95,23 @@ class LocalProject(unittest.TestCase):
         late = Project(self.estate / '.atlan-analytics' / 'late')
         with patch.dict('os.environ', {'PATH': ''}):
             late.survey(self.estate / 'report.pbit')
-        (late.root / 'engine-config.json').write_text('{}')
+        (late.root / 'engine-config.json').write_text('{}', encoding='utf-8')
         with self.assertRaises(ProjectError, msg='once the build has started, its source stays'):
             late.survey(self.estate)
 
     def test_combined_survey_pairs_sidecar_and_preserves_unresolved_measures(self):
         self.seed()
-        (self.estate / '.env').write_text('must not read')
-        (self.estate / 'credentials.json').write_text('must not read')
+        (self.estate / '.env').write_text('must not read', encoding='utf-8')
+        (self.estate / 'credentials.json').write_text('must not read', encoding='utf-8')
         (self.estate / 'linked.bim').symlink_to(self.estate / 'model.bim')
-        (self.estate / 'load.py').write_text('raise RuntimeError("must not execute")')
+        (self.estate / 'load.py').write_text('raise RuntimeError("must not execute")', encoding='utf-8')
         with patch.dict('os.environ', {'PATH': ''}):
             result = self.run.survey(self.estate)
         self.assertEqual(len(result['sources']), 3)
         bim = next(s for s in result['sources'] if s['path'] == 'model.bim')
         self.assertEqual(bim['status'], 'model_sidecar')
         pbit = next(s for s in result['sources'] if s['path'] == 'report.pbit')
-        inv = json.loads((self.run.context / (pbit['source_id'] + '.json')).read_text())
+        inv = json.loads((self.run.context / (pbit['source_id'] + '.json')).read_text(encoding='utf-8'))
         self.assertEqual(len(inv['partitions']), 1)
         self.assertEqual(inv['partitions'][0]['table'], 'WORK')
         self.assertEqual(len(inv['power_query']), 1)
@@ -145,7 +146,7 @@ class LocalProject(unittest.TestCase):
                                  ('binary_decode_failed', 'decode_failed'), (None, 'linked_model_required')]:
             def run(cmd, **kwargs):
                 Path(cmd[-1]).write_text(json.dumps({'model_metadata_available': False, 'binary_status': status,
-                                                    'next_step': 'private reader message'}))
+                                                    'next_step': 'private reader message'}), encoding='utf-8')
                 return subprocess.CompletedProcess(cmd, 0, stderr='private diagnostic')
             with self.subTest(status=status), patch('trident.powerbi_file.subprocess.run', side_effect=run), \
                     self.assertRaises(ValueError) as caught:
@@ -176,17 +177,17 @@ class LocalProject(unittest.TestCase):
             self.assertNotEqual(source_kind(name), 'query_history', name)
 
     def test_history_only_and_model_only_need_no_other_source(self):
-        (self.estate / 'model.bim').write_text(json.dumps(model()))
+        (self.estate / 'model.bim').write_text(json.dumps(model()), encoding='utf-8')
         self.run.survey(self.estate)
         self.assertEqual(self.run.history()['status'], 'not_available')
-        (self.estate / 'querylog.jsonl').write_text('{"sql":"SELECT COUNT(*) FROM site.work"}\n')
+        (self.estate / 'querylog.jsonl').write_text('{"sql":"SELECT COUNT(*) FROM site.work"}\n', encoding='utf-8')
         self.run.survey(self.estate)
         self.assertEqual(self.run.history()['intake']['rows_read'], 1)
 
     def test_changed_source_invalidates_publication(self):
         self.seed(); self.run.survey(self.estate); self.run.publication(readbacks())
         p = self.estate / 'history/queries.jsonl'
-        p.write_text(p.read_text() + '\n{"sql":"SELECT 2"}')
+        p.write_text(p.read_text(encoding='utf-8') + '\n{"sql":"SELECT 2"}', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'changed'):
             self.run.history()
         self.assertTrue(self.run.survey(self.estate)['context_changed'])
@@ -251,27 +252,27 @@ class LocalProject(unittest.TestCase):
         self.seed()
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'),
                                  '--run-dir', str(self.run.root), 'survey', str(self.estate)],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['status'], 'ok')
 
     def test_cli_says_why_a_preparation_is_refused(self):
         self.seed()
-        (self.estate / 'work.csv').write_text('kind,cost\nbuild,20.50\n')
+        (self.estate / 'work.csv').write_text('kind,cost\nbuild,20.50\n', encoding='utf-8')
         source = next(s for s in self.run.survey(self.estate)['sources'] if s['path'] == 'work.csv')
         request = self.estate.parent / 'request.json'
         request.write_text(json.dumps({'database': str(self.estate.parent / 'site.sqlite'),
-                                       'tables': [{'source_id': source['source_id'], 'table': 'site.work'}]}))
+                                       'tables': [{'source_id': source['source_id'], 'table': 'site.work'}]}), encoding='utf-8')
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'),
                                  '--run-dir', str(self.run.root), 'prepare', str(request)],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(json.loads(result.stdout)['message'], 'The selected file is outside this project.')
 
     def test_cli_says_how_to_select_a_definition(self):
         self.seed()
         self.run.survey(self.estate)
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root),
-                                 'journey', 'select', '--focus', 'Gross Sales'], capture_output=True, text=True)
+                                 'journey', 'select', '--focus', 'Gross Sales'], capture_output=True, text=True, encoding='utf-8')
         message = json.loads(result.stdout)['message']
         self.assertIn("No saved definition has the id 'Gross Sales'", message)
         self.assertIn('metric:<name>', message)
@@ -319,7 +320,7 @@ class DuckDBFlow(unittest.TestCase):
 
     def preparation(self):
         data = self.estate / 'work.csv'
-        data.write_text('kind,cost\nbuild,20.50\nrework,14.25\n')
+        data.write_text('kind,cost\nbuild,20.50\nrework,14.25\n', encoding='utf-8')
         result = self.run.survey(self.estate)
         source = next(s for s in result['sources'] if s['path'] == 'work.csv')
         return {'database': 'prepared.duckdb', 'tables': [
@@ -338,7 +339,7 @@ class DuckDBFlow(unittest.TestCase):
         self.run.bind(result['database'])
         answer = self.run.execute({'sql': 'SELECT SUM(cost) FROM site.work'})
         self.assertEqual(float(answer['rows'][0][0]), 34.75)
-        self.assertEqual((self.estate / 'prepared.duckdb').stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.estate / 'prepared.duckdb').stat().st_mode & 0o777, PRIVATE)
 
     def test_preparation_never_replaces_existing_database(self):
         request = self.preparation()
@@ -356,7 +357,7 @@ class DuckDBFlow(unittest.TestCase):
             with self.assertRaises(ValueError): self.run.prepare(payload)
         payload = copy.deepcopy(request); payload['database'] = '../outside.duckdb'
         with self.assertRaises(ValueError): self.run.prepare(payload)
-        (self.estate / 'work.csv').write_text('kind,cost\nchanged,99\n')
+        (self.estate / 'work.csv').write_text('kind,cost\nchanged,99\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'changed'): self.run.prepare(request)
         self.assertFalse((self.estate / 'prepared.duckdb').exists())
 
@@ -365,7 +366,7 @@ class DuckDBFlow(unittest.TestCase):
         path = self.estate / 'work.csv'
         path.unlink(); path.symlink_to(self.root / 'outside.csv')
         with self.assertRaises(ValueError): self.run.prepare(request)
-        path.unlink(); path.write_text('kind,cost\nbuild,20.50\nrework,14.25\n')
+        path.unlink(); path.write_text('kind,cost\nbuild,20.50\nrework,14.25\n', encoding='utf-8')
         request['tables'].append({**request['tables'][0], 'table': 'SITE.WORK'})
         with self.assertRaisesRegex(ValueError, 'distinct'): self.run.prepare(request)
 
@@ -529,7 +530,7 @@ class SQLiteFlow(unittest.TestCase):
                 local_prepare.csv_text(path)
 
     def preparation(self):
-        (self.estate / 'work.csv').write_text('kind,cost,day\nbuild,20.50,2026-01-02\nrework,14.25,2026-01-03\n')
+        (self.estate / 'work.csv').write_text('kind,cost,day\nbuild,20.50,2026-01-02\nrework,14.25,2026-01-03\n', encoding='utf-8')
         result = self.run.survey(self.estate)
         source = next(s for s in result['sources'] if s['path'] == 'work.csv')
         (self.estate / 'prepared').mkdir(exist_ok=True)
@@ -549,7 +550,7 @@ class SQLiteFlow(unittest.TestCase):
         self.run.bind(result['database'], schema='site')
         answer = self.run.execute({'sql': 'SELECT SUM(cost) FROM site.work'})
         self.assertEqual(answer['rows'], [[34.75]])
-        self.assertEqual((self.estate / 'prepared/site.sqlite').stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.estate / 'prepared/site.sqlite').stat().st_mode & 0o777, PRIVATE)
 
     def test_preparation_never_replaces_existing_database_or_mixes_schemas(self):
         request = self.preparation()

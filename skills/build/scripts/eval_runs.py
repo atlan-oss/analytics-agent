@@ -79,7 +79,7 @@ def find_run(project: pathlib.Path, run=None) -> pathlib.Path:
         raise Blocked("This folder has no agent built with Analytics Agent, so there's nothing to test. "
                       "Open the folder that holds your agent, or ask me to build one.")
     if len(ready) > 1:
-        cases = [f"{r.relative_to(project)}: {purpose(r)}" for r in ready]
+        cases = [f"{r.relative_to(project).as_posix()}: {purpose(r)}" for r in ready]
         raise Blocked("This folder has more than one agent: " + "; ".join(cases) + ". Which one should I test?")
     return ready[0]
 

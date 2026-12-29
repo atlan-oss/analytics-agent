@@ -308,7 +308,7 @@ class OpenCsvTest(AskCase):
     def test_a_changed_file_must_be_opened_again(self):
         path = self.write("data.csv", "a\n1\n")
         self.good("open", path)
-        path.write_text("a\n1\n22\n")
+        path.write_text("a\n1\n22\n", encoding='utf-8')
         self.assertIn("changed", self.refuse("SELECT sum(a) FROM data")["error"])
         self.good("open", path)
         self.assertEqual([[23]], self.query("SELECT sum(a) FROM data")["rows"])
@@ -846,7 +846,7 @@ class StateTest(AskCase):
     def test_only_definitions_can_be_committed(self):
         self.open_csv("id\n1\n", "first.csv")
         self.good("definitions", "save", send={"name": "Crew", "meaning": "People", "sql": "SELECT 1"})
-        self.assertEqual("*\n!definitions.json\n", (self.state / ".gitignore").read_text())
+        self.assertEqual("*\n!definitions.json\n", (self.state / ".gitignore").read_text(encoding='utf-8'))
         if shutil.which("git"):
             subprocess.run(["git", "init", "-q", str(self.project)], check=True)
             seen = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=str(self.project),
@@ -858,26 +858,26 @@ class StateTest(AskCase):
     def test_leftovers_of_a_stopped_load_are_cleared(self):
         self.state.mkdir()
         for name, hours in (("old.unfinished", 2), ("new.unfinished", 0)):
-            (self.state / name).write_text("x")
+            (self.state / name).write_text("x", encoding='utf-8')
             os.utime(self.state / name, (time.time() - hours * 3600,) * 2)
         self.open_csv("id\n1\n", "first.csv")
         self.assertEqual(["new.unfinished"], [n for n in os.listdir(self.state) if n.endswith(".unfinished")])
 
     def test_a_persons_own_ignore_file_is_kept(self):
         self.state.mkdir()
-        (self.state / ".gitignore").write_text("mine\n")
+        (self.state / ".gitignore").write_text("mine\n", encoding='utf-8')
         self.open_csv("id\n1\n", "first.csv")
-        self.assertEqual("mine\n", (self.state / ".gitignore").read_text())
+        self.assertEqual("mine\n", (self.state / ".gitignore").read_text(encoding='utf-8'))
 
     def test_a_project_cannot_point_run_at_another_database(self):
         private = self.database("private.db")
         self.good("open", self.database())
-        saved = json.loads((self.state / "source.json").read_text())
+        saved = json.loads((self.state / "source.json").read_text(encoding='utf-8'))
         saved["files"][0]["path"] = str(private)
-        (self.state / "source.json").write_text(json.dumps(saved))
+        (self.state / "source.json").write_text(json.dumps(saved), encoding='utf-8')
         self.assertIn("Open it again", self.refuse("SELECT * FROM customers")["error"])
         for text in ("{}", "[]", "x", '{"kind": "sqlite", "files": []}', '{"kind": "csv", "files": [1]}'):
-            (self.state / "source.json").write_text(text)
+            (self.state / "source.json").write_text(text, encoding='utf-8')
             self.refuse("SELECT 1")
 
     def test_the_name_and_the_data_always_belong_together(self):
@@ -899,10 +899,10 @@ class StateTest(AskCase):
     def test_an_incomplete_record_is_made_again(self):
         path = self.database()
         self.good("open", path)
-        whole = json.loads((self.state / "source.json").read_text())
+        whole = json.loads((self.state / "source.json").read_text(encoding='utf-8'))
         for field in whole:
             with self.subTest(field):
-                (self.state / "source.json").write_text(json.dumps({k: v for k, v in whole.items() if k != field}))
+                (self.state / "source.json").write_text(json.dumps({k: v for k, v in whole.items() if k != field}), encoding='utf-8')
                 self.refuse("SELECT 1")
                 self.good("open", path)
                 self.query("SELECT 1")
@@ -1186,10 +1186,10 @@ class DefinitionsTest(AskCase):
     def test_a_damaged_file_is_reported_and_kept(self):
         self.good("definitions", "save", send=self.ACTIVE)
         for text in ("<<<<<<< HEAD", '{"definitions": [1]}', "[]", '{"definitions": [{"name": "a", "broken_down": ["b"]}]}'):
-            (self.state / "definitions.json").write_text(text)
+            (self.state / "definitions.json").write_text(text, encoding='utf-8')
             self.assertIn("definitions.json", self.bad("definitions", "list")["error"])
             self.bad("definitions", "save", send=self.ACTIVE)
-            self.assertEqual(text, (self.state / "definitions.json").read_text())
+            self.assertEqual(text, (self.state / "definitions.json").read_text(encoding='utf-8'))
 
 
 class SourceTest(unittest.TestCase):

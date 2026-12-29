@@ -89,7 +89,7 @@ class EvalFlow(unittest.TestCase):
         cap['measures']=[{**base,'source_id':f'm-{i}','name':f'Synthetic metric {i}'} for i in range(4)]
         self.mutate('dashboard_capture',capture=cap)
         state = self.service.load(self.job)
-        saved = json.loads((legacy_snapshot.ROOT / 'legacy-metrics-sqlite.json').read_text())[0]
+        saved = json.loads((legacy_snapshot.ROOT / 'legacy-metrics-sqlite.json').read_text(encoding='utf-8'))[0]
         for metric in state['metrics']:
             for key in ('definition', 'translation', 'runtime', 'readiness', 'validation'):
                 if key in saved:
@@ -118,7 +118,7 @@ class EvalFlow(unittest.TestCase):
         import dashboard
         context=Path(self.tmp.name).resolve()/'context'
         legacy_snapshot.context(self.service,self.job,context)
-        saved=json.loads((context/'metrics.json').read_text())
+        saved=json.loads((context/'metrics.json').read_text(encoding='utf-8'))
         self.assertEqual(len(saved),2)
         validation=saved[0]['definition']['extensions']['atlan_analytics']['dashboard_validation']
         self.assertEqual(validation['parity'],'unmeasured')

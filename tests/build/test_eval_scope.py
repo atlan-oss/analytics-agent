@@ -45,21 +45,21 @@ class ScopeTest(unittest.TestCase):
         (run / "engine").mkdir()
         (run / "interaction.json").write_text(json.dumps({
             "focus": "metric:Net Revenue",
-            "intent": {"domain": "Revenue", "purpose": "Build a revenue agent that answers why revenue fell by region"}}))
+            "intent": {"domain": "Revenue", "purpose": "Build a revenue agent that answers why revenue fell by region"}}), encoding='utf-8')
         cards = [("net-revenue", "Net Revenue", "Revenue after refunds"),
                  ("refund-rate", "Refund Rate", "Share of revenue refunded, which explains revenue falls"),
                  ("headcount", "Headcount", "People employed"),
                  ("region-mix", "Region Mix", "Revenue share by region")]
         (run / "context" / "metrics.json").write_text(json.dumps(
-            [{"name": n, "definition": {"source": {"entity": "s.orders"}}} for _, n, _ in cards]))
+            [{"name": n, "definition": {"source": {"entity": "s.orders"}}} for _, n, _ in cards]), encoding='utf-8')
         (run / "context" / "queries.json").write_text(json.dumps([
             query("tile-rev", "bi"), query("h-rev", "history", 40), query("h-rev2", "history", 3),
-            query("h-refund", "history", 5), query("h-head", "history", 90), query("h-mix", "history", 8)]))
+            query("h-refund", "history", 5), query("h-head", "history", 90), query("h-mix", "history", 8)]), encoding='utf-8')
         (run / "engine" / "metric_cards.json").write_text(json.dumps({
             "metrics": [{"metric_ref": r, "display_name": n, "description": d} for r, n, d in cards],
             "metric_refs_by_vq": {"tile-rev": ["net-revenue"], "h-rev": ["net-revenue"], "h-rev2": ["net-revenue"],
-                                  "h-refund": ["refund-rate"], "h-head": ["headcount"], "h-mix": ["region-mix"]}}))
-        (run / "run.json").write_text(json.dumps({"execution": {"kind": "sqlite", "path": "x.sqlite"}}))
+                                  "h-refund": ["refund-rate"], "h-head": ["headcount"], "h-mix": ["region-mix"]}}), encoding='utf-8')
+        (run / "run.json").write_text(json.dumps({"execution": {"kind": "sqlite", "path": "x.sqlite"}}), encoding='utf-8')
         self.run, self.ev = run, self.tmp / "evals"
 
     def warehouse_run(self, root: str = ".atlan-analytics", name: str = "support-tickets") -> Path:
@@ -67,38 +67,38 @@ class ScopeTest(unittest.TestCase):
         run = self.tmp / root / name
         (run / "context").mkdir(parents=True)
         (run / "engine-v2").mkdir()
-        (run / "run.json").write_text(json.dumps({"engine_run": "engine-v2"}))
+        (run / "run.json").write_text(json.dumps({"engine_run": "engine-v2"}), encoding='utf-8')
         (run / "state.json").write_text(json.dumps({"warehouse": {"kind": "snowflake", "dialect": "snowflake",
-                                                                 "tool": "mcp__wh__sql_exec_tool"}}))
-        (run / "context" / "metrics.json").write_text(json.dumps([{"name": "Tickets", "definition": {"source": {"entity": "L.Z.TICKET"}}}]))
+                                                                 "tool": "mcp__wh__sql_exec_tool"}}), encoding='utf-8')
+        (run / "context" / "metrics.json").write_text(json.dumps([{"name": "Tickets", "definition": {"source": {"entity": "L.Z.TICKET"}}}]), encoding='utf-8')
         q = query("h-tix", "history", 7)
         q["definition"]["dialect"] = "snowflake"
-        (run / "context" / "queries.json").write_text(json.dumps([q]))
+        (run / "context" / "queries.json").write_text(json.dumps([q]), encoding='utf-8')
         (run / "engine-v2" / "metric_cards.json").write_text(json.dumps({
             "metrics": [{"metric_ref": "tickets", "display_name": "Tickets", "description": "Support tickets created"}],
-            "metric_refs_by_vq": {"h-tix": ["tickets"]}}))
+            "metric_refs_by_vq": {"h-tix": ["tickets"]}}), encoding='utf-8')
         return run
 
     def scope(self, *args) -> dict:
-        out = subprocess.run([sys.executable, str(SCOPE), *args], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, str(SCOPE), *args], capture_output=True, text=True, encoding='utf-8')
         return json.loads(out.stdout)
 
     def acc(self, *args) -> dict:
-        out = subprocess.run([sys.executable, str(ACC), *args], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, str(ACC), *args], capture_output=True, text=True, encoding='utf-8')
         return json.loads(out.stdout)
 
     def check(self, *args) -> dict:
-        out = subprocess.run([sys.executable, str(CHECK), *args], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, str(CHECK), *args], capture_output=True, text=True, encoding='utf-8')
         return json.loads(out.stdout)
 
     def test_fixes_are_checked_before_they_are_written(self):
         ev = self.tmp / "ev"
         (ev / "eval").mkdir(parents=True)
-        (ev / "eval" / "cases.jsonl").write_text(json.dumps({"case_id": "q1"}) + "\n")
+        (ev / "eval" / "cases.jsonl").write_text(json.dumps({"case_id": "q1"}) + "\n", encoding='utf-8')
         good = [{"misses": ["q1"], "why": "Different filter", "metric": "M", "rule_now": "all rows",
                  "rule_proposed": "closed rows", "changes": [{"path": "source.sql", "value": "x"}]},
                 {"misses": ["q1"], "why": "Question asks the opposite", "kind": "redraft"}]
-        (self.tmp / "f.json").write_text(json.dumps(good))
+        (self.tmp / "f.json").write_text(json.dumps(good), encoding='utf-8')
         out = self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))
         self.assertEqual((out["fixes"], out["recommended"]), (2, "M"))
         hosted = self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"), "--workspace", "Team space")
@@ -106,7 +106,7 @@ class ScopeTest(unittest.TestCase):
         self.assertNotIn("Team space", hosted["ask"]["options"][1]["description"])  # local redraft
         for bad in ([{**good[0], "misses": ["q9"]}], [{"misses": ["q1"], "why": "Different rule", "kind": "redraft"}], [{**good[0], "changes": [{"path": "version", "value": 2}]}],
                     [{**good[0], "rule_now": ""}]):
-            (self.tmp / "f.json").write_text(json.dumps(bad))
+            (self.tmp / "f.json").write_text(json.dumps(bad), encoding='utf-8')
             self.assertEqual(self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))["status"], "BLOCKED")
 
     def test_the_fixes_card_names_each_miss_by_its_number_and_question(self):
@@ -115,13 +115,13 @@ class ScopeTest(unittest.TestCase):
         ev = self.tmp / "ev"
         (ev / "eval").mkdir(parents=True)
         (ev / "work").mkdir()
-        (ev / "eval" / "cases.jsonl").write_text("".join(json.dumps({"case_id": c}) + "\n" for c in ("mined-01", "mined-02")))
+        (ev / "eval" / "cases.jsonl").write_text("".join(json.dumps({"case_id": c}) + "\n" for c in ("mined-01", "mined-02")), encoding='utf-8')
         (ev / "work" / "spec.json").write_text(json.dumps({"records": [
-            {"id": "mined-01", "question": "What did labour cost?"}, {"id": "mined-02", "question": "How busy were the crews?"}]}))
+            {"id": "mined-01", "question": "What did labour cost?"}, {"id": "mined-02", "question": "How busy were the crews?"}]}), encoding='utf-8')
         (self.tmp / "f.json").write_text(json.dumps([{
             "misses": ["mined-02"], "why": "The question asks per crew member.", "metric": "Billable Utilisation",
             "rule_now": "Answered as one overall figure.", "rule_proposed": "When the question is about crews, answer per crew member.",
-            "changes": [{"path": "description", "value": "x"}]}]))
+            "changes": [{"path": "description", "value": "x"}]}]), encoding='utf-8')
         ask = self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))["ask"]
         self.assertEqual(ask["text"], 'Miss 2, "How busy were the crews?": The question asks per crew member. '
                                       "Now: Answered as one overall figure. Proposed: When the question is about crews, "
@@ -135,41 +135,41 @@ class ScopeTest(unittest.TestCase):
         # A desktop run fixed waste rate's total row, and billable time missed the same way in the retest.
         ev = self.tmp / "ev"
         (ev / "eval").mkdir(parents=True)
-        (ev / "eval" / "cases.jsonl").write_text(json.dumps({"case_id": "q1"}) + "\n" + json.dumps({"case_id": "q2"}) + "\n")
+        (ev / "eval" / "cases.jsonl").write_text(json.dumps({"case_id": "q1"}) + "\n" + json.dumps({"case_id": "q2"}) + "\n", encoding='utf-8')
         first = [{"misses": ["q1"], "why": "Added a total row", "metric": "Waste rate", "rule_now": "no rule on totals",
                   "rule_proposed": "no total row", "changes": [{"path": "description", "value": "Waste. No total row."}]}]
-        (self.tmp / "f.json").write_text(json.dumps(first))
+        (self.tmp / "f.json").write_text(json.dumps(first), encoding='utf-8')
         self.assertEqual(self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))["status"], "ok")
         shared = [{"kind": "shared", "misses": ["q2"], "why": "Added a total row, as waste rate did before its fix",
                    "rule_now": "each metric says nothing about totals",
                    "rule_proposed": "a breakdown returns one row per group, with no total row unless the question asks for one",
                    "metrics": [{"metric": "Billable time", "changes": [{"path": "description", "value": "Billable. No total row."}]},
                                {"metric": "Rework cost", "changes": [{"path": "description", "value": "Rework. No total row."}]}]}]
-        (self.tmp / "f.json").write_text(json.dumps(shared))
+        (self.tmp / "f.json").write_text(json.dumps(shared), encoding='utf-8')
         out = self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))
         self.assertEqual((out["status"], out["recommended"]), ("ok", "Billable time and 1 more"))
-        history = [json.loads(l) for l in (ev / "fixes-history.jsonl").read_text().splitlines()]
+        history = [json.loads(l) for l in (ev / "fixes-history.jsonl").read_text(encoding='utf-8').splitlines()]
         self.assertEqual(history[-1]["fixes"], [dict(f, kind="metric") for f in first], "the earlier round's fixes are kept to compare a new miss with")
         # Audit #14 (2026-12-03): the same fixes written again (a resumed session) are no new round.
         self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))
-        self.assertEqual(len((ev / "fixes-history.jsonl").read_text().splitlines()), len(history))
-        self.assertEqual(json.loads((ev / "fixes-ask.json").read_text())["question"], "Which fixes should I apply?")
+        self.assertEqual(len((ev / "fixes-history.jsonl").read_text(encoding='utf-8').splitlines()), len(history))
+        self.assertEqual(json.loads((ev / "fixes-ask.json").read_text(encoding='utf-8'))["question"], "Which fixes should I apply?")
         # Validation of the earlier review (2026-12-03): ACC fixes named no way on.
         self.assertIn("apply only the fixes picked", self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))["next"]["say"])
         for bad in ([{**shared[0], "metrics": shared[0]["metrics"][:1]}], [{**shared[0], "rule_proposed": ""}],
                     [{**shared[0], "metrics": [{"metric": "Billable time", "changes": []}, shared[0]["metrics"][1]]}]):
-            (self.tmp / "f.json").write_text(json.dumps(bad))
+            (self.tmp / "f.json").write_text(json.dumps(bad), encoding='utf-8')
             self.assertEqual(self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))["status"], "BLOCKED")
 
     def test_version_reads_a_shared_fix_for_its_metric(self) -> None:
         ev, run = self.tmp / "ev", self.tmp / "run"
         (run / "context").mkdir(parents=True)
         (run / "context" / "metrics.json").write_text(json.dumps([{"name": "Rework cost", "description": "Old.",
-                                                                    "definition": {"version": 1}}]))
+                                                                    "definition": {"version": 1}}]), encoding='utf-8')
         ev.mkdir()
         (ev / "fixes.json").write_text(json.dumps([{"kind": "shared", "misses": ["q2"], "metrics": [
             {"metric": "Billable time", "changes": [{"path": "description", "value": "Billable. No total row."}]},
-            {"metric": "Rework cost", "changes": [{"path": "description", "value": "Rework. No total row."}]}]}]))
+            {"metric": "Rework cost", "changes": [{"path": "description", "value": "Rework. No total row."}]}]}]), encoding='utf-8')
         out = self.acc("version", "--evals", str(ev), "--run", str(run), "--metric", "Rework cost", "--head-version", "1")
         self.assertEqual((out["version"], out["metadata"]["description"]), (2, "Rework. No total row."))
 
@@ -180,7 +180,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(res["run"], str(self.run))
         self.assertNotIn("runtime", res)
         self.assertIn(str(self.ev / "work"), res["evalgen"])
-        rows = [json.loads(l) for l in (self.ev / "src" / "pool.jsonl").read_text().splitlines()]
+        rows = [json.loads(l) for l in (self.ev / "src" / "pool.jsonl").read_text(encoding='utf-8').splitlines()]
         self.assertEqual({r["id"]: r["exec"] for r in rows}["h-head"], 90)
 
     def test_pick_takes_the_focus_metric_first_then_the_metrics_nearest_the_use_case(self) -> None:
@@ -189,10 +189,10 @@ class ScopeTest(unittest.TestCase):
         (work / "prompts").mkdir(parents=True)
         cands = [{"id": f"m{i}", "query_id": vq, "scores": {"x": 0.5}} for i, vq in
                  enumerate(["h-head", "h-rev2", "tile-rev", "h-refund", "h-rev", "h-mix"])]
-        (work / "candidates.json").write_text(json.dumps(cands))
-        (work / "answers.json").write_text(json.dumps({c["id"]: {} for c in cands}))
+        (work / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
+        (work / "answers.json").write_text(json.dumps({c["id"]: {} for c in cands}), encoding='utf-8')
         for c in cands:
-            (work / "prompts" / f"{c['id']}.txt").write_text("p")
+            (work / "prompts" / f"{c['id']}.txt").write_text("p", encoding='utf-8')
         res = self.scope("pick", "--gen", str(self.ev), "--limit", "4", "--spare", "0")
         picked = [(s["metric"], s["from"]) for s in res["selection"]]
         # Two on the focus metric (its tile, then the most-run query), then breadth by relevance:
@@ -200,14 +200,14 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(picked, [("Net Revenue", "dashboard tile"), ("Net Revenue", "past query, used 40 times"),
                                   ("Region Mix", "past query, used 8 times"), ("Refund Rate", "past query, used 5 times")])
         self.assertEqual(len(list((work / "prompts").glob("*.txt"))), 4)
-        self.assertEqual(len(json.loads((work / "answers.json").read_text())), 4)
+        self.assertEqual(len(json.loads((work / "answers.json").read_text(encoding='utf-8'))), 4)
 
     def test_pick_fills_a_short_set_with_past_queries_no_metric_computes(self) -> None:
         self.ev = Path(self.scope("inputs", "--project", str(self.tmp))["gen"])
         work = self.ev / "work"
         work.mkdir(parents=True, exist_ok=True)
         cands = [{"id": "m0", "query_id": "h-rev", "scores": {}}, {"id": "m1", "query_id": "h-adhoc", "scores": {}}]
-        (work / "candidates.json").write_text(json.dumps(cands))
+        (work / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
         res = self.scope("pick", "--gen", str(self.ev))
         self.assertEqual([(s["id"], s["metric"]) for s in res["selection"]], [("m0", "Net Revenue"), ("m1", "")])
         self.assertEqual((res["picked"], res["metrics_covered"], res["no_metric"]), (2, 1, 1))
@@ -223,7 +223,7 @@ class ScopeTest(unittest.TestCase):
                  {"id": "m4", "query_id": "h-mix", "sql": "select count(distinct id) from s.orders"},
                  {"id": "m5", "query_id": "h-mix", "sql": "select count(*) as failures, count(*) <> 0 as should_warn from (select 1)"},
                  {"id": "m6", "query_id": "h-mix", "sql": "select 'orders' as tbl, max(_LOADED_AT) as latest from s.orders"}]
-        (work / "candidates.json").write_text(json.dumps(cands))
+        (work / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
         res = self.scope("pick", "--gen", str(self.ev), "--limit", "2", "--spare", "1")
         self.assertEqual({s["id"]: s["why"] for s in res["skipped"]},
                          {"m1": "lists records, with no total or count", "m2": "a test query that returns nothing",
@@ -234,26 +234,26 @@ class ScopeTest(unittest.TestCase):
         # The draft found the first question unanswerable: the spare takes its place, in pick order.
         (work / "spec.json").write_text(json.dumps({"records": [
             {"id": i, "question": f"q {i}", "golden_sql": "select 1",
-             "review_status": "rejected" if i == picked[0] else "approved"} for i in picked]}))
+             "review_status": "rejected" if i == picked[0] else "approved"} for i in picked]}), encoding='utf-8')
         out = self.scope("emit", "--gen", str(self.ev), "--name", "spares")
-        rows = [json.loads(l)["id"] for l in Path(out["set"]).read_text().splitlines()]
+        rows = [json.loads(l)["id"] for l in Path(out["set"]).read_text(encoding='utf-8').splitlines()]
         self.assertEqual((rows, out["spares_unused"]), (picked[1:], 0))
         # A pick that outgrows the draft slots an earlier pick left is refused, not drafted short.
-        (work / "candidates.json").write_text(json.dumps(cands))
-        (work / "answers.json").write_text(json.dumps({"m0": {}}))
+        (work / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
+        (work / "answers.json").write_text(json.dumps({"m0": {}}), encoding='utf-8')
         self.assertEqual(self.scope("pick", "--gen", str(self.ev), "--limit", "2", "--spare", "0")["status"], "BLOCKED")
 
     def mix_gen(self) -> Path:
         """A drafting folder whose pool holds two hard splits, easy questions on three tables and rule questions."""
         gen = Path(self.scope("inputs", "--project", str(self.tmp))["gen"])
-        scope = json.loads((gen / "scope.json").read_text())
+        scope = json.loads((gen / "scope.json").read_text(encoding='utf-8'))
         for vq in ("s-1", "s-2"):
             scope["pool"][vq] = {"source": "split", "metrics": [], "runs": 3, "tile": None, "contests": {
                 "metric": "net-revenue" if vq == "s-1" else "refund-rate", "kind": "breakdown", "asked": ["channel"],
                 "defined": [], "why": "it splits the metric by channel"}}
         for vq in ("u-1", "u-2", "u-3", "u-4", "u-5"):
             scope["pool"][vq] = {"source": "unkept", "metrics": [], "runs": int(vq[-1]), "tile": None}
-        (gen / "scope.json").write_text(json.dumps(scope))
+        (gen / "scope.json").write_text(json.dumps(scope), encoding='utf-8')
         rule = "SELECT SUM(CASE WHEN state <> 'void' THEN amount END) / SUM(amount) FROM s.orders"
         cands = [{"id": "h1", "query_id": "s-1", "sql": "SELECT channel, SUM(amount) FROM s.orders GROUP BY channel"},
                  {"id": "h2", "query_id": "s-2", "sql": "SELECT channel, SUM(refunded) FROM s.orders GROUP BY channel"},
@@ -266,7 +266,7 @@ class ScopeTest(unittest.TestCase):
                  {"id": "r3", "query_id": "h-refund", "sql": rule}, {"id": "r4", "query_id": "h-mix", "sql": rule},
                  {"id": "r5", "query_id": "h-head", "sql": "SELECT COUNT(*) FROM s.staff"}]   # easy, though a metric's
         (gen / "work").mkdir(parents=True, exist_ok=True)
-        (gen / "work" / "candidates.json").write_text(json.dumps(cands))
+        (gen / "work" / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
         return gen
 
     def test_a_demo_pick_mixes_easy_rule_and_hard_questions(self) -> None:
@@ -283,9 +283,9 @@ class ScopeTest(unittest.TestCase):
         self.assertNotIn("r5", cls, "a metric's question the column names answer is not a rule question")
         # The class rides on each set row.
         (gen / "work" / "spec.json").write_text(json.dumps({"records": [
-            {"id": i, "question": f"q {i}", "golden_sql": "select 1", "review_status": "approved"} for i in cls]}))
+            {"id": i, "question": f"q {i}", "golden_sql": "select 1", "review_status": "approved"} for i in cls]}), encoding='utf-8')
         out = self.scope("emit", "--gen", str(gen), "--name", "mix")
-        rows = {json.loads(l)["id"]: json.loads(l)["class"] for l in Path(out["set"]).read_text().splitlines()}
+        rows = {json.loads(l)["id"]: json.loads(l)["class"] for l in Path(out["set"]).read_text(encoding='utf-8').splitlines()}
         self.assertEqual(rows, cls)
 
     def test_a_short_class_is_filled_from_the_rule_questions(self) -> None:
@@ -297,7 +297,7 @@ class ScopeTest(unittest.TestCase):
         gen = self.mix_gen()
         res = self.scope("pick", "--gen", str(gen), "--limit", "8", "--spare", "0")
         self.assertFalse([s["id"] for s in res["selection"] if s["id"].startswith("e")], "own data: hard, then the metrics")
-        (self.tmp / ".atlan-analytics" / "demo-job.json").write_text(json.dumps({"flow": "flow.json", "run_dir": str(self.run)}))
+        (self.tmp / ".atlan-analytics" / "demo-job.json").write_text(json.dumps({"flow": "flow.json", "run_dir": str(self.run)}), encoding='utf-8')
         gen = self.mix_gen()
         res = self.scope("pick", "--gen", str(gen), "--limit", "8", "--spare", "0")
         self.assertEqual(res["classes"], {"easy": 3, "rule": 3, "hard": 2})
@@ -310,9 +310,9 @@ class ScopeTest(unittest.TestCase):
         work = self.ev / "work"
         work.mkdir(parents=True, exist_ok=True)
         cands = [{"id": "m0", "query_id": "h-rev", "scores": {}}, {"id": "m1", "query_id": "h-refund", "scores": {}}]
-        (work / "candidates.json").write_text(json.dumps(cands))
+        (work / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
         blank = {"question_natural": "", "question_spec": "", "decisions": [], "as_of": None, "answerable": True}
-        (work / "answers.json").write_text(json.dumps({"m0": blank, "m1": blank}))
+        (work / "answers.json").write_text(json.dumps({"m0": blank, "m1": blank}), encoding='utf-8')
         picked = self.scope("pick", "--gen", str(self.ev), "--spare", "0")
         self.assertIn(f"SCOPE wait --gen {self.ev} --wait 240", picked["next"])
         self.assertIn("ONE message", picked["next"])
@@ -325,7 +325,7 @@ class ScopeTest(unittest.TestCase):
         self.assertIn("not a turn", waiting["relay"])
         self.assertEqual((list(picked)[-1], list(waiting)[-1]), ("relay", "relay"), "the result's last line")
         (work / "answers.json").write_text(json.dumps({"m0": {**blank, "question_natural": "Total net revenue?"},
-                                                       "m1": {**blank, "answerable": False}}))
+                                                       "m1": {**blank, "answerable": False}}), encoding='utf-8')
         done = self.scope("wait", "--gen", str(self.ev), "--wait", "0")
         self.assertEqual((done["status"], done["drafted"]), ("done", 2))
         self.assertIn("evalgen.py\" --work ", done["next"])
@@ -335,7 +335,7 @@ class ScopeTest(unittest.TestCase):
         self.assertLess(scope.WAIT_MAX_S, 600, "under a host's ten-minute tool limit")
 
     def test_eval_generation_never_asks_for_a_foreground_helper(self) -> None:
-        skill = (SCOPE.parents[1] / "SKILL.md").read_text()
+        skill = (SCOPE.parents[1] / "SKILL.md").read_text(encoding='utf-8')
         self.assertNotIn("foreground", skill)
         self.assertIn("SCOPE wait", skill)
 
@@ -349,7 +349,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(seen, {"limit": 20, "focus": 2})
 
     def test_a_run_without_a_use_case_is_refused(self) -> None:
-        (self.run / "interaction.json").write_text("{}")
+        (self.run / "interaction.json").write_text("{}", encoding='utf-8')
         res = self.scope("inputs", "--project", str(self.tmp))
         self.assertEqual(res["status"], "BLOCKED")
 
@@ -358,15 +358,15 @@ class ScopeTest(unittest.TestCase):
         (gen / "work").mkdir(parents=True, exist_ok=True)
         (gen / "work" / "spec.json").write_text(json.dumps({"records": [
             {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "pending"},
-            {"id": "m2", "question": "Refund rate?", "golden_sql": "SELECT 2", "review_status": "rejected"}]}))
-        (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]))
+            {"id": "m2", "question": "Refund rate?", "golden_sql": "SELECT 2", "review_status": "rejected"}]}), encoding='utf-8')
+        (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]), encoding='utf-8')
         res = self.scope("emit", "--gen", str(gen), "--name", "Revenue check")
-        rows = [json.loads(l) for l in Path(res["set"]).read_text().splitlines()]
+        rows = [json.loads(l) for l in Path(res["set"]).read_text(encoding='utf-8').splitlines()]
         self.assertEqual(Path(res["set"]), self.tmp / ".atlan-analytics" / "evals" / "sets" / "revenue-check.jsonl")
         self.assertEqual(rows, [{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1",
                                  "tests": "Net Revenue", "from": "dashboard tile", "generated": True}])
         # The set's own ids, so the chip counts the set and not a rejected draft or an unused spare.
-        self.assertEqual(json.loads((gen / "work" / "emitted.json").read_text()), ["m1"])
+        self.assertEqual(json.loads((gen / "work" / "emitted.json").read_text(encoding='utf-8')), ["m1"])
         self.assertIn("1 test question", res["show_first"])
         # Written questions are an output: the chip comes with the result, and the side page lists them.
         self.assertIn("test question", res["show_first"])
@@ -378,8 +378,8 @@ class ScopeTest(unittest.TestCase):
         gen = Path(self.scope("inputs", "--project", str(self.tmp))["gen"])
         (gen / "work").mkdir(parents=True, exist_ok=True)
         (gen / "work" / "spec.json").write_text(json.dumps({"records": [
-            {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "approved"}]}))
-        (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]))
+            {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "approved"}]}), encoding='utf-8')
+        (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]), encoding='utf-8')
         res = self.scope("emit", "--gen", str(gen), "--name", "revenue")
         # One wording for the set's question: check's (audit #17, 2026-12-03).
         self.assertEqual(res["ask"], check.run_ask(1))
@@ -395,7 +395,7 @@ class ScopeTest(unittest.TestCase):
             self.assertFalse(load()["confirmed"], "written, and nobody said yes yet")
             self.assertTrue(self.scope("confirm", "--set", res["set"])["confirmed"])
             self.assertTrue(load()["confirmed"], "the yes given when it was written holds for its check")
-            Path(res["set"]).write_text(Path(res["set"]).read_text().replace("Total net revenue?", "Net revenue?"))
+            Path(res["set"]).write_text(Path(res["set"]).read_text(encoding='utf-8').replace("Total net revenue?", "Net revenue?"), encoding='utf-8')
             self.assertFalse(load()["confirmed"], "a rewritten set is asked about again")
         finally:
             check.gold_local, check.stage = real_gold, real_stage
@@ -403,16 +403,16 @@ class ScopeTest(unittest.TestCase):
     def test_ready_turns_any_set_file_into_an_approved_spec_to_save(self) -> None:
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         sets.mkdir(parents=True)
-        (sets / "finance.jsonl").write_text('{"id": "f1", "question": "Q?", "sql": "SELECT 1", "from": "dashboard tile"}\n')
+        (sets / "finance.jsonl").write_text('{"id": "f1", "question": "Q?", "sql": "SELECT 1", "from": "dashboard tile"}\n', encoding='utf-8')
         res = self.scope("ready", "--set", str(sets / "finance.jsonl"))
-        spec = json.loads((Path(res["dir"]) / "work" / "spec.json").read_text())
+        spec = json.loads((Path(res["dir"]) / "work" / "spec.json").read_text(encoding='utf-8'))
         self.assertEqual((res["slug"], [(r["id"], r["review_status"]) for r in spec["records"]]), ("finance", [("f1", "approved")]))
 
     def test_ready_reuses_the_same_set_without_losing_pending_calls_or_workspace(self) -> None:
         src = self.tmp / "sets" / "finance.jsonl"
         src.parent.mkdir()
         row = {"id": "f1", "question": "Q?", "sql": "SELECT 1", "from": "dashboard tile"}
-        src.write_text(json.dumps(row))
+        src.write_text(json.dumps(row), encoding='utf-8')
         prepared = self.scope("ready", "--set", src)
         ev = Path(prepared["dir"])
         init = ("init", "--dir", ev, "--slug", prepared["slug"], "--workspace-id")
@@ -431,10 +431,10 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.harness(*send, "workspace_two", "--resend")["status"], "BLOCKED")
         self.assertEqual(self.harness(*send, "workspace_one", "--resend")["calls"], pending["calls"])
         for change in ({"sql": "SELECT 2"}, {"question": "New Q?"}, {"from": "history"}):
-            src.write_text(json.dumps(row | change))
+            src.write_text(json.dumps(row | change), encoding='utf-8')
             self.assertEqual(self.scope("ready", "--set", src)["status"], "BLOCKED")
         other = src.with_name("finance-new.jsonl")
-        other.write_text(src.read_text())
+        other.write_text(src.read_text(encoding='utf-8'), encoding='utf-8')
         new = self.scope("ready", "--set", other)
         self.assertNotEqual(new["dir"], prepared["dir"])
         self.assertEqual(self.harness("init", "--dir", new["dir"], "--workspace-id", "workspace_two")["status"], "ok")
@@ -443,17 +443,17 @@ class ScopeTest(unittest.TestCase):
     def test_ready_refuses_an_unreadable_previous_save(self) -> None:
         src = self.tmp / "sets" / "finance.jsonl"
         src.parent.mkdir()
-        src.write_text('{"question": "Q?", "sql": "SELECT 1"}')
+        src.write_text('{"question": "Q?", "sql": "SELECT 1"}', encoding='utf-8')
         spec = Path(self.scope("ready", "--set", src)["dir"]) / "work" / "spec.json"
-        spec.write_text("incomplete")
+        spec.write_text("incomplete", encoding='utf-8')
         self.assertEqual(self.scope("ready", "--set", src)["status"], "BLOCKED")
-        self.assertEqual(spec.read_text(), "incomplete")
+        self.assertEqual(spec.read_text(encoding='utf-8'), "incomplete")
 
     def test_start_finds_the_run_and_the_sets_and_a_scored_set_gets_a_fresh_folder(self) -> None:
         (self.tmp / ".atlan-analytics" / "run_unbuilt").mkdir()  # location's fresh, empty run
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         sets.mkdir(parents=True)
-        (sets / "finance.jsonl").write_text('{"question": "Q?", "sql": "SELECT 1"}\n')
+        (sets / "finance.jsonl").write_text('{"question": "Q?", "sql": "SELECT 1"}\n', encoding='utf-8')
         res = self.check("start", "--project", str(self.tmp))
         self.assertEqual((res["run"], res["context_saved_to"], [(s["name"], s["questions"]) for s in res["sets"]]),
                          (str(self.run), None, [("finance", 1)]))
@@ -466,18 +466,18 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(demo["ask"]["options"][-1]["label"], "Write 8 new questions")
         self.assertTrue(demo["before_after"])
         self.assertIn("column names only", demo["ask"]["text"])
-        self.assertNotIn("--context-only", CHECK.read_text())  # no caller can leave the comparison out
-        (self.run / "context" / "published.json").write_text(json.dumps({"metric:yard:1": "metric_01x"}))
-        (self.run / "authorization.json").write_text(json.dumps({"workspace_id": "workspace_01saved"}))
+        self.assertNotIn("--context-only", CHECK.read_text(encoding='utf-8'))  # no caller can leave the comparison out
+        (self.run / "context" / "published.json").write_text(json.dumps({"metric:yard:1": "metric_01x"}), encoding='utf-8')
+        (self.run / "authorization.json").write_text(json.dumps({"workspace_id": "workspace_01saved"}), encoding='utf-8')
         self.assertEqual(self.check("start", "--project", str(self.tmp))["context_saved_to"], "workspace_01saved")
-        (self.run / "context" / "published.json").write_text(json.dumps({"metrics": {"Cost": "metric_01x"}}))
+        (self.run / "context" / "published.json").write_text(json.dumps({"metrics": {"Cost": "metric_01x"}}), encoding='utf-8')
         self.assertEqual(self.check("start", "--project", str(self.tmp))["context_saved_to"], "workspace_01saved")
         (self.run / "context" / "published.json").unlink()
         (self.run / "authorization.json").write_text(json.dumps({"workspace_id": "workspace_01plan",
-                                                                  "approved_plans": [{"plan_id": "p1"}]}))
+                                                                  "approved_plans": [{"plan_id": "p1"}]}), encoding='utf-8')
         self.assertEqual(self.check("start", "--project", str(self.tmp))["context_saved_to"], "workspace_01plan")
         (self.run / "authorization.json").unlink()
-        (self.run / "context" / "published-manual.json").write_text(json.dumps({"workspace_id": "workspace_01abc"}))
+        (self.run / "context" / "published-manual.json").write_text(json.dumps({"workspace_id": "workspace_01abc"}), encoding='utf-8')
         self.assertEqual(self.check("start", "--project", str(self.tmp))["context_saved_to"], "workspace_01abc")
         first = check.evals_dir(self.tmp, self.run)
         (first / "hillclimb").mkdir(parents=True)
@@ -489,10 +489,10 @@ class ScopeTest(unittest.TestCase):
         (run / "context" / "metrics.json").write_text(json.dumps([{"name": "Cost", "display_name": "Cost",
             "description": "Old.", "definition": {"version": 1, "formula": "SUM(a)", "examples": [{"sql": "SELECT\n1"}],
             "extensions": {"metrics_agent": {"commit": "c1", "card": {"source_id": "m:1", "gotchas": ["Note."],
-                                                                         "formula": "SUM(a)", "bi_definitions": [{"formula": "X = \"y\""}]}}}}}]))
+                                                                         "formula": "SUM(a)", "bi_definitions": [{"formula": "X = \"y\""}]}}}}}]), encoding='utf-8')
         ev.mkdir()
         (ev / "fixes.json").write_text(json.dumps([{"metric": "Cost", "misses": ["q1"], "changes": [
-            {"path": "formula", "value": "SUM(b)"}, {"path": "description", "value": "New."}]}]))
+            {"path": "formula", "value": "SUM(b)"}, {"path": "description", "value": "New."}]}]), encoding='utf-8')
         out = self.acc("version", "--evals", str(ev), "--run", str(run), "--metric", "Cost", "--head-version", "1")
         meta = out["metadata"]
         self.assertEqual((out["version"], meta["description"], meta["definition"]["formula"],
@@ -508,7 +508,7 @@ class ScopeTest(unittest.TestCase):
         ev = self.tmp / "ev"
         for v in ("baseline", "v1"):
             (ev / "hillclimb" / v).mkdir(parents=True)
-            (ev / "hillclimb" / v / "results.jsonl").write_text("{}\n")
+            (ev / "hillclimb" / v / "results.jsonl").write_text("{}\n", encoding='utf-8')
         scores = {"baseline": {"line": "71% accuracy: 5 of 7", "n": 7, "pct": 71},
                   "v1": {"line": "100% accuracy: 7 of 7", "n": 7, "pct": 100}}
         compared = []
@@ -567,7 +567,7 @@ class ScopeTest(unittest.TestCase):
                     got = acc.cmd_result(ns())
                     self.assertEqual((got["from"], got["to"], got["lines"]["fixed"]), (first_pct, last_pct, line))
             (ev / "state.json").write_text(json.dumps({"ids": {"agent_id": "agent_01a", "experiments": {
-                "baseline": "experiment_01b", "v1": "experiment_01c"}}}))
+                "baseline": "experiment_01b", "v1": "experiment_01c"}}}), encoding='utf-8')
             saved = acc.cmd_saved(__import__("argparse").Namespace(evals=str(ev), agent="job agent", workspace="WS",
                                                                      org="acme", origin="https://app.atlan.com",
                                                                      released=["Cost:2"], withdrawn=None))["text"]
@@ -580,13 +580,13 @@ class ScopeTest(unittest.TestCase):
             self.assertIn("  Cost version 2, withdrawn", withdrawn.splitlines())
             # Saved without an agent: the link is the last run's page, compared with the run before it.
             (ev / "state.json").write_text(json.dumps({"ids": {"experiments": {
-                "baseline": "experiment_01b", "v1": "experiment_01c"}}}))
+                "baseline": "experiment_01b", "v1": "experiment_01c"}}}), encoding='utf-8')
             bare = acc.cmd_saved(__import__("argparse").Namespace(evals=str(ev), agent="job agent", workspace="WS",
                                                                     org="acme", origin="https://app.atlan.com",
                                                                     released=None, withdrawn=None))["text"]
             self.assertEqual(bare.splitlines()[-1], "See the scores in Atlan Trident: "
                              "https://app.atlan.com/acme/registry/evals/experiments/experiment_01c?ws=all")
-            (ev / "state.json").write_text(json.dumps({"ids": {}}))
+            (ev / "state.json").write_text(json.dumps({"ids": {}}), encoding='utf-8')
             with self.assertRaises(acc.Blocked):
                 acc.cmd_saved(__import__("argparse").Namespace(evals=str(ev), agent="job agent", workspace="WS",
                                                                org="acme", origin="https://app.atlan.com",
@@ -596,13 +596,13 @@ class ScopeTest(unittest.TestCase):
         ev = self.tmp / ".atlan-analytics" / "evals" / "saved"
         ev.mkdir(parents=True)
         (ev / "state.json").write_text(json.dumps({"ids": {"agent_id": "agent_01a", "experiments": {
-            "baseline": "experiment_01b", "v1": "experiment_01c"}}}))
+            "baseline": "experiment_01b", "v1": "experiment_01c"}}}), encoding='utf-8')
         res = self.check("link", "--evals", str(ev), "--org", "acme")
         base = "https://app.atlan.com/acme/registry/evals/experiments/agent/agent_01a"
         self.assertEqual((res["runs"], res["last_run"]), (base + "?ws=all", base + "/experiment_01c?ws=all"))
         # Without an agent, the runs list under All runs and the last run has its own page.
         (ev / "state.json").write_text(json.dumps({"ids": {"experiments": {
-            "raw": "experiment_01a", "baseline": "experiment_01b"}}}))
+            "raw": "experiment_01a", "baseline": "experiment_01b"}}}), encoding='utf-8')
         res = self.check("link", "--evals", str(ev), "--org", "acme")
         base = "https://app.atlan.com/acme/registry/evals/experiments"
         self.assertEqual((res["runs"], res["last_run"]),
@@ -613,7 +613,7 @@ class ScopeTest(unittest.TestCase):
         sets.mkdir(parents=True)
         (sets / "finance.jsonl").write_text(
             '{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1", "tests": "Net Revenue", "note": "booked orders only"}\n'
-            '{"question": "Refund rate?", "sql": "SELECT nope"}\n')
+            '{"question": "Refund rate?", "sql": "SELECT nope"}\n', encoding='utf-8')
         staged = []
         real_gold, real_stage = check.gold_local, check.stage
         check.gold_local = lambda run, ev, recs: {"ran": [{"id": "m1", "rows": 1, "first": [9]}],
@@ -625,21 +625,21 @@ class ScopeTest(unittest.TestCase):
         finally:
             check.gold_local, check.stage = real_gold, real_stage
         ev = Path(res["evals"])
-        spec = json.loads((ev / "work" / "spec.json").read_text())
+        spec = json.loads((ev / "work" / "spec.json").read_text(encoding='utf-8'))
         self.assertEqual([(r["id"], r["review_status"]) for r in spec["records"]], [("m1", "approved")])
         self.assertEqual((res["questions"], res["dropped"][0]["id"], staged, res["generated"]), (1, "q2", ["finance"], False))
-        self.assertEqual(json.loads((ev / "work" / "selection.json").read_text())[0]["metric"], "Net Revenue")
+        self.assertEqual(json.loads((ev / "work" / "selection.json").read_text(encoding='utf-8'))[0]["metric"], "Net Revenue")
 
     def test_the_only_set_is_one_written_for_this_agent_so_it_loads_without_a_question(self) -> None:
         # "Check how accurate it is" was picked, then "Which questions?" offered the one set written for it (2026-11-26).
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         sets.mkdir(parents=True)
-        (sets / "revenue.jsonl").write_text('{"question": "Q?", "sql": "SELECT 1", "generated": true}\n')
+        (sets / "revenue.jsonl").write_text('{"question": "Q?", "sql": "SELECT 1", "generated": true}\n', encoding='utf-8')
         res = self.check("start", "--project", str(self.tmp))
         self.assertNotIn("ask", res)
         self.assertEqual((res["next"], res["load"]), ("load", str(sets / "revenue.jsonl")))
         # Beside a set the person brought, they choose.
-        (sets / "finance.jsonl").write_text('{"question": "Q?", "sql": "SELECT 1"}\n')
+        (sets / "finance.jsonl").write_text('{"question": "Q?", "sql": "SELECT 1"}\n', encoding='utf-8')
         self.assertIn("ask", self.check("start", "--project", str(self.tmp)))
 
     def test_written_questions_wait_for_the_persons_yes_and_a_picked_set_runs(self) -> None:
@@ -647,8 +647,8 @@ class ScopeTest(unittest.TestCase):
         # question never asked. A set the person brought and picked runs: the pick is the yes.
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         sets.mkdir(parents=True)
-        (sets / "revenue.jsonl").write_text('{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1", "generated": true}\n')
-        (sets / "finance.jsonl").write_text('{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1"}\n')
+        (sets / "revenue.jsonl").write_text('{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1", "generated": true}\n', encoding='utf-8')
+        (sets / "finance.jsonl").write_text('{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1"}\n', encoding='utf-8')
         import argparse
         real_gold, real_stage = check.gold_local, check.stage
         check.gold_local = lambda run, ev, recs: {"ran": [{"id": "m1", "rows": 1, "first": [9]}], "failed": []}
@@ -667,7 +667,7 @@ class ScopeTest(unittest.TestCase):
         """The toolkit's job in this working folder, holding this run, as the demo's job file records it."""
         (self.tmp / ".atlan-analytics").mkdir(parents=True, exist_ok=True)
         (self.tmp / ".atlan-analytics" / "demo-job.json").write_text(json.dumps(
-            {"name": "demo", "flow": "flow.json", "run_dir": str(self.run.resolve()), **fields}))
+            {"name": "demo", "flow": "flow.json", "run_dir": str(self.run.resolve()), **fields}), encoding='utf-8')
 
     def load_written(self, written: bool = True) -> dict:
         """CHECK load on a set written for this agent (or, not written, one the person brought), its known answer worked
@@ -675,7 +675,7 @@ class ScopeTest(unittest.TestCase):
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         sets.mkdir(parents=True, exist_ok=True)
         (sets / "revenue.jsonl").write_text('{"id": "m1", "question": "Total net revenue?", "sql": "SELECT 1"'
-                                            + (', "generated": true' if written else '') + '}\n')
+                                            + (', "generated": true' if written else '') + '}\n', encoding='utf-8')
         import argparse
         real = check.gold_local, check.stage, check.page_url
         check.gold_local = lambda run, ev, recs: {"ran": [{"id": "m1", "rows": 1, "first": [9]}], "failed": []}
@@ -699,8 +699,8 @@ class ScopeTest(unittest.TestCase):
         gen = Path(self.scope("inputs", "--project", str(self.tmp))["gen"])
         (gen / "work").mkdir(parents=True, exist_ok=True)
         (gen / "work" / "spec.json").write_text(json.dumps({"records": [
-            {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "approved"}]}))
-        (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]))
+            {"id": "m1", "question": "Total net revenue?", "golden_sql": "SELECT 1", "review_status": "approved"}]}), encoding='utf-8')
+        (gen / "work" / "selection.json").write_text(json.dumps([{"id": "m1", "metric": "Net Revenue", "from": "dashboard tile"}]), encoding='utf-8')
         self.job(flow=str(ROOT / "skills/demo/flow.json"), check_started=True)
         res = self.scope("emit", "--gen", str(gen), "--name", "revenue")
         self.assertEqual(res["status"], "ok")
@@ -766,7 +766,7 @@ class ScopeTest(unittest.TestCase):
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         sets.mkdir(parents=True, exist_ok=True)
         (sets / "revenue.jsonl").write_text("".join(json.dumps({"id": i, "question": f"Question {i}?", "sql": f"SELECT {n}",
-                                                                "generated": True}) + "\n" for n, i in enumerate("abc", 1)))
+                                                                "generated": True}) + "\n" for n, i in enumerate("abc", 1)), encoding='utf-8')
         flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow, check_started=True)
 
@@ -783,9 +783,9 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(self.check("edit", "--evals", ev, "--question", "1", "--text", "What was question a?")["status"], "ok")
             # Walk at 75db274a (2026-12-04): the wording comes on stdin, as every text the model copies does
             edited = subprocess.run([sys.executable, str(CHECK), "edit", "--evals", ev, "--question", "2", "--text", "-"],
-                                    input="What did $1,272.60 buy in question b?\n", capture_output=True, text=True)
+                                    input="What did $1,272.60 buy in question b?\n", capture_output=True, text=True, encoding='utf-8')
             self.assertEqual(json.loads(edited.stdout)["status"], "ok", edited.stdout)
-            self.assertIn("What did $1,272.60 buy in question b?", (Path(ev) / "work" / "spec.json").read_text())
+            self.assertIn("What did $1,272.60 buy in question b?", (Path(ev) / "work" / "spec.json").read_text(encoding='utf-8'))
             dropped = self.check("drop", "--evals", ev, "--questions", "3")
             self.assertEqual(dropped["questions"], 2)
             # Validation of the earlier review (2026-12-03): edit and drop named no way on.
@@ -820,19 +820,19 @@ class ScopeTest(unittest.TestCase):
         first = self.load_written()
         sets = self.tmp / ".atlan-analytics" / "evals" / "sets"
         (sets / "revenue.confirmed.json").write_text(json.dumps({"set_key": check.set_key(
-            sets / "revenue.jsonl", [json.loads(l) for l in (sets / "revenue.jsonl").read_text().splitlines()])}))
+            sets / "revenue.jsonl", [json.loads(l) for l in (sets / "revenue.jsonl").read_text(encoding='utf-8').splitlines()])}), encoding='utf-8')
         scored = Path(first["evals"]) / "hillclimb" / "baseline"
         scored.mkdir(parents=True)
         (scored / "results.jsonl").write_text(json.dumps({"prompt_id": "m1", "rep": 0, "prompt": "Total net revenue?", "tags": [],
                                                           "grade": {"pass": 1, "exec_ok": 1}, "class": "pass",
-                                                          "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n")
+                                                          "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n", encoding='utf-8')
         self.job(flow=flow, check_started=True)
         second = self.load_written()
         self.assertFalse(second["confirmed"])
         self.assertIn("demo.check.run_set", second["next"])
         labels = [o["label"] for o in self.check("show", "--evals", second["evals"])["ask"]["options"]]
         self.assertEqual(labels, ["Test it (Recommended)", "Edit the question", "Write 1 new question", "Skip for now"])
-        flow_options = {o["id"] for o in json.loads(Path(flow).read_text())["questions"]["demo.check.run_set"]["options"]}
+        flow_options = {o["id"] for o in json.loads(Path(flow).read_text(encoding='utf-8'))["questions"]["demo.check.run_set"]["options"]}
         self.assertIn("new", flow_options)
         self.assertTrue(self.load_written(written=False)["confirmed"], "a brought set still runs once picked")
 
@@ -843,7 +843,7 @@ class ScopeTest(unittest.TestCase):
         # command does not take.
         import re
         def flags(command):
-            out = subprocess.run([sys.executable, str(CHECK), command, "--help"], capture_output=True, text=True).stdout
+            out = subprocess.run([sys.executable, str(CHECK), command, "--help"], capture_output=True, text=True, encoding='utf-8').stdout
             return set(re.findall(r"--[a-z][a-z-]*", out))
         def side_views(value):
             if isinstance(value, dict):   # a result's side_view field: each instruction, as its own line read
@@ -946,7 +946,7 @@ class ScopeTest(unittest.TestCase):
         res = self.scope("inputs", "--project", str(self.tmp), "--run", str(wh), "--use-case", "Support agent: ticket volume")
         self.assertEqual((res["status"], res["pool"], res["dialect"], res["use_case"]["purpose"]),
                          ("ok", 1, "snowflake", "Support agent: ticket volume"))
-        scope = json.loads((Path(res["gen"]) / "scope.json").read_text())
+        scope = json.loads((Path(res["gen"]) / "scope.json").read_text(encoding='utf-8'))
         self.assertEqual(scope["pool"]["h-tix"]["metrics"], ["tickets"])
 
     def test_a_warehouse_set_accepts_only_its_assigned_result_files(self) -> None:
@@ -957,12 +957,12 @@ class ScopeTest(unittest.TestCase):
             '{"id": "a", "question": "How many tickets?", "sql": "select count(*) as n\\nfrom t;", "tests": "Tickets"}\n'
             '{"id": "b", "question": "How many open?", "sql": "select count(*) from t where open"}\n'
             '{"id": "c", "question": "By week?", "sql": "select wk, count(*) from t group by 1"}\n'
-            '{"id": "d", "question": "Reopens?", "sql": "select count(*) from reopens"}\n')
+            '{"id": "d", "question": "Reopens?", "sql": "select count(*) from reopens"}\n', encoding='utf-8')
         res = self.check("load", "--project", str(self.tmp), "--run", str(wh), "--file", str(sets / "support.jsonl"))
         self.assertEqual((res["status"], res["execution"]["via"], [p["id"] for p in res["pending"]]),
                          ("pending_gold", "host", ["a", "b", "c", "d"]))
         ev = Path(res["evals"])
-        self.assertEqual(Path(res["pending"][0]["sql_file"]).read_text(), "select count(*) as n\nfrom t;\n")
+        self.assertEqual(Path(res["pending"][0]["sql_file"]).read_text(encoding='utf-8'), "select count(*) as n\nfrom t;\n")
         self.assertFalse((ev / "work" / "spec.json").exists())
         snow = lambda cols, rows: json.dumps({"query_id": "q", "result_set": {  # noqa: E731
             **({"data": rows} if rows else {}),
@@ -970,13 +970,13 @@ class ScopeTest(unittest.TestCase):
                                   "rowType": [{"name": c} for c in cols]}}})
         inbox = [Path(p["result_file"]) for p in res["pending"]]
         inbox[0].parent.mkdir(parents=True, exist_ok=True)
-        inbox[0].write_text(snow(["N"], [["42"]]))
-        inbox[1].write_text(snow(["C"], []))
-        inbox[3].write_text(json.dumps({"error": "SQL compilation error"}))
+        inbox[0].write_text(snow(["N"], [["42"]]), encoding='utf-8')
+        inbox[1].write_text(snow(["C"], []), encoding='utf-8')
+        inbox[3].write_text(json.dumps({"error": "SQL compilation error"}), encoding='utf-8')
         stuck = self.check("gold", "--evals", str(ev))
         self.assertEqual(stuck["status"], "BLOCKED")
         self.assertIn("c:", stuck["reason"])
-        inbox[2].write_text(snow(["WK", "C"], [["w1", "3"], ["w2", "5"]]))
+        inbox[2].write_text(snow(["WK", "C"], [["w1", "3"], ["w2", "5"]]), encoding='utf-8')
         real_stage = check.stage
         check.stage = lambda ev, slug: None
         try:
@@ -986,10 +986,10 @@ class ScopeTest(unittest.TestCase):
             check.stage = real_stage
         self.assertEqual((done["status"], done["questions"], sorted((d["id"], d["why"]) for d in done["dropped"])),
                          ("ok", 2, [("b", "returned nothing"), ("d", "SQL compilation error")]))
-        gold = json.loads((ev / "eval" / "gold" / "a.json").read_text())
+        gold = json.loads((ev / "eval" / "gold" / "a.json").read_text(encoding='utf-8'))
         self.assertEqual((gold["columns"], gold["rows"], gold["source"]), (["N"], [["42"]], "file"))
-        self.assertEqual(json.loads((ev / "eval" / "gold" / "c.json").read_text())["rows"], [["w1", "3"], ["w2", "5"]])
-        self.assertEqual([r["id"] for r in json.loads((ev / "work" / "spec.json").read_text())["records"]], ["a", "c"])
+        self.assertEqual(json.loads((ev / "eval" / "gold" / "c.json").read_text(encoding='utf-8'))["rows"], [["w1", "3"], ["w2", "5"]])
+        self.assertEqual([r["id"] for r in json.loads((ev / "work" / "spec.json").read_text(encoding='utf-8'))["records"]], ["a", "c"])
         self.assertEqual(self.check("gold", "--evals", str(ev))["status"], "BLOCKED")  # already set up
 
     def test_snowflake_results_grade_only_when_complete(self) -> None:
@@ -1037,7 +1037,7 @@ class ScopeTest(unittest.TestCase):
             (vd / "results.jsonl").write_text("".join(json.dumps({
                 "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": p, "exec_ok": 1},
                 "class": "pass" if p else "wrong_result", "reason": "single value differs", "ts": "2026-11-16T10:00:00+00:00",
-                "isolation": "verified"}) + "\n" for i, p in passed.items()))
+                "isolation": "verified"}) + "\n" for i, p in passed.items()), encoding='utf-8')
             check.dump(vd / "results" / "c_rep0.agent.json", {"columns": ["m", "n"], "rows": [["June", 12]]})
         return ev
 
@@ -1050,7 +1050,7 @@ class ScopeTest(unittest.TestCase):
         raw = harness.Proj(str(ev)).vdir("raw")
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 0, "exec_ok": 1},
-            "class": "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
+            "class": "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"), encoding='utf-8')
         self.job(flow=str(ROOT / "skills/demo/flow.json"))
         res = self.acc("result", "--evals", str(ev))
         self.assertEqual((res["next"]["kind"], res["next"]["run"]), ("question", "demo.check.score"))
@@ -1059,13 +1059,13 @@ class ScopeTest(unittest.TestCase):
         self.assertIn(res["misses_text"], res["score_text"])
         self.assertTrue(res["score_text"].endswith(res["reply_line"]))
         self.assertEqual(res["source"], "", "a set the person brought says nothing of where it came from")
-        spec = json.loads((ev / "work" / "spec.json").read_text())
-        (ev / "work" / "spec.json").write_text(json.dumps({**spec, "generated": True}))
+        spec = json.loads((ev / "work" / "spec.json").read_text(encoding='utf-8'))
+        (ev / "work" / "spec.json").write_text(json.dumps({**spec, "generated": True}), encoding='utf-8')
         self.assertEqual(self.acc("result", "--evals", str(ev))["source"], __import__("accuracy").SOURCE,
                          "a written set says so without a flag")
         v1 = harness.Proj(str(ev)).vdir("v1")
-        (v1 / "results.jsonl").write_text((v1 / "results.jsonl").read_text().replace('"pass": 0', '"pass": 1')
-                                          .replace('"wrong_result"', '"pass"'))
+        (v1 / "results.jsonl").write_text((v1 / "results.jsonl").read_text(encoding='utf-8').replace('"pass": 0', '"pass": 1')
+                                          .replace('"wrong_result"', '"pass"'), encoding='utf-8')
         right = self.acc("result", "--evals", str(ev))
         self.assertEqual((right["next"]["run"], right["misses_text"], right["reply_line"]), ("demo.check.after_score", "", ""))
         (self.tmp / ".atlan-analytics" / "demo-job.json").unlink()
@@ -1080,12 +1080,12 @@ class ScopeTest(unittest.TestCase):
         raw = harness.Proj(str(ev)).vdir("raw")
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 0, "exec_ok": 1},
-            "class": "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
+            "class": "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"), encoding='utf-8')
         flow = str(ROOT / "skills/demo/flow.json")
         self.job(flow=flow)
         first = self.acc("result", "--evals", str(ev))
         self.assertEqual(first["next"]["run"], "demo.check.score")
-        self.assertEqual(json.loads((ev / "result.json").read_text())["text"], first["text"], "the result is kept as a file")
+        self.assertEqual(json.loads((ev / "result.json").read_text(encoding='utf-8'))["text"], first["text"], "the result is kept as a file")
         # The score card asks with buttons (2026-12-07): its lines carry no "Reply fix" line.
         self.assertTrue(first["score_lines"].startswith(first["text"]))
         self.assertNotIn("Reply", first["score_lines"])
@@ -1100,7 +1100,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.acc("result", "--evals", str(ev))["next"]["run"], "job state")
 
     def harness(self, *args) -> dict:
-        out = subprocess.run([sys.executable, str(check.HARNESS), *args], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, str(check.HARNESS), *args], capture_output=True, text=True, encoding='utf-8')
         return json.loads(out.stdout)
 
     def test_check_and_retests_cannot_reuse_receipts_in_another_workspace(self) -> None:
@@ -1155,14 +1155,14 @@ class ScopeTest(unittest.TestCase):
         # no metric is named; a list reads as its size and first row, never its column names.
         sys.path.insert(0, str(check.BUILD))
         ev = self.scored_check()
-        spec = json.loads((ev / "work" / "spec.json").read_text())
+        spec = json.loads((ev / "work" / "spec.json").read_text(encoding='utf-8'))
         check.dump(ev / "work" / "spec.json", {**spec, "name": "demo-check"})
         vd = ev / "hillclimb" / "v1"
         check.dump(vd / "results" / "c_rep0.agent.json", {"columns": ["project_id", "waste"],
                                                           "rows": [["P01", 0.0429], ["P02", 0.01], ["P03", 0.2]]})
         check.dump(vd / "results" / "c_rep0.gold.json", {"columns": ["PROJECT_NAME", "GROSS_MARGIN"],
                                                          "rows": [["Buttercup Vale Bus Shelter", 8512], ["Hammerton", 1]]})
-        (ev / "why.json").write_text(json.dumps({"c": {"why": "Unknown term", "detail": "Offcut is the team's word."}}))
+        (ev / "why.json").write_text(json.dumps({"c": {"why": "Unknown term", "detail": "Offcut is the team's word."}}), encoding='utf-8')
         text = self.harness("report", "--dir", str(ev), "--why", "why.json")["misses_text"]
         self.assertIn("Term it didn't know (1)", text)
         self.assertIn("Expected 2 rows, the first June, 10. Got 3 rows, the first P01, 0.0429.", text)
@@ -1173,7 +1173,7 @@ class ScopeTest(unittest.TestCase):
     def test_every_run_gets_the_same_report_naming_the_run_it_is_compared_with(self) -> None:
         sys.path.insert(0, str(check.BUILD))
         ev = self.scored_check()
-        (ev / "why.json").write_text(json.dumps({"c": {"why": "Different filter", "detail": "It counted another month."}}))
+        (ev / "why.json").write_text(json.dumps({"c": {"why": "Different filter", "detail": "It counted another month."}}), encoding='utf-8')
         rep = self.harness("report", "--dir", str(ev), "--why", "why.json")
         text = rep["report"]
         self.assertIn("test 2 of 2", text)
@@ -1206,24 +1206,24 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.check("drop", "--evals", str(ev), "--questions", "1,2,3")["status"], "BLOCKED")
         res = self.check("drop", "--evals", str(ev), "--questions", "2")
         self.assertEqual((res["questions"], res["dropped"]), (2, ["b"]))
-        self.assertEqual([json.loads(l)["case_id"] for l in (ev / "eval" / "cases.jsonl").read_text().splitlines()], ["a", "c"])
+        self.assertEqual([json.loads(l)["case_id"] for l in (ev / "eval" / "cases.jsonl").read_text(encoding='utf-8').splitlines()], ["a", "c"])
         self.assertFalse((ev / "eval" / "gold" / "b.json").exists())
-        self.assertEqual([s["id"] for s in json.loads((ev / "work" / "selection.json").read_text())], ["a", "c"])
+        self.assertEqual([s["id"] for s in json.loads((ev / "work" / "selection.json").read_text(encoding='utf-8'))], ["a", "c"])
 
     def test_a_fix_never_ties_a_moving_period_to_a_date(self) -> None:
         ev = self.tmp / "ev"
         (ev / "eval").mkdir(parents=True)
-        (ev / "eval" / "cases.jsonl").write_text(json.dumps({"case_id": "q1"}) + "\n")
+        (ev / "eval" / "cases.jsonl").write_text(json.dumps({"case_id": "q1"}) + "\n", encoding='utf-8')
         fix = {"misses": ["q1"], "why": "Different filter", "metric": "CSAT", "rule_now": "no period named",
                "changes": [{"path": "description", "value": "x"}]}
         for rule, status in (("last quarter means Q2 2026", "BLOCKED"), ("this month is read as 2026-07", "BLOCKED"),
                              ("also called the support satisfaction score", "ok"),
                              ("counts tickets created in the last 30 days", "ok")):
-            (self.tmp / "f.json").write_text(json.dumps([{**fix, "rule_proposed": rule}]))
+            (self.tmp / "f.json").write_text(json.dumps([{**fix, "rule_proposed": rule}]), encoding='utf-8')
             out = self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))
             self.assertEqual(out["status"], status, rule)
         (self.tmp / "f.json").write_text(json.dumps([{"misses": ["q1"], "kind": "redraft",
-                                                       "why": "The question names a relative period its SQL fixes"}]))
+                                                       "why": "The question names a relative period its SQL fixes"}]), encoding='utf-8')
         self.assertEqual(self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))["status"], "ok")
 
     def test_the_generated_note_says_what_the_score_does_and_does_not_show(self) -> None:
@@ -1252,7 +1252,7 @@ class ScopeTest(unittest.TestCase):
         sets = ev.parent / "sets"
         sets.mkdir(parents=True, exist_ok=True)
         (sets / "finance.jsonl").write_text("".join(json.dumps({"id": i, "question": f"Question {i}?", "sql": "SELECT 1"}) + "\n"
-                                                    for i in "abc"))
+                                                    for i in "abc"), encoding='utf-8')
         self.assertEqual(self.check("edit", "--evals", str(ev), "--question", "2", "--text", "New?")["status"], "BLOCKED")
         import shutil
         shutil.rmtree(ev / "hillclimb")
@@ -1262,12 +1262,12 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual((res["question"], res["id"], res["to"]), (2, "b", "What was net revenue in June 2026?"))
         # Validation of the earlier review (2026-12-04): a reword keeps the trusted SQL, so its meaning must stay; the
         # Edit relay and the edit's result both say so, and name the drop for a change of meaning.
-        for said in (res["next"], check.ASK_NOW, json.dumps(json.loads(FLOW.read_text())["questions"]["demo.check.run_set"])):
+        for said in (res["next"], check.ASK_NOW, json.dumps(json.loads(FLOW.read_text(encoding='utf-8'))["questions"]["demo.check.run_set"])):
             self.assertIn("keeps the question's meaning", said)
             self.assertIn("CHECK drop", said)
-        cases = [json.loads(l) for l in (ev / "eval" / "cases.jsonl").read_text().splitlines()]
+        cases = [json.loads(l) for l in (ev / "eval" / "cases.jsonl").read_text(encoding='utf-8').splitlines()]
         self.assertEqual(cases[1]["question"], "What was net revenue in June 2026?")
-        self.assertEqual(json.loads((sets / "finance.jsonl").read_text().splitlines()[1])["question"],
+        self.assertEqual(json.loads((sets / "finance.jsonl").read_text(encoding='utf-8').splitlines()[1])["question"],
                          "What was net revenue in June 2026?")
         self.assertIn("What was net revenue in June 2026?", self.check("show", "--evals", str(ev))["table"])
 
@@ -1289,13 +1289,13 @@ class ScopeTest(unittest.TestCase):
                          [("Check your test questions", "completed"), ("Run your agent on each question", "in_progress")])
         (self.tmp / "f.json").write_text(json.dumps([{"misses": ["b"], "why": "Different filter", "metric": "Net Revenue",
                                                       "rule_now": "all", "rule_proposed": "closed",
-                                                      "changes": [{"path": "source.sql", "value": "x"}]}]))
+                                                      "changes": [{"path": "source.sql", "value": "x"}]}]), encoding='utf-8')
         fixes = status(self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json")))
         self.assertEqual(fixes[:4], [(c, "completed") for c in check.CHECK_TASKS] + [("Find what to fix", "completed")])
         raw = harness.Proj(str(ev)).vdir("raw")
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 1, "exec_ok": 1},
-            "class": "pass", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
+            "class": "pass", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"), encoding='utf-8')
         scored = self.acc("result", "--evals", str(ev))   # a baseline and a test again: the fix's items are done too
         self.assertEqual({s for _, s in status(scored)}, {"completed"})
         # The score's lines for the card after it, as the code words them (the card draws the before and after).
@@ -1315,7 +1315,7 @@ class ScopeTest(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "skills/analytics-toolkit/scripts"))
         import analytics_eval as harness
         from kit.flow import SKILL_COMMANDS
-        flow = json.loads((ROOT / "skills/demo/flow.json").read_text())
+        flow = json.loads((ROOT / "skills/demo/flow.json").read_text(encoding='utf-8'))
         named = {}
         for t in flow["tasks"].values():
             if isinstance(t, dict) and str(t.get("done_by", "")).startswith("skill:check "):
@@ -1326,12 +1326,12 @@ class ScopeTest(unittest.TestCase):
         results["CHECK confirm"] = self.check("confirm", "--evals", str(ev))
         (self.tmp / "f.json").write_text(json.dumps([{"misses": ["b"], "why": "Different filter", "metric": "Net Revenue",
                                                       "rule_now": "all", "rule_proposed": "closed",
-                                                      "changes": [{"path": "source.sql", "value": "x"}]}]))
+                                                      "changes": [{"path": "source.sql", "value": "x"}]}]), encoding='utf-8')
         results["ACC fixes"] = self.acc("fixes", "--evals", str(ev), "--file", str(self.tmp / "f.json"))
         raw = harness.Proj(str(ev)).vdir("raw")
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": 1, "exec_ok": 1},
-            "class": "pass", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"))
+            "class": "pass", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n" for i in "abc"), encoding='utf-8')
         results["ACC result"] = self.acc("result", "--evals", str(ev))
         self.assertEqual(set(SKILL_COMMANDS["check"]), set(results))
         self.assertTrue(set(named) <= set(results), set(named) - set(results))
@@ -1366,7 +1366,7 @@ class ScopeTest(unittest.TestCase):
         (raw / "results.jsonl").write_text("".join(json.dumps({
             "prompt_id": i, "rep": 0, "prompt": f"Question {i}?", "tags": [], "grade": {"pass": p, "exec_ok": 1},
             "class": "pass" if p else "wrong_result", "ts": "2026-11-16T10:00:00+00:00", "isolation": "verified"}) + "\n"
-            for i, p in (("a", 1), ("b", 1), ("c", 1))))
+            for i, p in (("a", 1), ("b", 1), ("c", 1))), encoding='utf-8')
         res = self.harness("before-after", "--dir", str(ev), "--before", "raw", "--after", "v1")["result"]
         # Behind: the honest outcome, never a lift that isn't there.
         self.assertEqual((res["accuracy"], res["baseline"], res["lift"], res["outcome"]), (67, 100, -33, "behind"))
@@ -1392,8 +1392,8 @@ class ScopeTest(unittest.TestCase):
         ev = self.scored_check()
         run = self.warehouse_run()
         (run / "interaction.json").write_text(json.dumps({
-            "report": "Region Targets: all pages", "readiness": {"result": "1 of 1 tiles, past queries not readable"}}))
-        (run / "engine-v2" / "run.yml").write_text(json.dumps({"inputs": {"history": [], "schema": [], "bi": ["powerbi"]}}))
+            "report": "Region Targets: all pages", "readiness": {"result": "1 of 1 tiles, past queries not readable"}}), encoding='utf-8')
+        (run / "engine-v2" / "run.yml").write_text(json.dumps({"inputs": {"history": [], "schema": [], "bi": ["powerbi"]}}), encoding='utf-8')
         out = self.check("next", "--evals", str(ev), "--run", str(run))
         self.assertEqual(out["keys"], ["past_queries", "another_dashboard", "tables", "done"])
         self.assertIn("SNOWFLAKE.GOVERNANCE_VIEWER", out["options"][0]["description"])
@@ -1402,8 +1402,8 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(out["question"], "What should I add next?")
         self.assertLessEqual(len(out["options"]), 4)
         # Pages left out, and past queries read: the other pages, then the person's own questions.
-        (run / "interaction.json").write_text(json.dumps({"report": "Region Targets: Overview"}))
-        (run / "context" / "querylog.jsonl").write_text('{"sql": "select 1"}\n')
+        (run / "interaction.json").write_text(json.dumps({"report": "Region Targets: Overview"}), encoding='utf-8')
+        (run / "context" / "querylog.jsonl").write_text('{"sql": "select 1"}\n', encoding='utf-8')
         out = self.check("next", "--evals", str(ev), "--run", str(run))
         self.assertEqual(out["keys"], ["other_pages", "own_questions", "done"])
         self.assertIn("Region Targets", out["options"][0]["description"])
@@ -1415,7 +1415,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(save["label"], "Review sharing in Atlan Trident")
         self.assertIn("who can read the questions, answers, SQL and scores", save["description"])
         self.assertIn("Nothing is sent yet", save["description"])
-        demo = next(o for o in json.loads(FLOW.read_text())["questions"]["demo.check.after_score"]["options"]
+        demo = next(o for o in json.loads(FLOW.read_text(encoding='utf-8'))["questions"]["demo.check.after_score"]["options"]
                     if o["id"] == "save_score")
         self.assertEqual(demo["label"], save["label"])
         self.assertIn(save["description"], demo["description"])
@@ -1429,7 +1429,7 @@ class ScopeTest(unittest.TestCase):
         personal = {"id": "workspace_p", "kind": "user_default"}
         unavailable = [{"id": "workspace_hidden"}, {**personal, "workspace_status": "archived"}]
         for own in ([], [personal]):
-            listing.write_text(json.dumps({"items": unavailable + shared + own}))
+            listing.write_text(json.dumps({"items": unavailable + shared + own}), encoding='utf-8')
             card = self.check("workspaces", "--from", str(listing))
             for phrase in ("Atlan Trident", "column names only", "with metrics", "all retests", "questions",
                            "tags", "scores", "answers", "generated SQL", "timing", "context IDs and versions",
@@ -1440,7 +1440,7 @@ class ScopeTest(unittest.TestCase):
             self.assertNotIn("Recommended", json.dumps(card["options"]))
             self.assertEqual(card["options"][-1]["label"], "Keep it on this machine")
             self.assertIn("Send nothing", card["options"][-1]["description"])
-        listing.write_text(json.dumps(unavailable))
+        listing.write_text(json.dumps(unavailable), encoding='utf-8')
         card = self.check("workspaces", "--from", str(listing))
         self.assertEqual(card["workspaces"], [])
         self.assertIn("name another workspace", card["question"])
@@ -1448,7 +1448,7 @@ class ScopeTest(unittest.TestCase):
 
     def test_a_set_line_without_sql_is_refused(self) -> None:
         bad = self.tmp / "bad.jsonl"
-        bad.write_text('{"question": "Total net revenue?"}\n')
+        bad.write_text('{"question": "Total net revenue?"}\n', encoding='utf-8')
         self.assertEqual(self.check("load", "--project", str(self.tmp), "--file", str(bad))["status"], "BLOCKED")
 
 
@@ -1482,25 +1482,25 @@ class HardQuestionsFromTheSamples(unittest.TestCase):
         root = run if (run / "history").is_dir() else DEMO_ASSETS / sample
         history = sorted({p.name.split(".part")[0] for p in (root / "history").iterdir()})
         (run / "run.json").write_text(json.dumps({"execution": {"kind": "sqlite"}, "source_root": str(root),
-                                                  "sources": [{"kind": "query_history", "path": f"history/{h}"} for h in history]}))
+                                                  "sources": [{"kind": "query_history", "path": f"history/{h}"} for h in history]}), encoding='utf-8')
         return tmp, run
 
     def pick(self, sample: str, limit: int = 8, extra=()) -> tuple:
         tmp, run = self.project(sample)
         res = json.loads(subprocess.run([sys.executable, str(SCOPE), "inputs", "--project", str(tmp)],
-                                        capture_output=True, text=True).stdout)
+                                        capture_output=True, text=True, encoding='utf-8').stdout)
         self.assertEqual(res["status"], "ok", res)
         gen = Path(res["gen"])
-        rows = [json.loads(l) for l in (gen / "src" / "pool.jsonl").read_text().splitlines()]
+        rows = [json.loads(l) for l in (gen / "src" / "pool.jsonl").read_text(encoding='utf-8').splitlines()]
         work = gen / "work"
         (work / "prompts").mkdir(parents=True)
         # One candidate per pool row, as the eval engine's build makes them.
         cands = [{"id": f"c-{n:03d}", "query_id": r["id"], "sql": r["sql"], "scores": {}} for n, r in enumerate(rows)]
-        (work / "candidates.json").write_text(json.dumps(cands))
+        (work / "candidates.json").write_text(json.dumps(cands), encoding='utf-8')
         for c in cands:
-            (work / "prompts" / f"{c['id']}.txt").write_text("Draft a question for this SQL.")
+            (work / "prompts" / f"{c['id']}.txt").write_text("Draft a question for this SQL.", encoding='utf-8')
         out = json.loads(subprocess.run([sys.executable, str(SCOPE), "pick", "--gen", str(gen), "--limit", str(limit), *extra],
-                                        capture_output=True, text=True).stdout)
+                                        capture_output=True, text=True, encoding='utf-8').stdout)
         self.assertEqual(out["status"], "ok", out)
         return out, run, gen, {c["id"]: c for c in cands}
 
@@ -1515,8 +1515,8 @@ class HardQuestionsFromTheSamples(unittest.TestCase):
                 out, run, gen, cands = self.pick(sample)
                 hard = [s for s in out["selection"] if s.get("contests")]
                 self.assertEqual([s["contests"]["kind"] for s in hard], supports[sample])
-                metrics = {m["name"] for m in json.loads((run / "context" / "metrics.json").read_text())}
-                kept = {contested.normalize(q["definition"]["sql"]) for q in json.loads((run / "context" / "queries.json").read_text())}
+                metrics = {m["name"] for m in json.loads((run / "context" / "metrics.json").read_text(encoding='utf-8'))}
+                kept = {contested.normalize(q["definition"]["sql"]) for q in json.loads((run / "context" / "queries.json").read_text(encoding='utf-8'))}
                 self.assertEqual(out["hard"], len(hard))
                 self.assertGreaterEqual(len(hard), 1, "the sample's own history holds at least one")
                 self.assertLessEqual(len(hard), 5)
@@ -1528,7 +1528,7 @@ class HardQuestionsFromTheSamples(unittest.TestCase):
                     self.assertIn(s["contests"]["kind"], ("contested", "breakdown"))
                     self.assertTrue(s["contests"]["why"])
                     self.assertNotIn(contested.normalize(cands[s["id"]]["sql"]), kept, "not verbatim in the context")
-                    prompt = (gen / "work" / "prompts" / f"{s['id']}.txt").read_text()
+                    prompt = (gen / "work" / "prompts" / f"{s['id']}.txt").read_text(encoding='utf-8')
                     self.assertIn("in the words the team's analysts", prompt, "the draft names the deciding condition")
                 self.assertEqual(out["selection"][:len(hard)], hard, "hard questions first, so a spare never replaces one")
                 self.assertEqual(len(out["selection"]), len({s["id"] for s in out["selection"]}))
@@ -1543,7 +1543,7 @@ class HardQuestionsFromTheSamples(unittest.TestCase):
             with self.subTest(sample=sample):
                 out, _, gen, cands = self.pick(sample, extra=("--mix", "3,3,2"))
                 self.assertEqual(out["classes"], classes)
-                scope = json.loads((gen / "scope.json").read_text())
+                scope = json.loads((gen / "scope.json").read_text(encoding='utf-8'))
                 for s in out["selection"][:8]:
                     want = "hard" if s.get("contests") else contested.difficulty(cands[s["id"]]["sql"], scope["slices"])
                     self.assertEqual(s["class"], want, cands[s["id"]]["sql"])
@@ -1570,10 +1570,10 @@ class HardQuestionsFromTheSamples(unittest.TestCase):
         ev = gen.parent / "fix"
         ev.mkdir()
         (ev / "fixes.json").write_text(json.dumps([{"misses": ["q1"], "metric": metric, "why": "Another rule",
-                                                    "changes": [{"path": "description", "value": "The rule, said."}]}]))
+                                                    "changes": [{"path": "description", "value": "The rule, said."}]}]), encoding='utf-8')
         acc = ROOT / "skills/check/scripts/accuracy.py"
         res = json.loads(subprocess.run([sys.executable, str(acc), "version", "--evals", str(ev), "--run", str(run),
-                                         "--metric", metric, "--head-version", "1"], capture_output=True, text=True).stdout)
+                                         "--metric", metric, "--head-version", "1"], capture_output=True, text=True, encoding='utf-8').stdout)
         self.assertEqual((res.get("version"), (res.get("metadata") or {}).get("description")), (2, "The rule, said."), res)
 
 
@@ -1673,7 +1673,7 @@ class LocalBuildHints(unittest.TestCase):
         self.addCleanup(shutil.rmtree, work)
         said = {}
         for local in (False, True):
-            (work / "run.json").write_text(json.dumps({"local": local}))
+            (work / "run.json").write_text(json.dumps({"local": local}), encoding='utf-8')
             with mock.patch.object(schema_check, "table_refs", return_value=["db.s.t"]), \
                     mock.patch.object(schema_check, "load", return_value=(None, "", [])), \
                     mock.patch.object(schema_check, "write_request", return_value=work / "request.json"), \

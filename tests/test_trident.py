@@ -32,7 +32,7 @@ class TridentTest(unittest.TestCase):
     def answer(self, status):
         curl = self.folder / "bin/curl"
         curl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" > "{self.folder}/args"\ncat > "{self.folder}/config"\n'
-                        f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n')
+                        f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n', encoding='utf-8')
         curl.chmod(0o755)
 
     def run_it(self, *arguments, **settings):
@@ -57,24 +57,24 @@ class TridentTest(unittest.TestCase):
         self.assertEqual((len(body), hashlib.sha256(body).hexdigest(), TEAM),
                          tuple(ready["request"][field] for field in ("size_bytes", "sha256", "workspace_id")))
         self.assertEqual(["m0", "m1", "m2"], [item["name"] for item in json.loads(body)["items"]])
-        self.assertIn("https://api.atlan.com" + LINK, (self.folder / "args").read_text())
+        self.assertIn("https://api.atlan.com" + LINK, (self.folder / "args").read_text(encoding='utf-8'))
         self.assertEqual([], list((self.folder / "temp").rglob("*.json")), "nothing is left behind")
 
     def test_the_secret_shows_nowhere(self):
         ready, printed = self.run_it("prepare", self.items(), TEAM)
         sent, also = self.run_it("send", ready["upload"], LINK)
-        secret = (self.folder / "config").read_text().split("upload-token: ")[1].split('"')[0]
+        secret = (self.folder / "config").read_text(encoding='utf-8').split("upload-token: ")[1].split('"')[0]
         self.assertRegex(secret, "^[0-9a-f]{64}$")
         self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(secret.encode()).hexdigest())
-        for text in (printed, also, (self.folder / "args").read_text()):
+        for text in (printed, also, (self.folder / "args").read_text(encoding='utf-8')):
             self.assertNotIn(secret, text)
 
     def test_an_upload_that_was_never_sent_is_removed_later(self):
         temp, hours_ago = self.folder / "temp", time.time() - 2 * 3600
         old, new = (self.run_it("prepare", self.items(), TEAM)[0]["upload"] for _ in range(2))
         for name in ("someone-elses", "atlan-upload-file", "outside"):
-            (temp / name).mkdir() if name != "atlan-upload-file" else (temp / name).write_text("x")
-        (temp / "outside/kept").write_text("x")
+            (temp / name).mkdir() if name != "atlan-upload-file" else (temp / name).write_text("x", encoding='utf-8')
+        (temp / "outside/kept").write_text("x", encoding='utf-8')
         (temp / "atlan-upload-link").symlink_to(temp / "outside", target_is_directory=True)
         for name in (old, "someone-elses", "atlan-upload-file", "outside"):
             os.utime(temp / name, (hours_ago, hours_ago))

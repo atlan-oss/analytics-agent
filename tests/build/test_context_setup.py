@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import zipfile
 
+from analytics_run import PRIVATE
 import test_local_project as fixtures
 SCRIPTS, model, readbacks = fixtures.SCRIPTS, fixtures.model, fixtures.readbacks
 from project import Project, ProjectError
@@ -68,11 +69,11 @@ class GenericSetup(unittest.TestCase):
     def test_folder_catalog_covers_supported_formats_without_executing_them(self):
         for name in ('model.tmdl', 'report.pbip', 'book.twb', 'source.tds', 'archive.twbx', 'archive.tdsx',
                      'report.html', 'manifest.json', 'model.yml', 'view.lkml'):
-            (self.estate / name).write_text('not executable')
+            (self.estate / name).write_text('not executable', encoding='utf-8')
         cubes = self.estate / 'model/cubes'; cubes.mkdir(parents=True)
-        (cubes / 'orders.js').write_text('throw new Error("must never execute")')
+        (cubes / 'orders.js').write_text('throw new Error("must never execute")', encoding='utf-8')
         history = self.estate / 'query_history.jsonl'
-        history.write_text(json.dumps({'sql': 'SELECT COUNT(*) FROM site.work'}))
+        history.write_text(json.dumps({'sql': 'SELECT COUNT(*) FROM site.work'}), encoding='utf-8')
         found = self.run.survey(self.estate)['sources']
         self.assertEqual(len(found), 12)
         self.assertEqual({s['kind'] for s in found}, {'powerbi_project', 'tableau', 'dashboard_html', 'model_candidate', 'query_history'})
@@ -80,16 +81,16 @@ class GenericSetup(unittest.TestCase):
 
     def test_a_surveyed_run_says_which_skill_reads_it(self):
         # A session that finds the run by searching for a metric's name reads this before the JSON.
-        (self.estate / 'other.sql').write_text('SELECT 999')
+        (self.estate / 'other.sql').write_text('SELECT 999', encoding='utf-8')
         self.run.survey(self.estate)
-        note = (self.run.root / 'README.md').read_text()
+        note = (self.run.root / 'README.md').read_text(encoding='utf-8')
         self.assertIn('build', note)
         self.assertIn('/analytics-agent:build', note)
         self.assertEqual([s['path'] for s in self.run.survey(self.estate)['sources']], ['other.sql'], 'the note is not a source')
 
     def test_standalone_file_does_not_survey_siblings_and_reuses_inventory(self):
-        file = self.estate / 'model.bim'; file.write_text(json.dumps(model()))
-        (self.estate / 'other.sql').write_text('SELECT 999')
+        file = self.estate / 'model.bim'; file.write_text(json.dumps(model()), encoding='utf-8')
+        (self.estate / 'other.sql').write_text('SELECT 999', encoding='utf-8')
         first = self.run.survey(file)
         with patch('project.inspect_file', side_effect=AssertionError('must reuse decoded export')):
             second = self.run.survey(file)
@@ -109,7 +110,7 @@ class GenericSetup(unittest.TestCase):
         self.assertEqual(selected['measure_refs'], [])
 
     def test_legacy_run_gains_cache_metadata_without_losing_release_receipt(self):
-        file = self.estate / 'model.bim'; file.write_text(json.dumps(model()))
+        file = self.estate / 'model.bim'; file.write_text(json.dumps(model()), encoding='utf-8')
         self.run.survey(self.estate); self.run.publication(readbacks())
         state = self.run.current()
         for item in state['sources']: item.pop('inventory_hash', None)
@@ -122,7 +123,7 @@ class GenericSetup(unittest.TestCase):
         self.seed_candidates()
         before = {p: p.read_bytes() for p in self.run.root.rglob('*') if p.is_file()}
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root),
-                                 'preview', '--limit', '5'], text=True, capture_output=True)
+                                 'preview', '--limit', '5'], text=True, capture_output=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Showing 5 of 6 metrics', result.stdout)
         self.assertEqual(result.stdout.count('\n### '), 5)
@@ -153,7 +154,7 @@ class GenericSetup(unittest.TestCase):
         self.run.write(self.run.context / 'queries.json', bodies)
         before = {p: p.read_bytes() for p in self.run.root.rglob('*') if p.is_file()}
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root),
-                                 'preview', '--format', 'chat'], text=True, capture_output=True)
+                                 'preview', '--format', 'chat'], text=True, capture_output=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Showing 5 of 6 metrics', result.stdout)
         self.assertIn('| Metric | Meaning | Calculation | Population / filters | Source | Check status |', result.stdout)
@@ -185,12 +186,12 @@ class GenericSetup(unittest.TestCase):
             card['description'] = 'A long source description. ' * 150
         self.run.write(self.run.context / 'metrics.json', cards)
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root),
-                                 'preview', '--format', 'html'], text=True, capture_output=True)
+                                 'preview', '--format', 'html'], text=True, capture_output=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         compact = json.loads(result.stdout)
         self.assertLess(len(result.stdout.encode()), 4096)
         self.assertTrue(Path(compact['snapshot']).is_file())
-        full = json.loads(Path(compact['result_file']).read_text())
+        full = json.loads(Path(compact['result_file']).read_text(encoding='utf-8'))
         self.assertEqual(full['snapshot'], compact['snapshot'])
         self.assertIn('SUM(site.work.cost)', full['markdown'])
         self.assertIn('preview --format chat', compact['next'])
@@ -211,7 +212,7 @@ class GenericSetup(unittest.TestCase):
 
     def test_changed_sources_archive_candidates_and_invalidate_receipts(self):
         self.seed_candidates(); self.run.publication(readbacks())
-        (self.estate / 'extra.sql').write_text('SELECT 1')
+        (self.estate / 'extra.sql').write_text('SELECT 1', encoding='utf-8')
         self.run.survey(self.estate)
         self.assertNotIn('publication', self.run.current())
         self.assertFalse((self.run.context / 'metrics.json').exists())
@@ -224,7 +225,7 @@ class GenericSetup(unittest.TestCase):
         cards[0]['display_name'] = '<script>untrusted()</script>'
         self.run.write(self.run.context / 'metrics.json', cards)
         result = self.run.preview(format='html')
-        text = Path(result['snapshot']).read_text()
+        text = Path(result['snapshot']).read_text(encoding='utf-8')
         self.assertIn('<details>', text)
         self.assertIn('&lt;script&gt;', text)
         self.assertNotIn('<script>', text)
@@ -264,7 +265,7 @@ class GenericSetup(unittest.TestCase):
         self.assertEqual(acquisition.cached(self.run, request)['status'], 'reused')
         self.assertEqual(acquisition.cached(self.run, {**request, 'revision': 'v2'})['status'], 'needs_download')
         self.assertEqual(acquisition.cached(self.run, {**request, 'access_scope': 'other'})['status'], 'needs_download')
-        self.assertNotIn('signature', ''.join(p.read_text() for p in download.parent.glob('*.json')))
+        self.assertNotIn('signature', ''.join(p.read_text(encoding='utf-8') for p in download.parent.glob('*.json')))
         download.write_bytes(b'changed')
         self.assertEqual(acquisition.cached(self.run, request)['status'], 'needs_download')
         with self.assertRaises(ValueError):
@@ -296,14 +297,14 @@ class GenericSetup(unittest.TestCase):
 
     def test_compact_worker_output_points_to_private_complete_result(self):
         for i in range(40):
-            (self.estate / (str(i) + '.sql')).write_text('SELECT 1')
+            (self.estate / (str(i) + '.sql')).write_text('SELECT 1', encoding='utf-8')
         result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root),
-                                 'survey', str(self.estate)], text=True, capture_output=True)
+                                 'survey', str(self.estate)], text=True, capture_output=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLessEqual(len(result.stdout.encode()), 4096)
         path = Path(json.loads(result.stdout)['result_file'])
-        self.assertEqual(len(json.loads(path.read_text())['sources']), 40)
-        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(json.loads(path.read_text(encoding='utf-8'))['sources']), 40)
+        self.assertEqual(path.stat().st_mode & 0o777, PRIVATE)
 
     def test_each_large_result_keeps_a_file_of_its_own(self):
         # The accuracy check runs its answers at once: one fixed file per command let a large result overwrite another,
@@ -315,16 +316,16 @@ class GenericSetup(unittest.TestCase):
                 card['description'] = 'A long source description. ' * size
             self.run.write(self.run.context / 'metrics.json', cards)
             result = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'project.py'), '--run-dir', str(self.run.root),
-                                     'preview', '--format', 'html'], text=True, capture_output=True)
+                                     'preview', '--format', 'html'], text=True, capture_output=True, encoding='utf-8')
             self.assertEqual(result.returncode, 0, result.stderr)
             paths.append(Path(json.loads(result.stdout)['result_file']))
         self.assertNotEqual(paths[0], paths[1])
-        said = [p.read_text().count('A long source description.') for p in paths]
+        said = [p.read_text(encoding='utf-8').count('A long source description.') for p in paths]
         self.assertTrue(said[0] and said[0] % 150 == 0 and said[1] % 151 == 0, 'the first result is still its own: %s' % said)
-        self.assertEqual(paths[1].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(paths[1].stat().st_mode & 0o777, PRIVATE)
 
     def test_interrupted_inspection_resumes_completed_decode(self):
-        (self.estate / 'model.bim').write_text(json.dumps(model()))
+        (self.estate / 'model.bim').write_text(json.dumps(model()), encoding='utf-8')
         update = progress.update
         def interrupt_after_first(run, stage, *args, **kwargs):
             result = update(run, stage, *args, **kwargs)
@@ -344,7 +345,7 @@ class GenericSetup(unittest.TestCase):
             for name in ('first.pbit', 'second.pbit'):
                 (self.estate / name).write_bytes(b'fixture parsed by test adapter')
             (self.estate / 'query_history.jsonl').write_text('\n'.join(json.dumps({'sql': sql}) for sql in (
-                'SELECT SUM(cost) FROM site.work', 'SELECT SUM(cost) FROM other.work')))
+                'SELECT SUM(cost) FROM site.work', 'SELECT SUM(cost) FROM other.work')), encoding='utf-8')
             sources = self.run.survey(self.estate)['sources']
         reports = [s for s in sources if s['kind'] == 'powerbi']
         self.run.scope({'source_id': reports[0]['source_id'], 'pages': ['overview']})
@@ -357,7 +358,7 @@ class GenericSetup(unittest.TestCase):
         self.assertEqual(experience.snapshot(self.run)['selected_pages'], ['Overview', 'Overview'])
         result = self.run.history()
         self.assertEqual(result['tables'], ['site.work'])
-        self.assertEqual(len(Path(result['history']).read_text().splitlines()), 2)
+        self.assertEqual(len(Path(result['history']).read_text(encoding='utf-8').splitlines()), 2)
         self.assertFalse((self.run.context / 'shapes.jsonl').exists())
 
     def test_markdown_cannot_render_source_images_and_keeps_quotes_readable(self):
@@ -566,7 +567,7 @@ class WarehouseCheckResults(unittest.TestCase):
                 "print(project._card_sql.canonical_statement(card))\n"
                 "print(project._card_sql.canonical_statement({**card, 'dialect': 'snowflake'}))\n")
         ran = subprocess.run([sys.executable, '-c', code], cwd=Path(sys.modules['project'].__file__).parent,
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(ran.stdout.splitlines(), ['SELECT AVG(oee_pct) AS `avg oee`', 'FROM   demo.gold.oee_daily',
                                                    'SELECT AVG(oee_pct) AS "avg oee"', 'FROM   demo.gold.oee_daily'])

@@ -341,9 +341,9 @@ class Moments(unittest.TestCase):
         self.assertIn('\\_hidden', card)
 
     def test_a_malformed_data_file_is_ignored_not_fatal(self):
-        (self.run / 'answer.json').write_text('[1, 2]')
+        (self.run / 'answer.json').write_text('[1, 2]', encoding='utf-8')
         self.assertEqual(self.show('answer'), '')
-        (self.run / 'answer.json').write_text('{"question": "Q", "headline": "H: 1", "rows": "nope"}')
+        (self.run / 'answer.json').write_text('{"question": "Q", "headline": "H: 1", "rows": "nope"}', encoding='utf-8')
         self.assertEqual(self.show('answer'), '', 'a file that fails its check is not shown')
 
 
@@ -377,14 +377,14 @@ class Helper(unittest.TestCase):
         # Python 3.10 and 3.11 check a list argument's empty default against its choices, so `visual <kind>` alone was
         # refused ("invalid choice: []"): no chip, card or side page. The build's Python can be 3.11.
         import ast
-        for call in ast.walk(ast.parse(PROJECT.read_text())):
+        for call in ast.walk(ast.parse(PROJECT.read_text(encoding='utf-8'))):
             if (isinstance(call, ast.Call) and getattr(call.func, 'attr', '') == 'add_argument' and call.args
                     and isinstance(call.args[0], ast.Constant) and not str(call.args[0].value).startswith('-')):
                 given = {k.arg: k.value for k in call.keywords}
                 if isinstance(given.get('nargs'), ast.Constant) and given['nargs'].value == '*':
                     self.assertNotIn('choices', given, call.args[0].value)
         done = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(self.run), 'visual', 'found', 'bogus'],
-                              capture_output=True, text=True, env=self.env())
+                              capture_output=True, text=True, env=self.env(), encoding='utf-8')
         self.assertEqual(done.returncode, 2, 'a moment that does not exist is still refused')
         self.assertIn("invalid choice: 'bogus'", done.stderr)
 

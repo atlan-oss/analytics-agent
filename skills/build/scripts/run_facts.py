@@ -371,7 +371,7 @@ class RunFacts:
             return None
         folder = self.dir.absolute().parent.parent
         try:
-            return '~/' + str(folder.relative_to(Path.home())) if folder != Path.home() else '~'
+            return '~/' + folder.relative_to(Path.home()).as_posix() if folder != Path.home() else '~'
         except ValueError:
             return str(folder)
 

@@ -32,7 +32,7 @@ class CarriedTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.file = self.dir / 'carried-engine.json'
         self.file.write_text(json.dumps({'statements': [{'vq_id': 'bi-1', 'verdict': 'none'},
-                                                        {'vq_id': 'bi-gone', 'verdict': 'none'}]}))
+                                                        {'vq_id': 'bi-gone', 'verdict': 'none'}]}), encoding='utf-8')
 
     def test_only_statements_no_answer_covers_are_asked(self):
         objs = [{'vq_id': 'bi-1'}, {'vq_id': 'h-1'}]
@@ -43,7 +43,7 @@ class CarriedTest(unittest.TestCase):
 
     def test_an_answer_for_a_statement_this_run_lacks_is_dropped(self):
         carried.apply(Ctx(), 'x1', 'statements', str(self.dir / 'carried-*.json'), {'bi-1'}, [{'vq_id': 'bi-1'}])
-        kept = json.loads(self.file.read_text())['statements']
+        kept = json.loads(self.file.read_text(encoding='utf-8'))['statements']
         self.assertEqual([r['vq_id'] for r in kept], ['bi-1'])
 
     def test_no_carried_files_change_nothing(self):
@@ -56,17 +56,17 @@ class WaitTest(unittest.TestCase):
     def setUp(self):
         self.run = Path(tempfile.mkdtemp())
         (self.run / 'answers' / 'x1').mkdir(parents=True)
-        (self.run / 'answers' / 'x1' / 'carried-engine.json').write_text('{"statements": []}')
+        (self.run / 'answers' / 'x1' / 'carried-engine.json').write_text('{"statements": []}', encoding='utf-8')
         self.args = SimpleNamespace(answers_dir=None, run=str(self.run))
         self.step = run.Step('x1_ingest', 'x1_propose.py', [], gate='x1', ingest=True)
 
     def prompt(self, queries):
-        (self.run / 'x1_prompt.json').write_text(json.dumps({'tasks': [{'domain': 'd', 'queries': queries}]}))
+        (self.run / 'x1_prompt.json').write_text(json.dumps({'tasks': [{'domain': 'd', 'queries': queries}]}), encoding='utf-8')
 
     def test_the_gate_waits_for_the_new_statements(self):
         self.prompt([{'vq_id': 'h-1'}])
         self.assertFalse(run._answers_present(self.step, self.args))
-        (self.run / 'answers' / 'x1' / 'p1-01.json').write_text('{"statements": []}')
+        (self.run / 'answers' / 'x1' / 'p1-01.json').write_text('{"statements": []}', encoding='utf-8')
         self.assertTrue(run._answers_present(self.step, self.args))
 
     def test_a_prompt_with_nothing_new_does_not_wait(self):
@@ -97,14 +97,14 @@ class CarryFromTest(unittest.TestCase):
                                 ('x2', '01.json', {'metrics': [{'name': 'M'}]})):
             path = self.src / 'answers' / gate / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(doc))
-        (self.src / 'module.json').write_text(json.dumps({'commit': 'abc'}))
+            path.write_text(json.dumps(doc), encoding='utf-8')
+        (self.src / 'module.json').write_text(json.dumps({'commit': 'abc'}), encoding='utf-8')
         self.dst.mkdir()
 
     def test_answers_are_carried_and_the_merge_is_not(self):
         counts = self.worker.carry(self.src, self.dst, 'abc')
         self.assertEqual(counts, {'a3b': 1, 'c3': 1, 'm2': 2, 'x1': 1})
-        m2 = json.loads((self.dst / 'answers' / 'm2' / 'carried-engine.json').read_text())
+        m2 = json.loads((self.dst / 'answers' / 'm2' / 'carried-engine.json').read_text(encoding='utf-8'))
         self.assertEqual([r['vq_id'] for r in m2['queries']], ['bi-1', 'bi-2'])
         self.assertFalse((self.dst / 'answers' / 'x2').exists(), 'the merge runs again over every source')
 

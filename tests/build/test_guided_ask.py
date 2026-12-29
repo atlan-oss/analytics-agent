@@ -34,7 +34,7 @@ class GuidedAsk(unittest.TestCase):
     def command(self, args, data=None, env=None, status=0):
         done = subprocess.run(args, cwd=self.root, text=True, capture_output=True,
                               input=json.dumps(data) if data is not None else '', env={
-                                  **os.environ, 'BROWSER': 'true', 'DO_NOT_TRACK': '1', **(env or {})})
+                                  **os.environ, 'BROWSER': 'true', 'DO_NOT_TRACK': '1', **(env or {})}, encoding='utf-8')
         self.assertEqual(status, done.returncode, done.stdout + done.stderr)
         if status:
             return done.stdout + done.stderr
@@ -117,7 +117,7 @@ class GuidedAsk(unittest.TestCase):
         self.assertEqual('not run', self.find()['definitions'][0]['check'])
         self.assertIn('Find it again from Ask.', self.command(entry['next']['argv'], entry['next']['input'], status=2))
         plan = subprocess.run([sys.executable, str(PROJECT.with_name('context_contracts.py')), 'check',
-                               '--dir', str(run / 'context')], cwd=self.root, text=True, capture_output=True)
+                               '--dir', str(run / 'context')], cwd=self.root, text=True, capture_output=True, encoding='utf-8')
         self.assertIn('Run the current metric before publishing', plan.stdout)
         self.cli(*args, 'check')
         self.cli(*args, 'bind', self.db, '--schema', 'site')
@@ -246,7 +246,7 @@ class GuidedAsk(unittest.TestCase):
         self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
         self.cli(PROJECT, '--run-dir', run, 'journey', 'resume')
         self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
-        manifest = json.loads((run / 'run.json').read_text())
+        manifest = json.loads((run / 'run.json').read_text(encoding='utf-8'))
         manifest['publication'] = {'workspace_id': 'workspace_example', 'artifacts': []}
         self.write(run / 'run.json', manifest)
         self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
@@ -254,7 +254,7 @@ class GuidedAsk(unittest.TestCase):
     def test_ask_ranks_passing_matches_before_cutting_to_ten(self):
         run, _ = self.build()
         path = run / 'context/metrics.json'
-        checked, = json.loads(path.read_text())
+        checked, = json.loads(path.read_text(encoding='utf-8'))
         held = [{**checked, 'name': f'sales-{n}', 'display_name': f'Sales {n}',
                  'definition': {**checked['definition'], 'review_status': 'rejected'}}
                 for n in range(12)]
@@ -291,24 +291,24 @@ class GuidedAsk(unittest.TestCase):
         self.write(run / 'context/candidate-checks.json', {})
         script = PROJECT.with_name('context_contracts.py')
         done = subprocess.run([sys.executable, str(script), 'check', '--dir', str(run / 'context')],
-                              cwd=self.root, text=True, capture_output=True)
+                              cwd=self.root, text=True, capture_output=True, encoding='utf-8')
         plan = json.loads(done.stdout)
         self.assertIn('Run the current metric before publishing', str(plan.get('first_refusals')))
 
     def test_a_metric_the_workspace_already_has_needs_no_run_to_be_reused(self):
         run, _ = self.build()
-        body, = json.loads((run / 'context/metrics.json').read_text())
+        body, = json.loads((run / 'context/metrics.json').read_text(encoding='utf-8'))
         self.write(run / 'context/existing.json', [{**body, 'id': 'metric_1', 'kind': 'metric'}])
         self.write(run / 'context/candidate-checks.json', {})
         script = PROJECT.with_name('context_contracts.py')
         done = subprocess.run([sys.executable, str(script), 'check', '--dir', str(run / 'context')],
-                              cwd=self.root, text=True, capture_output=True)
+                              cwd=self.root, text=True, capture_output=True, encoding='utf-8')
         self.assertNotIn('Run the current metric', done.stdout)
-        plan = json.loads((run / 'context/plan.json').read_text())
+        plan = json.loads((run / 'context/plan.json').read_text(encoding='utf-8'))
         self.assertEqual([(m['action'], m['ok']) for m in plan['metrics']], [('reuse', True)], done.stdout)
 
     def test_privacy_describes_what_sharing_a_scored_check_sends(self):
-        guided = (ROOT / 'PRIVACY.md').read_text().split('## Guided builds', 1)[1].split('## Usage events', 1)[0]
+        guided = (ROOT / 'PRIVACY.md').read_text(encoding='utf-8').split('## Guided builds', 1)[1].split('## Usage events', 1)[0]
         self.assertIn('scored check', guided)
         for field in ('recorded answers', 'SQL', 'scores', 'context', 'workspace', 'access'):
             self.assertIn(field, guided)
@@ -316,7 +316,7 @@ class GuidedAsk(unittest.TestCase):
     def test_a_saved_query_returns_from_a_build_saved_to_trident(self):
         run, _ = self.build()
         self.write(run / 'interaction.json', {'mode': 'active'})
-        manifest = json.loads((run / 'run.json').read_text())
+        manifest = json.loads((run / 'run.json').read_text(encoding='utf-8'))
         query = {'name': 'sales-detail', 'display_name': 'Sales detail', 'description': 'Sales by amount',
                  'definition': {'spec_version': '1.0-draft.1', 'dialect': 'sqlite', 'review_status': 'verified',
                                 'question': 'What were sales by amount?', 'sql': 'SELECT amount FROM site.orders'}}
@@ -324,7 +324,7 @@ class GuidedAsk(unittest.TestCase):
         request = self.root / 'query.json'
         self.write(request, {'name': query['name']})
         checked = self.cli(PROJECT, '--run-dir', run, 'check-query', request)
-        checks = json.loads((run / 'context/candidate-checks.json').read_text())
+        checks = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))
         manifest['publication'] = {'workspace_id': 'workspace_example', 'artifacts': [
             {'kind': 'sql_query', 'name': 'sales-detail', 'id': 'sql_query_example',
              'definition_hash': checks['sql_query:sales-detail']['definition_hash']}]}
@@ -448,7 +448,7 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         result = self.cli(PROJECT, '--full', '--run-dir', run, 'check-all', env=env)
         self.assertEqual(2, result['passed'])
         self.assertEqual('Differs from the dashboard\'s own formula: 6 here, 3 there', result['failed'][0]['reason'])
-        checks = json.loads((run / 'context/candidate-checks.json').read_text())
+        checks = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))
         self.assertEqual('same', checks['metric:Sales']['dashboard_total']['status'])
         self.assertEqual('unpaired', checks['metric:Filtered']['dashboard_total']['status'])
         # Its chart's own figure was compared all the same, so the page doesn't also say that nothing could be.
@@ -470,7 +470,7 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         self.cli(*args, 'check-all', env=env)
         self.assertEqual([3, 30], self.edit(run, 'Sales', 'SUM(amount) * 10', env)['checked'])
         self.assertTrue(self.cli(*args, 'check-dashboard', '-', data={}, env=env)['done'])
-        checks = json.loads((run / 'context/candidate-checks.json').read_text())
+        checks = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))
         self.assertEqual({'status': 'unpaired', 'reason': 'You changed its rule, so it no longer has to match the dashboard.'},
                          checks['metric:Sales']['dashboard_total'])
         found = {item['name']: item['check'] for item in self.find()['definitions']}
@@ -521,7 +521,7 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         self.assertNotIn("Same total as the dashboard's own formula", question)
 
         checks_path = run / 'context/candidate-checks.json'
-        checks = json.loads(checks_path.read_text())
+        checks = json.loads(checks_path.read_text(encoding='utf-8'))
         for check in checks.values():
             check.pop('dashboard_total')
         checks['metric:Changed'].update(status='example_executed', errors=[])
@@ -550,17 +550,17 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         request = {'key': 'metric:Changed', 'definition_hash': check['definition_hash']}
         self.assertIn('Find it again from Ask.', self.cli(*args, 'built-answer', '-', data=request, status=2, env=env))
         plan = subprocess.run([sys.executable, str(PROJECT.with_name('context_contracts.py')), 'check',
-                               '--dir', str(run / 'context')], cwd=self.root, text=True, capture_output=True)
+                               '--dir', str(run / 'context')], cwd=self.root, text=True, capture_output=True, encoding='utf-8')
         self.assertIn('Compare it again with PROJECT check-dashboard.', plan.stdout)
         self.assertIn('PROJECT check-dashboard -', self.cli(*args, 'question', 'save', status=2))
         self.cli(PROJECT, '--run-dir', run, 'check-dashboard', '-', data={}, env=env)
-        again = json.loads(path.read_text())['metric:Changed']
+        again = json.loads(path.read_text(encoding='utf-8'))['metric:Changed']
         self.assertEqual(('held', 'different'), (again['status'], again['dashboard_total']['status']))
 
     def test_a_build_without_a_dashboard_says_nothing_about_one(self):
         run, _ = self.build()
         self.cli(PROJECT, '--run-dir', run, 'check-all')
-        self.assertNotIn('dashboard_total', json.loads((run / 'context/candidate-checks.json').read_text())['metric:Sales'])
+        self.assertNotIn('dashboard_total', json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))['metric:Sales'])
 
     def test_a_missing_dashboard_input_does_not_stop_check_all(self):
         run, _ = self.build()
@@ -570,7 +570,7 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         checked = self.cli(*args, 'check-all', env=env)
         self.assertEqual(3, checked['passed'])
         self.assertIn('all passed', self.cli(*args, 'question', 'save')['question'])
-        checks = json.loads((run / 'context/candidate-checks.json').read_text())
+        checks = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))
         self.assertIn('reason', checks['metric:Sales']['dashboard_total'])
 
     def test_structure_keeps_the_dashboard_verdict_only_for_the_same_definition(self):
@@ -579,19 +579,19 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         args = (PROJECT, '--full', '--run-dir', run)
         self.cli(*args, 'check-all', env=env)
         path = run / 'context/candidate-checks.json'
-        before = json.loads(path.read_text())['metric:Changed']
+        before = json.loads(path.read_text(encoding='utf-8'))['metric:Changed']
         self.cli(*args, 'check', env=env)
-        after = json.loads(path.read_text())['metric:Changed']
+        after = json.loads(path.read_text(encoding='utf-8'))['metric:Changed']
         self.assertEqual(before['dashboard_total'], after['dashboard_total'])
         self.assertEqual(before['errors'], after['errors'])
         self.assertEqual('held', after['status'])
 
         metrics = run / 'context/metrics.json'
-        items = json.loads(metrics.read_text())
+        items = json.loads(metrics.read_text(encoding='utf-8'))
         next(item for item in items if item['name'] == 'Changed')['definition']['formula'] = 'SUM(amount)'
         self.write(metrics, items)
         self.cli(*args, 'check', env=env)
-        after = json.loads(path.read_text())['metric:Changed']
+        after = json.loads(path.read_text(encoding='utf-8'))['metric:Changed']
         self.assertNotIn('dashboard_total', after)
         self.assertEqual([], after['errors'])
 
@@ -602,7 +602,7 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         env = self.dashboard(run, count=30)
         args = (PROJECT, '--full', '--run-dir', run)
         self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'test-query')
-        metrics = json.loads((run / 'context/metrics.json').read_text())
+        metrics = json.loads((run / 'context/metrics.json').read_text(encoding='utf-8'))
         project = Project(run)
         for item in metrics:
             project.check_metric({'name': item['name']})
@@ -643,7 +643,7 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
                 iterations += 1
                 self.assertLess(iterations, 7)
         self.assertEqual(29, len(asked))
-        checks = json.loads((run / 'context/candidate-checks.json').read_text())
+        checks = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))
         self.assertEqual("can't be compared", checks['metric:Sales 10']['dashboard_total']['status'])
         self.assertEqual(29, sum(c.get('dashboard_total', {}).get('status') == 'same' for c in checks.values()))
 

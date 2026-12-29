@@ -98,11 +98,11 @@ class DiscoverTest(unittest.TestCase):
             root = Path(d)
             (root / 'reports').mkdir()
             (root / 'reports' / 'sales.pbix').write_bytes(b'not a real report')
-            (root / 'query_history.jsonl').write_text('{"sql": "select 1"}\n')
-            (root / 'orders.csv').write_text('id\n1\n')
-            (root / '.env').write_text('TOKEN=x')
+            (root / 'query_history.jsonl').write_text('{"sql": "select 1"}\n', encoding='utf-8')
+            (root / 'orders.csv').write_text('id\n1\n', encoding='utf-8')
+            (root / '.env').write_text('TOKEN=x', encoding='utf-8')
             (root / 'secrets').mkdir()
-            (root / 'secrets' / 'model.bim').write_text('{}')
+            (root / 'secrets' / 'model.bim').write_text('{}', encoding='utf-8')
             before = sorted(p.name for p in root.rglob('*'))
             out = summarize(root)
             self.assertEqual(list(out['sources']), ['bi', 'history', 'data'])
@@ -114,15 +114,15 @@ class DiscoverTest(unittest.TestCase):
     def test_caps_each_group_and_says_how_many_it_left_out(self):
         with tempfile.TemporaryDirectory() as d:
             for n in range(15):
-                (Path(d) / f'q{n}.sql').write_text('select 1')
+                (Path(d) / f'q{n}.sql').write_text('select 1', encoding='utf-8')
             out = summarize(d, per_role=12)
             self.assertEqual((len(out['sources']['history']), out['omitted']['history']), (12, 3))
 
     def test_catalogue_export_is_offered_before_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            (folder / 'DIM_MEASURE.csv').write_text('MEASURE_NAME,EXACT_SQL\n')
-            (folder / 'query_history.jsonl').write_text('{"sql": "select 1"}\n')
+            (folder / 'DIM_MEASURE.csv').write_text('MEASURE_NAME,EXACT_SQL\n', encoding='utf-8')
+            (folder / 'query_history.jsonl').write_text('{"sql": "select 1"}\n', encoding='utf-8')
             found = summarize(folder)
             self.assertEqual(list(found['sources']), ['bi', 'history', 'data'])
             [catalogue] = found['sources']['bi']
@@ -133,9 +133,9 @@ class DiscoverTest(unittest.TestCase):
             root = Path(d)
             for folder in ('atlan-analytics-demo/yard/powerbi', 'analytics-agent-accelerator/box-office', 'reports'):
                 (root / folder).mkdir(parents=True)
-            (root / 'atlan-analytics-demo/yard/powerbi/model.bim').write_text('{}')
-            (root / 'analytics-agent-accelerator/box-office/pulse.twb').write_text('<workbook/>')
-            (root / 'reports/sales.bim').write_text('{}')
+            (root / 'atlan-analytics-demo/yard/powerbi/model.bim').write_text('{}', encoding='utf-8')
+            (root / 'analytics-agent-accelerator/box-office/pulse.twb').write_text('<workbook/>', encoding='utf-8')
+            (root / 'reports/sales.bim').write_text('{}', encoding='utf-8')
             out = summarize(root)
             self.assertEqual([s['path'] for s in out['sources']['bi']], ['reports/sales.bim'])
             self.assertEqual(out['demo_files_skipped'], 2)
@@ -143,11 +143,11 @@ class DiscoverTest(unittest.TestCase):
     def test_cli_never_lists_an_implicit_working_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'hidden-source.csv'
-            path.write_text('id\n1\n')
+            path.write_text('id\n1\n', encoding='utf-8')
             for args in ([], ['--workspace', ''], ['--workspace', '   ']):
                 with self.subTest(args=args):
                     run = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), 'discover', *args],
-                                         cwd=tmp, capture_output=True, text=True)
+                                         cwd=tmp, capture_output=True, text=True, encoding='utf-8')
                     self.assertNotEqual(run.returncode, 0)
                     self.assertNotIn(path.name, run.stdout + run.stderr)
                     self.assertEqual(list(Path(tmp).iterdir()), [path])
@@ -155,9 +155,9 @@ class DiscoverTest(unittest.TestCase):
     def test_cli_needs_no_run_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = str(Path(tmp).resolve())  # the helper refuses a path that runs through a symlink
-            (Path(d) / 'model.bim').write_text('{}')
+            (Path(d) / 'model.bim').write_text('{}', encoding='utf-8')
             run = subprocess.run([sys.executable, str(SCRIPTS / 'project.py'), 'discover', '--workspace', d],
-                                 capture_output=True, text=True, check=True)
+                                 capture_output=True, text=True, check=True, encoding='utf-8')
             self.assertEqual(json.loads(run.stdout)['counts']['bi'], 1)
             self.assertEqual([p.name for p in Path(d).iterdir()], ['model.bim'])
 
@@ -169,10 +169,10 @@ class SnowflakeResultTest(unittest.TestCase):
             'resultSetMetaData': {'rowType': [{'name': 'SQL'}, {'name': 'EXEC'}, {'name': 'USERS'}]}}}
         with tempfile.TemporaryDirectory() as d:
             src, dst = Path(d) / 'saved.json', Path(d) / 'querylog.jsonl'
-            src.write_text(json.dumps([{'type': 'text', 'text': json.dumps(payload)}]))
+            src.write_text(json.dumps([{'type': 'text', 'text': json.dumps(payload)}]), encoding='utf-8')
             res = contracts.cmd_querylog(argparse.Namespace(src=[str(src)], dst=str(dst), append=False, limit=5000))
             self.assertEqual(res['statements'], 2)
-            self.assertEqual(json.loads(dst.read_text().splitlines()[0]), {'sql': 'select a from t', 'exec': 7, 'users': 3})
+            self.assertEqual(json.loads(dst.read_text(encoding='utf-8').splitlines()[0]), {'sql': 'select a from t', 'exec': 7, 'users': 3})
 
 
 class LabelOrNameTest(unittest.TestCase):
@@ -237,7 +237,7 @@ class ReviewedValuesReachEveryCheckTest(unittest.TestCase):
     def run_dir(self, tmp, values):
         run = Path(tmp).resolve() / 'run'
         run.mkdir()
-        (run / 'run.json').write_text(json.dumps({'entrypoint': 'project', 'reviewed_values': values}))
+        (run / 'run.json').write_text(json.dumps({'entrypoint': 'project', 'reviewed_values': values}), encoding='utf-8')
         return run
 
     def test_project_checks_apply_the_run_reviewed_values(self):

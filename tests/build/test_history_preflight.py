@@ -21,10 +21,10 @@ class HistoryPreflight(unittest.TestCase):
             src.write_text('\n'.join(json.dumps({'query_text': sql}) for sql in [
                 'SELECT SUM(amount) FROM orders',
                 "SELECT SUM(amount) FROM orders WHERE owner = 'synthetic.person@example.com'",
-                "SELECT SUM(amount) FROM orders WHERE status = 'Closed Won'"]))
+                "SELECT SUM(amount) FROM orders WHERE status = 'Closed Won'"]), encoding='utf-8')
             result = analytics_eval.filter_querylog(str(src), str(dst))
             self.assertEqual((result['kept'], result['dropped']), (2, 1))
-            self.assertNotIn('synthetic.person@example.com', json.dumps(result) + dst.read_text())
+            self.assertNotIn('synthetic.person@example.com', json.dumps(result) + dst.read_text(encoding='utf-8'))
 
     def test_engine_filters_before_any_authoring_gate(self):
         program = r'''

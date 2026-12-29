@@ -16,6 +16,7 @@ import unittest
 from unittest import mock
 import zipfile
 
+from analytics_run import PRIVATE
 import test_local_project as fixtures
 from project import Project, ProjectError, engine_table
 from context_state import resolve_run
@@ -51,17 +52,17 @@ class BundledDemos(unittest.TestCase):
     def loaded(self, demo):
         placed, run_dir, run = self.surveyed(demo)
         asked = kit.source.requests(SAMPLES, demo, run_dir)
-        run.prepare(json.loads(Path(asked['prepare']).read_text()))
+        run.prepare(json.loads(Path(asked['prepare']).read_text(encoding='utf-8')))
         run.bind(asked['database'], schema=asked['schema'])
         return placed, run_dir, run, asked
 
     def test_own_data_accuracy_never_enters_the_demo(self):
         # the earlier review review: own-data has no toolkit job for the demo's check cards.
-        text = (SKILL.parent / 'build/references/setup/accuracy.md').read_text()
+        text = (SKILL.parent / 'build/references/setup/accuracy.md').read_text(encoding='utf-8')
         self.assertIn('`check`', text)
         self.assertNotIn('demo/', text)
         self.assertNotIn('demo.check.', text)
-        skill = (SKILL.parent / 'check/SKILL.md').read_text()
+        skill = (SKILL.parent / 'check/SKILL.md').read_text(encoding='utf-8')
         self.assertNotIn('demo/', skill)
 
     def test_every_demo_has_facts_and_a_manifest(self):
@@ -113,7 +114,7 @@ class BundledDemos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             parts = {n: Path(tmp) / f'x.csv.part{n}' for n in (1, 3)}
             for path in parts.values():
-                path.write_text('a\n')
+                path.write_text('a\n', encoding='utf-8')
             with self.assertRaisesRegex(kit.source.DemoError, 'a part is missing'):
                 kit.source.content('data/x.csv', parts)
 
@@ -128,13 +129,13 @@ class BundledDemos(unittest.TestCase):
                 dashboards = [s for s in sources if s['kind'] in ('powerbi', 'tableau')]
                 self.assertEqual([s['path'] for s in dashboards], [kit.source.manifest(SAMPLES, demo)['bi']])
                 asked = kit.source.requests(SAMPLES, demo, run_dir)
-                self.assertEqual((run_dir / 'demo-prepare.json').stat().st_mode & 0o777, 0o600)
-                result = run.prepare(json.loads(Path(asked['prepare']).read_text()))
+                self.assertEqual((run_dir / 'demo-prepare.json').stat().st_mode & 0o777, PRIVATE)
+                result = run.prepare(json.loads(Path(asked['prepare']).read_text(encoding='utf-8')))
                 self.assertEqual(len(result['tables']), asked['tables'])
                 self.assertTrue(all(t['rows'] > 0 for t in result['tables']))
                 run.bind(asked['database'], schema=asked['schema'])
                 if dashboards[0]['kind'] == 'powerbi':
-                    scope = run.scope(json.loads(Path(asked['scope']).read_text()))
+                    scope = run.scope(json.loads(Path(asked['scope']).read_text(encoding='utf-8')))
                     self.assertEqual(len(scope['selection']['measure_refs']), 4)
                 else:
                     self.assertIsNone(asked['scope'])
@@ -144,14 +145,14 @@ class BundledDemos(unittest.TestCase):
                 configured = run.engine_config({'sources': 'all', 'bi': asked['bi']})
                 self.assertEqual(configured['engine_run'], str(run_dir / 'engine'))
                 self.assertNotIn('engine_run', run.current())
-                config = json.loads(Path(configured['config']).read_text())
+                config = json.loads(Path(configured['config']).read_text(encoding='utf-8'))
                 files = config['settings']['local-files']
                 self.assertEqual(files['history'], str(run_dir / 'context/querylog.clean.jsonl'))
                 self.assertEqual((files['bi'], files['database']), (str(source / asked['bi']), asked['database']))
                 self.assertEqual(files['bi_vendor'], dashboards[0]['kind'])
                 self.assertEqual((config['dialect'], config['inputs']['schema']), ('sqlite', []))
                 self.assertNotIn('tables', config)
-                only = json.loads(Path(run.engine_config({'sources': 'dashboard'})['config']).read_text())
+                only = json.loads(Path(run.engine_config({'sources': 'dashboard'})['config']).read_text(encoding='utf-8'))
                 self.assertEqual(only['inputs']['history'], [])
                 self.assertNotIn('history', only['settings']['local-files'])
                 kit.source.open_demo(SAMPLES, demo, self.folder)
@@ -164,10 +165,10 @@ class BundledDemos(unittest.TestCase):
 
     def test_only_the_demos_own_csvs_become_tables(self):
         placed, run_dir, run = self.surveyed('yard')
-        (Path(placed['working_folder']) / 'data/mine.csv').write_text('a,b\n1,2\n')
+        (Path(placed['working_folder']) / 'data/mine.csv').write_text('a,b\n1,2\n', encoding='utf-8')
         run.survey(placed['working_folder'])
         asked = kit.source.requests(SAMPLES, 'yard', run_dir)
-        tables = [t['table'] for t in json.loads(Path(asked['prepare']).read_text())['tables']]
+        tables = [t['table'] for t in json.loads(Path(asked['prepare']).read_text(encoding='utf-8'))['tables']]
         self.assertEqual(len(tables), 5)
         self.assertNotIn('site.mine', tables)
 
@@ -175,21 +176,21 @@ class BundledDemos(unittest.TestCase):
         first = kit.source.open_demo(SAMPLES, 'yard', self.folder)
         source = Path(first['working_folder'])
         ledger = source.parent / '.yard-files.json'
-        (source / 'powerbi/model.bim').write_text('{}')
-        ledger.write_text(json.dumps(json.loads(ledger.read_text()) + ['powerbi/model.bim', '../../escape.txt']))
-        (self.folder / 'escape.txt').write_text('outside')
+        (source / 'powerbi/model.bim').write_text('{}', encoding='utf-8')
+        ledger.write_text(json.dumps(json.loads(ledger.read_text(encoding='utf-8')) + ['powerbi/model.bim', '../../escape.txt']), encoding='utf-8')
+        (self.folder / 'escape.txt').write_text('outside', encoding='utf-8')
         notes = source / 'notes.txt'
-        notes.write_text('mine')
+        notes.write_text('mine', encoding='utf-8')
         database = source / kit.source.manifest(SAMPLES, 'yard')['database']
         database.write_bytes(b'prepared')
         again = kit.source.open_demo(SAMPLES, 'yard', self.folder)
         self.assertEqual((again['status'], again['database_exists']), ('refreshed', True))
         self.assertFalse((source / 'powerbi/model.bim').exists())
         self.assertTrue((self.folder / 'escape.txt').exists())
-        self.assertEqual(notes.read_text(), 'mine')
-        (source / 'history/querylog.jsonl').write_text('{}\n')
+        self.assertEqual(notes.read_text(encoding='utf-8'), 'mine')
+        (source / 'history/querylog.jsonl').write_text('{}\n', encoding='utf-8')
         self.assertTrue(kit.source.open_demo(SAMPLES, 'yard', self.folder)['database_exists'])
-        (source / 'data/crew.csv').write_text('stale\n')
+        (source / 'data/crew.csv').write_text('stale\n', encoding='utf-8')
         refreshed = kit.source.open_demo(SAMPLES, 'yard', self.folder)
         self.assertEqual((refreshed['status'], refreshed['database_exists']), ('refreshed', False))
         self.assertEqual((source / 'data/crew.csv').read_bytes(), (SKILL / 'assets/yard/data/crew.csv').read_bytes())
@@ -215,23 +216,23 @@ class BundledDemos(unittest.TestCase):
         folder = Path(placed['working_folder'])
         with zipfile.ZipFile(folder / asked['bi']) as template:
             model = template.read('DataModelSchema').decode('utf-16-le').lstrip('\ufeff')
-        (folder / 'powerbi/model.bim').write_text(model)
+        (folder / 'powerbi/model.bim').write_text(model, encoding='utf-8')
         statuses = {s['path']: s['status'] for s in run.survey(placed['working_folder'])['sources']}
         self.assertEqual(statuses['powerbi/model.bim'], 'model_sidecar')
-        config = json.loads(Path(run.engine_config({'sources': 'dashboard'})['config']).read_text())
+        config = json.loads(Path(run.engine_config({'sources': 'dashboard'})['config']).read_text(encoding='utf-8'))
         self.assertEqual(config['settings']['local-files']['bi'], str(folder / asked['bi']))
 
     def test_history_tables_are_named_as_the_engine_reads_them(self):
         placed, run_dir, run, asked = self.loaded('yard')
-        source_id = json.loads(Path(asked['scope']).read_text())['source_id']
+        source_id = json.loads(Path(asked['scope']).read_text(encoding='utf-8'))['source_id']
         run.scope({'source_id': source_id, 'pages': ['page1'], 'history_tables': ['site.projects', 'site.crew']})
         run.history()
-        config = json.loads(Path(run.engine_config({'sources': 'all'})['config']).read_text())
+        config = json.loads(Path(run.engine_config({'sources': 'all'})['config']).read_text(encoding='utf-8'))
         self.assertEqual(config['tables'], ['site.site.crew', 'site.site.projects'])
         run.scope({'source_id': source_id, 'pages': ['all']})
         run.history()
         self.assertFalse((run.context / 'history-tables.txt').exists())
-        self.assertNotIn('tables', json.loads(Path(run.engine_config({'sources': 'all'})['config']).read_text()))
+        self.assertNotIn('tables', json.loads(Path(run.engine_config({'sources': 'all'})['config']).read_text(encoding='utf-8')))
 
     def test_history_without_a_dashboard_is_bounded_by_the_bound_tables(self):
         estate = self.folder / 'estate'
@@ -244,7 +245,7 @@ class BundledDemos(unittest.TestCase):
             for s in sources if s['path'].endswith('.csv')]})
         run.bind(result['database'], schema='site')
         run.history()
-        config = json.loads(Path(run.engine_config({'sources': 'all'})['config']).read_text())
+        config = json.loads(Path(run.engine_config({'sources': 'all'})['config']).read_text(encoding='utf-8'))
         self.assertEqual(config['inputs']['bi'], [])
         self.assertIn('site.site.projects', config['tables'])
         self.assertTrue(all(t.count('.') == 2 for t in config['tables']))
@@ -277,7 +278,7 @@ class BundledDemos(unittest.TestCase):
         run.history()
         changed = run.engine_config({'sources': 'all'})
         self.assertEqual(changed['engine_run'], str(run_dir / 'engine-2'))
-        self.assertEqual(json.loads(Path(first['config']).read_text())['inputs']['history'], [])
+        self.assertEqual(json.loads(Path(first['config']).read_text(encoding='utf-8'))['inputs']['history'], [])
 
     def test_requests_need_a_survey_of_the_working_folder(self):
         with self.assertRaisesRegex(kit.source.DemoError, 'Survey the demo'):
@@ -304,7 +305,7 @@ def exported(run_dir):
     for name in kit.metrics.EXPORTED:
         f = run_dir / 'engine-export' / name
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps([{'name': name}]))
+        f.write_text(json.dumps([{'name': name}]), encoding='utf-8')
 
 
 class DemoFlow(unittest.TestCase):
@@ -316,10 +317,10 @@ class DemoFlow(unittest.TestCase):
         self.folder = Path(tmp.name).resolve()
 
     def test_the_demo_flow_is_valid(self):
-        self.assertEqual(kit.flow.check_flow(json.loads((SKILL / 'flow.json').read_text())), [])
+        self.assertEqual(kit.flow.check_flow(json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))), [])
 
     def test_an_unknown_condition_or_effect_is_named(self):
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         flow['stages']['stages'][0]['done_when'] = ['finished:sources']
         flow['questions']['demo.save.where_to_keep']['options'][0]['effect'] = 'storage.upload'
         problems = ' '.join(kit.flow.check_flow(flow))
@@ -351,7 +352,7 @@ class DemoFlow(unittest.TestCase):
         tool = TOOLKIT / 'scripts' / 'toolkit.py'
         kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         got = [json.loads(subprocess.run([sys.executable, str(tool), '--folder', str(self.folder), 'job', verb],
-                                         capture_output=True, text=True).stdout) for verb in ('state', 'status')]
+                                         capture_output=True, text=True, encoding='utf-8').stdout) for verb in ('state', 'status')]
         self.assertEqual(got[0]['state']['next_question'], 'demo.setup.pick_demo')
         self.assertEqual(got[1]['state'], got[0]['state'])
 
@@ -397,7 +398,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_a_samples_own_words_come_from_its_demo_json_by_field(self):
         # the earlier review design review #6: the toolkit named the welcome as a text source of its own; the text is the sample's.
-        sample = json.loads((SKILL / 'assets/yard/demo.json').read_text())
+        sample = json.loads((SKILL / 'assets/yard/demo.json').read_text(encoding='utf-8'))
         kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         kit.questions.choose(self.folder, 'demo.setup.pick_demo.yard')
         card = kit.questions.get_question(self.folder, 'demo.setup.ready_to_build')
@@ -412,7 +413,7 @@ class DemoFlow(unittest.TestCase):
             kit.flow.fill('{sample.welcome}', {})
 
     def test_a_cards_sample_facts_are_read_by_field_and_the_toolkit_names_none(self):
-        sample = json.loads((SKILL / 'assets/yard/demo.json').read_text())
+        sample = json.loads((SKILL / 'assets/yard/demo.json').read_text(encoding='utf-8'))
         kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         kit.questions.choose(self.folder, 'demo.setup.pick_demo.yard')
         job = kit.job.load_job(self.folder)
@@ -422,7 +423,7 @@ class DemoFlow(unittest.TestCase):
         self.assertIn(f"one number {sample['facts']['firm']} cares about", card['print'])
         self.assertIn(f"The dashboard's {sample['dashboard_metrics']} metrics. Fastest.", card['print'])
         for module in sorted((TOOLKIT / 'scripts').rglob('*.py')):
-            self.assertEqual(re.findall(r'\bfirm\b|dashboard_metrics', module.read_text()), [], module.name)
+            self.assertEqual(re.findall(r'\bfirm\b|dashboard_metrics', module.read_text(encoding='utf-8')), [], module.name)
 
     def test_a_flag_effect_sets_the_job_flag_and_journey_step_the_flow_names(self):
         kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
@@ -435,8 +436,8 @@ class DemoFlow(unittest.TestCase):
         self.assertTrue(kit.job.load_job(self.folder)['dashboard_built'])
         self.assertEqual(calls, [(str(self.folder / 'run'), 'journey', 'dashboard', '--answer', 'built')])
         for module in sorted((TOOLKIT / 'scripts').rglob('*.py')):
-            self.assertEqual(re.findall(r'dashboard[._]built', module.read_text()), [], module.name)
-        flow = json.loads((SKILL / 'flow.json').read_text())
+            self.assertEqual(re.findall(r'dashboard[._]built', module.read_text(encoding='utf-8')), [], module.name)
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         del flow['questions']['demo.ask.after_answer']['options'][-1]['flag']
         self.assertIn('a job.flag effect names its flag', ' '.join(kit.flow.check_flow(flow)))
 
@@ -457,7 +458,7 @@ class DemoFlow(unittest.TestCase):
         # Scenario runs ab6 and ab7 (2026-12-02): with the answer and the next question in one message, the card was dropped.
         run = self.folder / 'run'
         run.mkdir()
-        (run / 'answer.json').write_text(json.dumps({'question': 'Which job lost the most?'}))
+        (run / 'answer.json').write_text(json.dumps({'question': 'Which job lost the most?'}), encoding='utf-8')
         job = {'run_dir': str(run), 'answers': ['Which job lost the most?'], 'answered_last': True}
         drawn = {'text': '**4** · Answer\n  Which job lost the most?\nside view: {}'}
         with mock.patch.object(kit.questions, 'project', return_value=drawn):
@@ -470,7 +471,7 @@ class DemoFlow(unittest.TestCase):
         # card again, as if it were new. It rides only when the last recorded step was `answer record`.
         run = self.folder / 'run'
         run.mkdir()
-        (run / 'answer.json').write_text(json.dumps({'question': 'Which job lost the most?'}))
+        (run / 'answer.json').write_text(json.dumps({'question': 'Which job lost the most?'}), encoding='utf-8')
         self.set_card()
         kit.questions.choose(self.folder, 'demo.check.run_set.skip')
         job = kit.job.load_job(self.folder)
@@ -518,12 +519,12 @@ class DemoFlow(unittest.TestCase):
         for shell in ('bash', 'zsh'):
             if not shutil.which(shell):
                 continue
-            card = json.loads(subprocess.run([shell, '-c', call], capture_output=True, text=True).stdout)
+            card = json.loads(subprocess.run([shell, '-c', call], capture_output=True, text=True, encoding='utf-8').stdout)
             self.assertIn(sentence, card['print'], shell)
             self.assertIn(sentence, card['ask_native']['question'], shell)
         cut = json.loads(subprocess.run([sys.executable, str(tool), '--folder', str(self.folder), 'question', 'get',
                                          'demo.ask.after_answer', '--free-text', 'Weekend sales are ,272.60.'],
-                                        capture_output=True, text=True).stdout)
+                                        capture_output=True, text=True, encoding='utf-8').stdout)
         self.assertEqual(cut['status'], 'refused')
         self.assertIn("--free-text - <<'EOF'", cut['reason'])
         needs = kit.questions.get_question(self.folder, 'demo.ask.after_answer')
@@ -586,7 +587,7 @@ class DemoFlow(unittest.TestCase):
         with mock.patch.object(kit.questions, 'project', return_value=made):
             card = kit.questions.get_question(self.folder, 'demo.ask.ready')
         self.assertIn('Ask? Type it in Other.', card['print'], 'without a plain form the words are printed as written')
-        self.assertNotIn('in Other', (TOOLKIT / 'scripts' / 'kit' / 'questions.py').read_text())
+        self.assertNotIn('in Other', (TOOLKIT / 'scripts' / 'kit' / 'questions.py').read_text(encoding='utf-8'))
 
     def test_the_toolkit_hands_the_run_its_samples_facts_with_data(self):
         # Review of the earlier run (finding 13): build read the facts from a file beside the run by name. The toolkit
@@ -595,7 +596,7 @@ class DemoFlow(unittest.TestCase):
         job = kit.job.load_job(self.folder)
         job.update(dataset='yard', run_dir=str(self.folder / 'run'), expect='demo.save.where_to_keep')
         kit.job.save_job(self.folder, job)
-        sample = json.loads((SKILL / 'assets' / 'yard' / 'demo.json').read_text())
+        sample = json.loads((SKILL / 'assets' / 'yard' / 'demo.json').read_text(encoding='utf-8'))
         calls = []
         def project(*args, **_):
             calls.append(args)
@@ -608,7 +609,7 @@ class DemoFlow(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         for args in calls:
             given = Path(args[args.index('--data') + 1])
-            self.assertEqual(json.loads(given.read_text()), sample.get('facts') or {})
+            self.assertEqual(json.loads(given.read_text(encoding='utf-8')), sample.get('facts') or {})
 
     def test_a_step_without_its_chip_gets_the_due_one_from_the_run(self):
         # Desktop test (2026-12-02): the merge step's result had no chip; its instructions said to run `visual next`,
@@ -632,7 +633,7 @@ class DemoFlow(unittest.TestCase):
         composed.write_text(json.dumps({'question': 'Which fixes should I apply?', 'text': 'Miss 3: the rule left out refunds.', 'options': [
             {'label': 'Fix 1: Net revenue (Recommended)', 'description': 'I change Net revenue so refunds come off.'},
             {'label': 'Fix 2: Gross margin', 'description': 'I change Gross margin so cancelled jobs are out.'},
-            {'label': 'Keep the score', 'description': 'Apply nothing.'}]}))
+            {'label': 'Keep the score', 'description': 'Apply nothing.'}]}), encoding='utf-8')
         self.assertIn('needs_options', kit.questions.get_question(self.folder, 'demo.check.pick_fixes'))
         card = kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(composed))
         self.assertEqual([o['id'] for o in card['options']],
@@ -666,7 +667,7 @@ class DemoFlow(unittest.TestCase):
         result = self.folder / 'result.json'
         result.write_text(json.dumps({'status': 'ok', 'text': 'Accuracy: 67%.', 'score_lines':
                                       'Accuracy: 67%.\n\n  3. Question c?', 'score_text':
-                                      'Accuracy: 67%.\n\n  3. Question c?\n\n1 still wrong. Reply "fix" and I\'ll find it.'}))
+                                      'Accuracy: 67%.\n\n  3. Question c?\n\n1 still wrong. Reply "fix" and I\'ll find it.'}), encoding='utf-8')
         card = kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         self.assertEqual([o['label'] for o in card['ask_native']['options']], ['Fix one (Recommended)', 'Keep this score'])
         self.assertTrue(card['ask_native']['question'].startswith('Accuracy: 67%.\n\n  3. Question c?'))
@@ -719,7 +720,7 @@ class DemoFlow(unittest.TestCase):
         result.write_text(json.dumps({'status': 'ok', 'fixes': 1, 'ask': {
             'question': 'Which fixes should I apply?', 'text': 'Miss 2, "How busy were the crews?": a rule.', 'options': [
                 {'label': 'Fix 1: Utilisation (Recommended)', 'description': 'I change Utilisation so it is per crew.'},
-                {'label': 'Keep the score', 'description': 'Apply nothing.'}]}}))
+                {'label': 'Keep the score', 'description': 'Apply nothing.'}]}}), encoding='utf-8')
         card = kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(result))
         self.assertEqual([o['id'] for o in card['options']], ['demo.check.pick_fixes.1', 'demo.check.pick_fixes.keep'])
         self.assertTrue(card['ask_native']['question'].startswith('Miss 2, "How busy were the crews?"'))
@@ -732,7 +733,7 @@ class DemoFlow(unittest.TestCase):
         job['expect'] = 'demo.check.after_score'
         kit.job.save_job(self.folder, job)
         result = self.folder / 'result.json'
-        result.write_text(json.dumps({'status': 'ok', 'text': 'Accuracy: 88%.\nUp from 63% before the fix.'}))
+        result.write_text(json.dumps({'status': 'ok', 'text': 'Accuracy: 88%.\nUp from 63% before the fix.'}), encoding='utf-8')
         get = lambda **kw: kit.questions.get_question(self.folder, 'demo.check.after_score', **kw)  # noqa: E731
         self.assertIn('needs_free_text', get())
         self.assertEqual(get(free_text='One rule turned the answers around.')['needs_options'],
@@ -740,7 +741,7 @@ class DemoFlow(unittest.TestCase):
         card = get(free_text='One rule turned the answers around.', options=str(result))
         self.assertTrue(card['ask_native']['question'].startswith(
             'Accuracy: 88%.\nUp from 63% before the fix.\nOne rule turned the answers around.\n\nWhat would you like'))
-        result.write_text(json.dumps({'status': 'ok'}))
+        result.write_text(json.dumps({'status': 'ok'}), encoding='utf-8')
         with self.assertRaisesRegex(kit.flow.FlowError, 'whose `text` holds its lines'):
             get(free_text='x', options=str(result))
 
@@ -755,14 +756,14 @@ class DemoFlow(unittest.TestCase):
         kit.questions.choose(self.folder, 'demo.check.run_set.test')
         ev = self.folder / '.atlan-analytics' / 'evals' / 'run_x'
         (ev / 'work').mkdir(parents=True)
-        (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}))
-        (ev / 'work' / 'confirmed.json').write_text('{}')
+        (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}), encoding='utf-8')
+        (ev / 'work' / 'confirmed.json').write_text('{}', encoding='utf-8')
         (ev / 'hillclimb' / 'baseline').mkdir(parents=True)
-        (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n')
+        (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n', encoding='utf-8')
         result = ev / 'result.json'
         result.write_text(json.dumps({'status': 'ok', 'text': 'Accuracy: 50%.', 'file': str(result), 'score_lines':
                                       'Accuracy: 50%.\n\n  2. Question b?', 'score_text':
-                                      'Accuracy: 50%.\n\n  2. Question b?\n\n1 still wrong. Reply "fix" or "keep".'}))
+                                      'Accuracy: 50%.\n\n  2. Question b?\n\n1 still wrong. Reply "fix" or "keep".'}), encoding='utf-8')
         return ev, result
 
     def test_following_the_relays_after_keep_composes_the_score_card_in_one_call(self):
@@ -787,7 +788,7 @@ class DemoFlow(unittest.TestCase):
         got = subprocess.run([sys.executable, str(tool), '--folder', str(self.folder), 'question', 'get', call[1],
                               '--options', call[2], '--free-text', '-'], input='Sell-Through\'s rule cost $5.00.\n',
                              capture_output=True, text=True, env={k: v for k, v in os.environ.items()
-                                                                  if k != 'CLAUDE_CODE_ENTRYPOINT'})
+                                                                  if k != 'CLAUDE_CODE_ENTRYPOINT'}, encoding='utf-8')
         card = json.loads(got.stdout)
         self.assertTrue(card['ask_native']['question'].startswith('Accuracy: 50%.\nSell-Through\'s rule cost $5.00.'),
                         got.stdout[:400])
@@ -806,28 +807,28 @@ class DemoFlow(unittest.TestCase):
         self.assertIn(f'question get demo.check.score --options {result}', score['say'])
         kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         kit.questions.choose(self.folder, 'demo.check.score', typed='fix')
-        (ev / 'fixes.json').write_text('[]')
+        (ev / 'fixes.json').write_text('[]', encoding='utf-8')
         (ev / 'fixes-ask.json').write_text(json.dumps({'question': 'Which fixes should I apply?', 'text': 'Miss 2: a rule.',
-            'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}))
+            'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}), encoding='utf-8')
         fixes = start()['next']
         self.assertIn(f'question get demo.check.pick_fixes --options {ev / "fixes-ask.json"}', fixes['say'])
         kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(ev / 'fixes-ask.json'))
         kit.questions.choose(self.folder, 'demo.check.pick_fixes.1')
-        (ev / 'fixes.json').write_text(json.dumps([{'kind': 'metric', 'metric': 'Margin', 'misses': ['b'], 'changes': []}]))
+        (ev / 'fixes.json').write_text(json.dumps([{'kind': 'metric', 'metric': 'Margin', 'misses': ['b'], 'changes': []}]), encoding='utf-8')
         for moved in (start()['next'], kit.job.state(self.folder)['check']):
             self.assertIn('metrics edit', moved['say'])
             self.assertIn(f'--evals "{ev}" --fix 1', moved['say'])
             self.assertNotIn('EVAL todo', moved['say'])
             self.assertNotIn('set is running', moved['say'])
         (ev / 'hillclimb' / 'v1').mkdir()
-        (ev / 'hillclimb' / 'v1' / 'results.jsonl').write_text('{"prompt_id": "a"}\n')
+        (ev / 'hillclimb' / 'v1' / 'results.jsonl').write_text('{"prompt_id": "a"}\n', encoding='utf-8')
         self.assertIn('EVAL todo', start()['next']['say'], 'the test again started: it is the run that resumes')
 
     def test_each_picked_fix_is_named_with_its_misses_until_every_one_is_applied(self):
         # Validation of the earlier review (2026-12-04), steps 31-44: the move said "apply the picked fixes (1+2)" with
         # no --misses (the edit card named no missed question) and said it again after both were applied.
         ev, result = self.in_check()
-        (ev / 'fixes.json').write_text('[]')   # the card is checked against the run's metrics, which this run has none of
+        (ev / 'fixes.json').write_text('[]', encoding='utf-8')   # the card is checked against the run's metrics, which this run has none of
         fixes = json.dumps([
             {'kind': 'metric', 'metric': 'Gross Sales', 'misses': ['q-01', 'q-11'], 'changes': []},
             {'kind': 'shared', 'misses': ['q-12'], 'metrics': [{'metric': 'Sell-Through', 'changes': []}]},
@@ -835,10 +836,10 @@ class DemoFlow(unittest.TestCase):
         asked = ev / 'fixes-ask.json'
         asked.write_text(json.dumps({'question': 'Which fixes should I apply?', 'options': [
             {'label': 'Fix 1', 'description': 'x'}, {'label': 'Fix 2', 'description': 'x'},
-            {'label': 'Fix 3', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}))
+            {'label': 'Fix 3', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}), encoding='utf-8')
         kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(asked))
         kit.questions.choose(self.folder, 'demo.check.pick_fixes.2')
-        (ev / 'fixes.json').write_text(fixes)
+        (ev / 'fixes.json').write_text(fixes, encoding='utf-8')
         run = self.folder / '.atlan-analytics' / 'run_x'
         say = kit.job.state(self.folder)['check']['say']
         self.assertIn(f'toolkit.py" metrics edit --run-dir "{run}" --evals "{ev}" --fix 2', say)
@@ -847,7 +848,7 @@ class DemoFlow(unittest.TestCase):
         self.assertNotIn('Not Picked', say)
         kept = self.folder / '.atlan-analytics' / 'metric-versions' / 'run_x'
         kept.mkdir(parents=True)
-        (kept / 'sell-through-v3.json').write_text('{}')
+        (kept / 'sell-through-v3.json').write_text('{}', encoding='utf-8')
         say = kit.job.state(self.folder)['check']['say']
         self.assertNotIn('metrics edit', say)
         self.assertIn('test the same questions again', say)
@@ -861,11 +862,11 @@ class DemoFlow(unittest.TestCase):
         ev, _ = self.in_check()
         (ev / 'fixes.json').write_text(json.dumps([
             {'kind': 'metric', 'metric': 'Gross Sales', 'misses': ['q-01'], 'changes': []},
-            {'kind': 'metric', 'metric': 'Sell-Through', 'misses': ['q-12'], 'changes': []}]))
+            {'kind': 'metric', 'metric': 'Sell-Through', 'misses': ['q-12'], 'changes': []}]), encoding='utf-8')
         asked = ev / 'fixes-ask.json'
         asked.write_text(json.dumps({'question': 'Which fixes should I apply?', 'options': [
             {'label': 'Fix 1', 'description': 'x'}, {'label': 'Fix 2', 'description': 'x'},
-            {'label': 'Keep the score', 'description': 'y'}]}))
+            {'label': 'Keep the score', 'description': 'y'}]}), encoding='utf-8')
         with mock.patch.object(kit.metrics, 'check_fixes'):   # the run has no metrics: the card's own check is elsewhere
             kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(asked))
         return ev, kit.questions.choose(self.folder, f'demo.check.pick_fixes.{pick}')
@@ -884,7 +885,7 @@ class DemoFlow(unittest.TestCase):
         # opened the after-score card on the pre-fix result.
         kept = self.folder / '.atlan-analytics' / 'metric-versions' / 'run_x'
         kept.mkdir(parents=True)
-        (kept / 'gross-sales-v1.json').write_text('{}')
+        (kept / 'gross-sales-v1.json').write_text('{}', encoding='utf-8')
         later = time.time() + 60
         os.utime(kept / 'gross-sales-v1.json', (later, later))
         _, keep = self.picked_fixes('keep')
@@ -910,15 +911,15 @@ class DemoFlow(unittest.TestCase):
         # Validation of the earlier review (2026-12-04), snap-after-fixed: the test again scored 100%, and `job state`
         # named that round's fixes card (demo.check.pick_fixes) again, because the pick is older than the new score.
         ev, result = self.in_check()
-        (ev / 'fixes.json').write_text('[]')
+        (ev / 'fixes.json').write_text('[]', encoding='utf-8')
         asked = ev / 'fixes-ask.json'
         asked.write_text(json.dumps({'question': 'Which fixes should I apply?', 'text': 'Miss 2: a rule.',
-            'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}))
+            'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}), encoding='utf-8')
         kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(asked))
         kit.questions.choose(self.folder, 'demo.check.pick_fixes.1')
         later = time.time() + 60
         (ev / 'hillclimb' / 'v1').mkdir()
-        (ev / 'hillclimb' / 'v1' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n')
+        (ev / 'hillclimb' / 'v1' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n', encoding='utf-8')
         os.utime(ev / 'hillclimb' / 'v1' / 'results.jsonl', (later, later))
         os.utime(result, (later - 30, later - 30))   # the first round's result, older than the test again
         moved = kit.job.state(self.folder)['check']
@@ -930,10 +931,10 @@ class DemoFlow(unittest.TestCase):
                 job.pop('expect', None)
                 kit.job.save_job(self.folder, job)
                 result.write_text(json.dumps({'status': 'ok', 'next': {'kind': 'question', 'run': card,
-                                                                       'say': f'question get {card} --options {result}'}}))
+                                                                       'say': f'question get {card} --options {result}'}}), encoding='utf-8')
                 os.utime(result, (later + 5, later + 5))
                 self.assertEqual(kit.job.state(self.folder)['next_question'], card, 'what ACC result returned')
-        asked.write_text(asked.read_text())
+        asked.write_text(asked.read_text(encoding='utf-8'), encoding='utf-8')
         os.utime(asked, (later + 10, later + 10))
         job = kit.job.load_job(self.folder)
         job.pop('expect', None)
@@ -943,7 +944,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_a_flow_never_reads_another_skills_files(self):
         # The owner, 2026-12-02: a flow hands off to another skill by name, never to its references.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         flow['questions']['demo.ask.after_answer']['options'][2]['leads_to'] = {
             'kind': 'reference', 'run': 'skills/ask/references/dashboard.md'}
         self.assertTrue(any('hand off to another skill by name' in p for p in kit.flow.check_flow(flow)))
@@ -952,7 +953,7 @@ class DemoFlow(unittest.TestCase):
         self.assertTrue(any('hand off to another skill by name' in p for p in kit.flow.check_flow(flow)))
         flow['questions']['demo.ask.after_answer']['options'][2]['leads_to'] = {'kind': 'reference', 'run': 'references/x.md'}
         self.assertEqual(kit.flow.check_flow(flow), [])
-        shipped = json.loads((SKILL / 'flow.json').read_text())
+        shipped = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         moves = re.findall(r'"kind": "reference"', json.dumps(shipped))
         self.assertEqual(moves, [], 'the demo has no references of its own')
 
@@ -986,7 +987,7 @@ class DemoFlow(unittest.TestCase):
         job = kit.job.load_job(self.folder)
         run_dir = self.folder / '.atlan-analytics' / 'run_x'
         exported(run_dir)
-        (run_dir / 'context' / 'candidate-checks.json').write_text('{}')   # survey and history leave this empty
+        (run_dir / 'context' / 'candidate-checks.json').write_text('{}', encoding='utf-8')   # survey and history leave this empty
         job.update(run_dir=str(run_dir), engine_config='cfg.json', engine_prepared=True, dataset='yard',
                    picks={'demo.setup.ready_to_build': 'start', 'demo.scope.build_from': 'dashboard'})
         kit.job.save_job(self.folder, job)
@@ -1011,12 +1012,12 @@ class DemoFlow(unittest.TestCase):
     def test_an_export_over_an_earlier_build_is_refused_with_the_way_forward(self):
         run_dir = self.folder / 'run_x'
         exported(run_dir)
-        (run_dir / 'context' / 'metrics.json').write_text('[{"name": "Checked earlier"}]')
+        (run_dir / 'context' / 'metrics.json').write_text('[{"name": "Checked earlier"}]', encoding='utf-8')
         with self.assertRaisesRegex(kit.flow.FlowError, r'already holds an earlier build \(metrics.json\).*job state'):
             kit.metrics.install_export(run_dir, run_dir / 'engine-export')
-        self.assertEqual((run_dir / 'context' / 'metrics.json').read_text(), '[{"name": "Checked earlier"}]')
+        self.assertEqual((run_dir / 'context' / 'metrics.json').read_text(encoding='utf-8'), '[{"name": "Checked earlier"}]')
         (run_dir / 'context' / 'metrics.json').unlink()
-        (run_dir / 'run.json').write_text('{"publication": {"workspace_id": "w"}}')
+        (run_dir / 'run.json').write_text('{"publication": {"workspace_id": "w"}}', encoding='utf-8')
         with self.assertRaisesRegex(kit.flow.FlowError, 'a save to Atlan Trident'):
             kit.metrics.install_export(run_dir, run_dir / 'engine-export')
 
@@ -1037,10 +1038,10 @@ class DemoFlow(unittest.TestCase):
 
     def test_the_metrics_commands_lead_on_from_their_own_stage_whatever_its_name(self):
         # The toolkit looked up a stage named "build", one skill's stage id; the stage the command runs in leads on.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         stage = next(s for s in flow['stages']['stages'] if s['id'] == 'build')
         stage.update(id='make', after={'kind': 'question', 'run': 'demo.save.where_to_keep', 'say': 'after'})
-        (self.folder / 'flow.json').write_text(json.dumps(flow))
+        (self.folder / 'flow.json').write_text(json.dumps(flow), encoding='utf-8')
         kit.job.start(self.folder, self.folder / 'flow.json', SKILL / 'assets')
         job = kit.job.load_job(self.folder)
         run_dir = self.folder / '.atlan-analytics' / 'run_x'
@@ -1057,7 +1058,7 @@ class DemoFlow(unittest.TestCase):
             stepped = kit.metrics.step_metrics(self.folder, 'm')
         self.assertEqual(configured['next'], stage['next'])
         self.assertEqual(stepped['next']['say'], 'after')
-        self.assertNotIn("'build'", (TOOLKIT / 'scripts/kit/metrics.py').read_text())
+        self.assertNotIn("'build'", (TOOLKIT / 'scripts/kit/metrics.py').read_text(encoding='utf-8'))
 
     def test_every_skill_move_names_a_skill_of_the_plugin(self):
         # the earlier review design review #12: a misspelt skill name passed check_flow and failed only in a session. The toolkit
@@ -1079,12 +1080,12 @@ class DemoFlow(unittest.TestCase):
 
     def test_a_shared_move_is_written_once_and_resolved_on_load(self):
         # the earlier review design review #7: the check move was copied word for word into two options.
-        self.assertEqual((SKILL / 'flow.json').read_text().count("Check this demo's run: CHECK start"), 1)
-        raw = json.loads((SKILL / 'flow.json').read_text())
+        self.assertEqual((SKILL / 'flow.json').read_text(encoding='utf-8').count("Check this demo's run: CHECK start"), 1)
+        raw = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         next(o for o in raw['questions']['demo.ask.after_answer']['options'] if o['id'] == 'check')['leads_to'] = \
             {'same_as': 'demo.ask.ready.nothing'}
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / 'flow.json').write_text(json.dumps(raw))
+            (Path(d) / 'flow.json').write_text(json.dumps(raw), encoding='utf-8')
             with self.assertRaisesRegex(kit.flow.FlowError, 'same_as demo.ask.ready.nothing names no option'):
                 kit.flow.load_flow(Path(d) / 'flow.json')
 
@@ -1100,7 +1101,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_the_rule_change_is_a_flow_question_that_ends_on_the_next_question(self):
         # the earlier review review: edit-metric.md held the rule-change options in prose; both branches end on after_answer.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         q = flow['questions']['demo.rule.pick_change']
         self.assertEqual([o['id'] for o in q['options']], ['proposed', 'own', 'leave'])
         self.assertEqual(q['options'][0]['leads_to']['kind'], 'command')
@@ -1178,14 +1179,14 @@ class DemoFlow(unittest.TestCase):
         ask.write_text(json.dumps({'question': 'Test your agent on these 8 questions?', 'options': [
             {'label': 'Test them (Recommended)', 'description': 'I test all 8.'},
             {'label': 'Edit questions', 'description': 'Reword or leave some out.'},
-            {'label': 'Skip for now', 'description': 'Keep them on this machine.'}]}))
+            {'label': 'Skip for now', 'description': 'Keep them on this machine.'}]}), encoding='utf-8')
         return kit.questions.get_question(self.folder, 'demo.check.run_set', options=str(ask))
 
     def test_the_written_set_is_asked_on_its_card_and_only_test_is_the_yes(self):
         # The owner, 2026-12-03 (audit #1): after "Check how accurate it is", one question asks before the written set
         # runs, "Test your agent on these 8 questions?". Picking the check is not the yes; Test on that card is, recorded
         # in the job for CHECK confirm, until the next pick.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         self.assertIn("CHECK show's ask as demo.check.run_set", next(
             o for o in flow['questions']['demo.ask.after_answer']['options'] if o['id'] == 'check')['leads_to']['say'])
         card = self.set_card()
@@ -1262,7 +1263,7 @@ class DemoFlow(unittest.TestCase):
         if question:
             ask['question'] = question
         started = self.folder / 'start.json'
-        started.write_text(json.dumps({'status': 'ok', 'ask': ask}))
+        started.write_text(json.dumps({'status': 'ok', 'ask': ask}), encoding='utf-8')
         return kit.questions.get_question(self.folder, 'demo.check.pick_set', options=str(started))
 
     def fixes_card(self, question='Which fixes should I apply?'):
@@ -1278,14 +1279,14 @@ class DemoFlow(unittest.TestCase):
         ask = self.folder / 'ask.json'
         ask.write_text(json.dumps({**({'question': question} if question else {}), 'text': '1. Net revenue: a rule.', 'options': [
             {'label': 'Fix 1: Net revenue (Recommended)', 'description': 'Change its rule.'},
-            {'label': 'Keep the score', 'description': 'Leave the rules as they are.'}]}))
+            {'label': 'Keep the score', 'description': 'Leave the rules as they are.'}]}), encoding='utf-8')
         return kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(ask))
 
     def test_each_task_names_what_completes_it(self):
         # The owner's review of the earlier review (2026-12-03): a task item named nothing that completes it, so no check could see
         # it ticked by another step. "Check your test questions" is done by the step that writes and shows the
         # questions, as on main.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         self.assertEqual(flow['tasks']['demo.task.check_questions']['done_by'], 'skill:check CHECK load')
         self.assertEqual(kit.flow.check_flow(flow), [])
         for dangling in ('question:demo.check.nope', 'command:metrics bake', 'skill:check CHECK nope',
@@ -1300,7 +1301,7 @@ class DemoFlow(unittest.TestCase):
 
     def test_a_wait_names_where_the_flow_goes_after_it(self):
         # demo-off-script (2026-12-03), turn 11: "Your own change" waited with the way back in another option's say.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         del next(o for o in flow['questions']['demo.rule.pick_change']['options'] if o['id'] == 'own')['leads_to']['then']
         self.assertIn('demo.rule.pick_change.own: a wait move names where the flow goes after the reply, in then',
                       kit.flow.check_flow(flow))
@@ -1311,7 +1312,7 @@ class DemoFlow(unittest.TestCase):
     def test_a_wait_asks_its_question_in_fixed_words(self):
         # demo-off-script, Codex at aa79bcd8 (2026-12-04), turn 11: "Your own change" waited with only a say, and the model
         # asked "Which metric would you like to change, and what should it count differently?" in its own words.
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         del next(o for o in flow['questions']['demo.rule.pick_change']['options'] if o['id'] == 'own')['leads_to']['print']
         self.assertIn('demo.rule.pick_change.own: a wait move asks its question in print, the words to show',
                       kit.flow.check_flow(flow))
@@ -1457,7 +1458,7 @@ class DemoFlow(unittest.TestCase):
         import contextlib
         import io
         out = io.StringIO()
-        (self.folder / 'request.json').write_text('{}')
+        (self.folder / 'request.json').write_text('{}', encoding='utf-8')
         with mock.patch.object(kit.metrics, 'Project'), mock.patch.object(kit.metrics, 'layout'), \
                 mock.patch.object(kit.metrics, 'edit_metric', return_value={'status': 'ok', 'next': kit.metrics.DONE}), \
                 contextlib.redirect_stdout(out):
@@ -1475,11 +1476,11 @@ class DemoFlow(unittest.TestCase):
         ev = self.folder / 'ev'
         (ev / 'work').mkdir(parents=True)
         (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'm1', 'question': 'What did labour cost?'},
-                                                                      {'id': 'm2', 'question': 'How busy were the crews?'}]}))
+                                                                      {'id': 'm2', 'question': 'How busy were the crews?'}]}), encoding='utf-8')
         (ev / 'eval' / 'gold').mkdir(parents=True)
-        (ev / 'eval' / 'gold' / 'm2.json').write_text(json.dumps({'rows': [['Crew A', 0.8]]}))
+        (ev / 'eval' / 'gold' / 'm2.json').write_text(json.dumps({'rows': [['Crew A', 0.8]]}), encoding='utf-8')
         (ev / 'hillclimb' / 'baseline' / 'answers').mkdir(parents=True)
-        (ev / 'hillclimb' / 'baseline' / 'answers' / 'm2_rep0.json').write_text(json.dumps({'answer': 'Crews were 61% busy.'}))
+        (ev / 'hillclimb' / 'baseline' / 'answers' / 'm2_rep0.json').write_text(json.dumps({'answer': 'Crews were 61% busy.'}), encoding='utf-8')
         words = kit.metrics.missed_words(ev, ['m2'])
         self.assertEqual(words, {'before': 'Question 2, "How busy were the crews?": known answer Crew A, 0.8; your agent '
                                            'answered Crews were 61% busy.', 'after': 'On the next test.'})
@@ -1489,7 +1490,7 @@ class DemoFlow(unittest.TestCase):
             kit.metrics._edit_card(mock.Mock(root=self.folder), 'metric', {'name': 'util'}, words, {}, 0.31, computed=False)
         self.assertEqual(drawn[0]['values'], [['util', '', '']], 'no arrow where no computed field changed')
         self.at(['sources', 'test', 'save', 'ask'], **{'demo.setup.pick_demo': 'yard'})
-        (self.folder / 'request.json').write_text('{"name": "util", "changes": [{"path": "description", "value": "x"}]}')
+        (self.folder / 'request.json').write_text('{"name": "util", "changes": [{"path": "description", "value": "x"}]}', encoding='utf-8')
         sent = []
 
         def run(computed, checked):
@@ -1528,7 +1529,7 @@ class DemoFlow(unittest.TestCase):
         job = kit.job.load_job(self.folder)
         ev = self.folder / 'ev'
         (ev / 'work').mkdir(parents=True)
-        (ev / 'work' / 'spec.json').write_text('{}')
+        (ev / 'work' / 'spec.json').write_text('{}', encoding='utf-8')
         for position in (None, {}):
             with self.subTest(position=position), \
                     mock.patch.object(kit.job, 'check_position', return_value=position), \
@@ -1544,7 +1545,7 @@ class DemoFlow(unittest.TestCase):
         import contextlib
         import io
         self.at(['sources', 'test', 'save', 'ask'], **{'demo.setup.pick_demo': 'yard'})
-        (self.folder / 'request.json').write_text('{"name": "util", "changes": [{"path": "description", "value": "x"}]}')
+        (self.folder / 'request.json').write_text('{"name": "util", "changes": [{"path": "description", "value": "x"}]}', encoding='utf-8')
         out = io.StringIO()
         with mock.patch.object(kit.metrics, 'Project'), mock.patch.object(kit.metrics, 'layout'), \
                 mock.patch.object(kit.metrics, 'edit_metric', side_effect=ProjectError('The new rule failed its test')), \
@@ -1571,7 +1572,7 @@ class DemoFlow(unittest.TestCase):
         fixes = self.folder / 'fixes.json'
 
         def check(example):
-            fixes.write_text(json.dumps([{**fix, 'changes': [{'path': 'examples', 'value': [example]}]}]))
+            fixes.write_text(json.dumps([{**fix, 'changes': [{'path': 'examples', 'value': [example]}]}]), encoding='utf-8')
             with mock.patch.object(kit.metrics, 'Project'), mock.patch.object(kit.metrics, 'layout'), \
                     mock.patch.object(kit.metrics, '_context', return_value=([metric], [])):
                 kit.metrics.check_fixes('run', fixes, 'demo.check.pick_fixes')
@@ -1596,18 +1597,18 @@ class DemoFlow(unittest.TestCase):
         ev = project / '.atlan-analytics' / 'evals' / 'run_a'
         (run / 'context').mkdir(parents=True)
         (ev / 'eval').mkdir(parents=True)
-        (ev / 'eval' / 'cases.jsonl').write_text('{"case_id": "q1"}\n')
+        (ev / 'eval' / 'cases.jsonl').write_text('{"case_id": "q1"}\n', encoding='utf-8')
         metric = {'name': 'Net Revenue', 'display_name': 'Net Revenue', 'description': 'Revenue after refunds.',
                   'definition': {'spec_version': METRIC_SPEC, 'version': 1, 'dialect': 'sqlite',
                                  'formula': 'SUM(S.ORDERS.AMOUNT)', 'aggregation': {'type': 'sum'},
                                  'output': {'alias': 'net_revenue', 'datatype': 'decimal'},
                                  'source': {'entity': 'S.ORDERS', 'alias': 'orders', 'table': 'S.ORDERS'}}}
-        (run / 'context' / 'metrics.json').write_text(json.dumps([metric]))
+        (run / 'context' / 'metrics.json').write_text(json.dumps([metric]), encoding='utf-8')
         fix = {'misses': ['q1'], 'why': 'Monthly', 'metric': 'Net Revenue', 'rule_now': 'one total', 'rule_proposed': 'by month'}
         given = self.folder / 'proposed.json'
 
         def write(example):
-            given.write_text(json.dumps([{**fix, 'changes': [{'path': 'examples', 'value': [example]}]}]))
+            given.write_text(json.dumps([{**fix, 'changes': [{'path': 'examples', 'value': [example]}]}]), encoding='utf-8')
             with mock.patch.object(accuracy, 'job_here', return_value=None), \
                     mock.patch.object(accuracy, 'score_cards_fixes', return_value=None), \
                     mock.patch('check.job_of', return_value={'run_dir': str(run)}):
@@ -1622,7 +1623,7 @@ class DemoFlow(unittest.TestCase):
         self.assertFalse((ev / 'fixes.json').exists())   # nothing written, so no card offers it
         # The same walk: an example with no source was refused, and the model had to make one up. It is the check's own.
         self.assertEqual(write({'sql': 'SELECT 1'})['status'], 'ok')
-        self.assertEqual(json.loads((ev / 'fixes.json').read_text())[0]['changes'][0]['value'][0]['source'],
+        self.assertEqual(json.loads((ev / 'fixes.json').read_text(encoding='utf-8'))[0]['changes'][0]['value'][0]['source'],
                          'accuracy_check:run_a')
 
     def test_acc_fixes_refuses_a_new_metric_and_a_metric_the_run_does_not_have(self):
@@ -1659,7 +1660,7 @@ class DemoFlow(unittest.TestCase):
         # Desktop session, the earlier review: the workspace question is a fixed card; CHECK workspaces gives its options
         sys.path.insert(0, str(SKILL.parent / 'check' / 'scripts'))
         import check
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         import argparse
         listed = {'items': [{'id': 'workspace_o', 'kind': 'default', 'display_name': 'All', 'org_wide': True},
                             {'id': 'workspace_t', 'kind': 'default', 'display_name': 'Team space', 'can_manage': True},
@@ -1683,7 +1684,7 @@ class DemoFlow(unittest.TestCase):
         review = kit.questions.choose(self.folder, 'demo.check.after_score.save_score')
         self.assertEqual((review['next']['kind'], review['next']['run']), ('question', 'demo.check.score_workspace'))
         options = self.folder / 'options.json'
-        options.write_text(json.dumps(got))
+        options.write_text(json.dumps(got), encoding='utf-8')
         card = kit.questions.get_question(self.folder, 'demo.check.score_workspace', options=str(options))
         self.assertNotIn('default', card)
         self.assertEqual(card['ask_native']['question'], got['question'])
@@ -1705,7 +1706,7 @@ class DemoFlow(unittest.TestCase):
         listed = self.folder / 'ws.json'
         listed.write_text(json.dumps({'options': [
             {'label': 'Your personal workspace', 'description': 'Send these results for only you to see.'},
-            {'label': 'Keep it on this machine', 'description': 'Send nothing to Atlan Trident.'}]}))
+            {'label': 'Keep it on this machine', 'description': 'Send nothing to Atlan Trident.'}]}), encoding='utf-8')
         card = kit.questions.get_question(self.folder, 'demo.check.score_workspace', options=str(listed))
         self.assertIn('generated SQL', card['ask_native']['question'])
         self.assertEqual([o['id'] for o in card['options']],
@@ -1727,7 +1728,7 @@ class DemoFlow(unittest.TestCase):
         self.assertTrue(check.show_message(1, 't').startswith('1 question to test'))
 
     def test_the_task_list_is_worded_as_the_flow_has_it(self):
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         job = {'_flow': flow}
         item = lambda i, c: kit.job.worded(job, {'id': i, 'content': c}, [])  # noqa: E731
         self.assertEqual(item('sources', 'Load the demo data: 10 tables'), 'Load the demo data: 10 tables')
@@ -1753,18 +1754,18 @@ class DemoFlow(unittest.TestCase):
             self.assertEqual(status(), [('Check your test questions', 'in_progress'),
                                         ('Run your agent on each question', 'pending'), ('Score the answers', 'pending')])
             (ev / 'work').mkdir(parents=True)
-            (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}))
+            (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}), encoding='utf-8')
             # Validation of the earlier review (2026-12-03): before Test, the run is not in progress.
             self.assertEqual([s for _, s in status()], ['completed', 'pending', 'pending'])
-            (ev / 'work' / 'confirmed.json').write_text('{}')
+            (ev / 'work' / 'confirmed.json').write_text('{}', encoding='utf-8')
             self.assertEqual([s for _, s in status()], ['completed', 'in_progress', 'pending'])
             (ev / 'hillclimb' / 'baseline').mkdir(parents=True)
-            (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n')
+            (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n', encoding='utf-8')
             self.assertEqual([s for _, s in status()], ['completed', 'in_progress', 'pending'],
                              'one question of two scored: the run is not done')
-            (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n')
+            (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n', encoding='utf-8')
             self.assertEqual([s for _, s in status()], ['completed', 'completed', 'completed'])
-            (ev / 'fixes.json').write_text('[]')
+            (ev / 'fixes.json').write_text('[]', encoding='utf-8')
             self.assertEqual(status()[3:], [('Find what to fix', 'completed'), ('Apply the fix', 'pending'),
                                             ('Test again', 'pending')], 'Apply waits for the pick')
             job = kit.job.load_job(self.folder)
@@ -1778,7 +1779,7 @@ class DemoFlow(unittest.TestCase):
             os.utime(ev / 'fixes.json', (picked_at + 5, picked_at + 5))
             self.assertEqual(status()[4][1], 'in_progress', 'the pick holds for its round until the next score')
             (ev / 'hillclimb' / 'v1').mkdir()
-            (ev / 'hillclimb' / 'v1' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n')
+            (ev / 'hillclimb' / 'v1' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n', encoding='utf-8')
             self.assertEqual({s for _, s in status()}, {'completed'})
             # Turn 11: "I'm done" at the card after the score closed the check, and the fix's items fell back to pending
             job = kit.job.load_job(self.folder)
@@ -1798,22 +1799,22 @@ class DemoFlow(unittest.TestCase):
         kit.job.save_job(self.folder, job)
         ev = self.folder / '.atlan-analytics' / 'evals' / 'run_x'
         (ev / 'work').mkdir(parents=True)
-        (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}))
+        (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}), encoding='utf-8')
         loaded = kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         self.assertEqual(loaded['next']['run'], 'demo.check.run_set', 'loaded, never said yes to: its card again')
         kit.questions.choose(self.folder, 'demo.check.run_set.test')
-        (ev / 'work' / 'confirmed.json').write_text('{}')
+        (ev / 'work' / 'confirmed.json').write_text('{}', encoding='utf-8')
         (ev / 'hillclimb' / 'baseline').mkdir(parents=True)
-        (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n')
+        (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n', encoding='utf-8')
         resumed = kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         self.assertEqual((resumed['next']['kind'], resumed['next']['run']), ('skill', 'check'))
         # A new session's helpers are gone: both passes start again (validation of the earlier review, 2026-12-03, r40).
         self.assertIn('EVAL todo', resumed['next']['say'])
         self.assertIn('both passes', resumed['next']['say'])
-        (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n')
-        (ev / 'fixes.json').write_text('[]')
+        (ev / 'hillclimb' / 'baseline' / 'results.jsonl').write_text('{"prompt_id": "a"}\n{"prompt_id": "b"}\n', encoding='utf-8')
+        (ev / 'fixes.json').write_text('[]', encoding='utf-8')
         (ev / 'fixes-ask.json').write_text(json.dumps({'question': 'Which fixes should I apply?', 'text': 'Miss 2: a rule.',
-            'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}))
+            'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}), encoding='utf-8')
         resumed = kit.job.start(self.folder, SKILL / 'flow.json', SKILL / 'assets')
         self.assertEqual((resumed['next']['run'], kit.job.load_job(self.folder)['expect']),
                          ('demo.check.pick_fixes', 'demo.check.pick_fixes'))
@@ -1836,11 +1837,11 @@ class DemoFlow(unittest.TestCase):
         kit.job.save_job(self.folder, job)
         ev = self.folder / '.atlan-analytics' / 'evals' / 'run_x'
         (ev / 'work').mkdir(parents=True)
-        (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}))
+        (ev / 'work' / 'spec.json').write_text(json.dumps({'records': [{'id': 'a'}, {'id': 'b'}]}), encoding='utf-8')
         tested = kit.questions.choose(self.folder, 'demo.check.run_set.test')
         self.assertEqual([x['status'] for x in tested['state']['tracker']], ['completed', 'in_progress', 'pending'],
                          'after Test the run is in progress')
-        (ev / 'work' / 'confirmed.json').write_text('{}')
+        (ev / 'work' / 'confirmed.json').write_text('{}', encoding='utf-8')
         st = kit.job.state(self.folder)
         self.assertIsNone(st['next_question'], 'no card while the set runs')
         moved = kit.job.next_move(kit.job.load_job(self.folder), st)
@@ -1915,7 +1916,7 @@ class DemoFlow(unittest.TestCase):
             back = kit.job.state(self.folder)
             self.assertEqual((back['phase'], [x['id'] for x in back['tracker']]), ('check', check_items))
             self.assertNotIn('tasks', back)
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         flow['tasks']['demo.task.ask']['phase'] = 'wrap'
         del flow['tasks']['demo.task.save']['phase']
         problems = ' '.join(kit.flow.check_flow(flow))
@@ -1978,22 +1979,22 @@ class DataFormats(unittest.TestCase):
     exactly the conditions, moves, effects and sources the toolkit knows."""
     def schema(self, name):
         """The toolkit's one schema file: a flow at its root, a sample at $defs/sample."""
-        return json.loads((SCHEMAS / 'toolkit.schema.json').read_text())
+        return json.loads((SCHEMAS / 'toolkit.schema.json').read_text(encoding='utf-8'))
 
     def test_the_demo_flow_follows_the_flow_schema(self):
         schema = self.schema('flow')
-        self.assertEqual(schema_errors(json.loads((SKILL / 'flow.json').read_text()), schema, schema), [])
+        self.assertEqual(schema_errors(json.loads((SKILL / 'flow.json').read_text(encoding='utf-8')), schema, schema), [])
 
     def test_the_flow_schema_wants_a_tasks_completer(self):
         schema = self.schema('flow')
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         del flow['tasks']['demo.task.check_questions']['done_by']
         self.assertTrue(any('missing done_by' in e for e in schema_errors(flow, schema, schema)))
 
     def test_each_sample_follows_the_sample_schema(self):
         schema = {**self.schema('flow')['$defs']['sample'], '$defs': self.schema('flow')['$defs']}
         for manifest in sorted((SKILL / 'assets').glob('*/demo.json')):
-            self.assertEqual(schema_errors(json.loads(manifest.read_text()), schema, schema), [], manifest.parent.name)
+            self.assertEqual(schema_errors(json.loads(manifest.read_text(encoding='utf-8')), schema, schema), [], manifest.parent.name)
 
     def test_the_flow_schema_and_the_toolkit_know_the_same_names(self):
         d = self.schema('flow')['$defs']
@@ -2005,7 +2006,7 @@ class DataFormats(unittest.TestCase):
 
     def test_a_task_names_its_phase_in_the_schema(self):
         schema = self.schema('flow')
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         del flow['tasks']['demo.task.ask']['phase']
         flow['stages']['phases']['Check'] = 'job:x'
         errors = ' '.join(schema_errors(flow, schema, schema))
@@ -2014,6 +2015,6 @@ class DataFormats(unittest.TestCase):
 
     def test_a_flow_with_a_field_the_schema_does_not_know_is_caught(self):
         schema = self.schema('flow')
-        flow = json.loads((SKILL / 'flow.json').read_text())
+        flow = json.loads((SKILL / 'flow.json').read_text(encoding='utf-8'))
         flow['questions']['demo.scope.build_from']['options'][0]['colour'] = 'red'
         self.assertTrue(any('colour is not in the schema' in e for e in schema_errors(flow, schema, schema)))

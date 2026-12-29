@@ -431,7 +431,7 @@ class AnalyticsExperience(unittest.TestCase):
         self.write('progress.json', {'stage': 'ready', 'status': 'canceled'})
         self.assertEqual(experience.snapshot(self.run)['phase']['status'], 'canceled')
         self.write('progress.json', {'stage': 'ready', 'status': 'complete-with-held-items'})
-        (self.run.context / 'queries.json').write_text('{broken')
+        (self.run.context / 'queries.json').write_text('{broken', encoding='utf-8')
         self.assertNotEqual(experience.snapshot(self.run)['phase']['status'], 'partial_ready')
 
     def test_old_release_receipts_do_not_hide_a_blocked_engine(self):
@@ -509,7 +509,7 @@ class AnalyticsExperience(unittest.TestCase):
         self.assertEqual(model['counts']['released'], 0)
         self.assertFalse(empty.exists())
         self.candidate()
-        (self.run.context / 'metrics.json').write_text('{broken')
+        (self.run.context / 'metrics.json').write_text('{broken', encoding='utf-8')
         model = experience.snapshot(self.run)
         self.assertTrue(model['warnings'])
         self.assertIsNone(model['sample'])
@@ -519,7 +519,7 @@ class AnalyticsExperience(unittest.TestCase):
 
     def test_symlinks_outside_paths_and_large_files_are_refused(self):
         outside = self.root / 'outside.json'
-        outside.write_text('{}')
+        outside.write_text('{}', encoding='utf-8')
         self.run.context.mkdir()
         (self.run.context / 'metrics.json').symlink_to(outside)
         with self.assertRaises(ValueError):

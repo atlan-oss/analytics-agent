@@ -177,7 +177,7 @@ class ExperienceControls(unittest.TestCase):
             self.assertIn(required, payload["elements"])
         payload.update(actions=actions, clipboard=clipboard)
         result = subprocess.run([shutil.which("node"), "-e", NODE_DRIVER], input=json.dumps(payload),
-                                text=True, capture_output=True, timeout=10, check=False)
+                                text=True, capture_output=True, timeout=10, check=False, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 

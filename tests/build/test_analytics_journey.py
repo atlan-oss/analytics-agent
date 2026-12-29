@@ -155,7 +155,7 @@ class ConversationChoices(unittest.TestCase):
         before = self.fixture.files()
         result = subprocess.run([sys.executable, '-I', str(fixtures.SCRIPTS / 'project.py'),
                                  '--run-dir', str(self.run.root), 'journey', 'select', '--focus', 'missing'],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertEqual(before, self.fixture.files())
 
@@ -165,7 +165,7 @@ class ConversationChoices(unittest.TestCase):
             self.run.write(path, bad)
             with self.assertRaises(ValueError):
                 self.run.journey()
-        path.write_text('not json')
+        path.write_text('not json', encoding='utf-8')
         self.assertEqual(self.run.experience(format='json')['continuation']['action'], 'repair')
         path.unlink()
         path.symlink_to(self.run.path)
@@ -188,10 +188,10 @@ class FirstAnswerRehearsal(unittest.TestCase):
             (estate / 'shipments.csv').write_text(
                 'shipment_id,region,status,units,shipping_cost,weight_kg\n'
                 'S001,North,shipped,12,36,18\nS002,South,shipped,8,28,12\n'
-                'S003,North,pending,5,15,7\n')
+                'S003,North,pending,5,15,7\n', encoding='utf-8')
             metrics, queries = prototype.candidate_bodies()
             metric, query = metrics[0], queries[0]
-            (estate / 'querylog.jsonl').write_text(json.dumps({'sql': query['definition']['sql'], 'exec': 3, 'users': 2}) + '\n')
+            (estate / 'querylog.jsonl').write_text(json.dumps({'sql': query['definition']['sql'], 'exec': 3, 'users': 2}) + '\n', encoding='utf-8')
             run = Project(root / 'run')
             survey = run.survey(estate)
             self.assertEqual(run.journey()['continuation']['action'], 'choose-domain')

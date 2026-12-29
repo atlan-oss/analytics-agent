@@ -9,7 +9,7 @@ ROOT = Path(__file__).parent / 'fixtures'
 
 def restore(service, job, dialect='sqlite'):
     state = service.load(job)
-    saved = {m['id']: m for m in json.loads((ROOT / f'legacy-metrics-{dialect}.json').read_text())}
+    saved = {m['id']: m for m in json.loads((ROOT / f'legacy-metrics-{dialect}.json').read_text(encoding='utf-8'))}
     state['metrics'] = [copy.deepcopy(saved[m['id']]) if m['id'] in saved else m for m in state['metrics']]
     state.pop('eval_plan', None)
     state['evals'] = []
@@ -24,7 +24,7 @@ def context(service, job, destination):
     destination.mkdir(parents=True, exist_ok=True)
     state = service.load(job)
     ids = {m['id'] for m in state['metrics']}
-    bodies = [m for m in json.loads((ROOT / 'legacy-context.json').read_text()) if m['name'] in ids]
+    bodies = [m for m in json.loads((ROOT / 'legacy-context.json').read_text(encoding='utf-8')) if m['name'] in ids]
     from trident.evaluation import validation_status
     for body in bodies:
         metric = next(m for m in state['metrics'] if m['id'] == body['name'])
@@ -34,4 +34,4 @@ def context(service, job, destination):
                                           for m in state['metrics']])}
     for filename, data in {'metrics.json': bodies, 'queries.json': [], 'links.json': [],
                            'dashboard-source.json': source}.items():
-        (destination / filename).write_text(json.dumps(data))
+        (destination / filename).write_text(json.dumps(data), encoding='utf-8')

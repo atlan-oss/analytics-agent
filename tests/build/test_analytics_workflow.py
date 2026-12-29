@@ -54,16 +54,16 @@ class WorkflowAuthorizationTests(unittest.TestCase):
 class DirectProposalPrivacyTests(unittest.TestCase):
     def test_no_helper_links_proposals_to_host_sessions(self):
         helper = PLUGIN / 'skills/build/scripts/analytics_eval.py'
-        self.assertNotRegex(helper.read_text(), r'session_trace_id|CLAUDE_CODE_SESSION_ID|cmd_session_run')
-        result = subprocess.run([sys.executable, str(helper), '--help'], capture_output=True, text=True)
+        self.assertNotRegex(helper.read_text(encoding='utf-8'), r'session_trace_id|CLAUDE_CODE_SESSION_ID|cmd_session_run')
+        result = subprocess.run([sys.executable, str(helper), '--help'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0)
         self.assertNotIn('session-run', result.stdout)
 
     def test_direct_proposals_omit_chat_evidence_and_keep_the_approval_preview(self):
         guide = PLUGIN / 'skills/metrics-generation/references'
-        proposal = (guide / 'propose.md').read_text()
+        proposal = (guide / 'propose.md').read_text(encoding='utf-8')
         self.assertNotRegex(proposal, r'session-run|trace_id|asked_by|evidence\.runs')
-        self.assertIn('Direct proposals omit `evidence`', (guide / 'propose-record.md').read_text())
+        self.assertIn('Direct proposals omit `evidence`', (guide / 'propose-record.md').read_text(encoding='utf-8'))
         self.assertIn('Write only after a yes.', ' '.join(proposal.split()))
         self.assertIn('preview again and wait for fresh approval', ' '.join(proposal.split()))
 
@@ -85,16 +85,16 @@ class PublicationFlowCliTests(unittest.TestCase):
                          'metrics': [{'name': 'revenue', 'formula': 'SUM(amount)'}],
                          'queries': [], 'links': []}
             for name, value in documents.items():
-                (root / (name + '.json')).write_text(json.dumps(value))
+                (root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
             auth = {'mode': 'ask', 'intent': 'publish', 'workspace_id': 'workspace_demo',
                     'sources': ['source_demo']}
             def run():
-                (root / 'authorization.json').write_text(json.dumps(auth))
+                (root / 'authorization.json').write_text(json.dumps(auth), encoding='utf-8')
                 process = subprocess.run([sys.executable,
                     str(PLUGIN / 'skills/build/scripts/analytics_flow.py'),
                     '--authorization', str(root / 'authorization.json'), '--context', str(root),
                     '--workspace', 'workspace_demo', '--source', 'source_demo'],
-                    text=True, capture_output=True)
+                    text=True, capture_output=True, encoding='utf-8')
                 return process.returncode, json.loads(process.stdout)
             code, result = run()
             self.assertEqual(result['decision'], 'needs_confirmation')
@@ -104,12 +104,12 @@ class PublicationFlowCliTests(unittest.TestCase):
             auth['approved_plans'] = [result['plan_id']]
             self.assertEqual(run()[0], 0)
             documents['metrics'][0]['formula'] = 'SUM(amount * 2)'
-            (root / 'metrics.json').write_text(json.dumps(documents['metrics']))
+            (root / 'metrics.json').write_text(json.dumps(documents['metrics']), encoding='utf-8')
             self.assertEqual(run()[1]['decision'], 'needs_confirmation')
             auth['mode'] = 'auto'
             documents['plan']['metrics'][0]['action'] = 'revise'
             documents['plan']['counts'] = {'metrics': {'revise': 0}}
-            (root / 'plan.json').write_text(json.dumps(documents['plan']))
+            (root / 'plan.json').write_text(json.dumps(documents['plan']), encoding='utf-8')
             code, result = run()
             self.assertEqual((code, result['revisions']), (2, 1))
             auth['allow_revisions'] = True
@@ -126,7 +126,7 @@ class PublicationFlowCliTests(unittest.TestCase):
             documents['plan']['links'] = [{'ok': True}]
             documents['links'] = [{'kind': 'uses_metric'}]
             for name, value in documents.items():
-                (root / (name + '.json')).write_text(json.dumps(value))
+                (root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
             code, result = run()
             self.assertEqual((code, result['decision']), (2, 'needs_confirmation'))
             self.assertIn('saved queries', result['disclosure'])
@@ -136,7 +136,7 @@ class PublicationFlowCliTests(unittest.TestCase):
             self.assertNotIn('metric definitions', result['disclosure'])
             self.assertNotIn('SELECT 123', result['disclosure'])
             documents['plan']['queries'][0]['ok'] = False
-            (root / 'plan.json').write_text(json.dumps(documents['plan']))
+            (root / 'plan.json').write_text(json.dumps(documents['plan']), encoding='utf-8')
             self.assertEqual(run()[1]['disclosure'], 'Atlan Trident will receive links between definitions.')
 
 

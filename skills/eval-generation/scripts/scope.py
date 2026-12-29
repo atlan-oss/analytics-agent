@@ -376,7 +376,7 @@ def cmd_pick(a) -> dict:
             "metrics_covered": len({s["metric"] for s in selection if s["metric"]}),
             "no_metric": sum(1 for s in selection if not s["metric"]), "selection": selection,
             "next": f"Start the drafting helper (step 4), in ONE message. Then, in the same turn, run SCOPE wait --gen "
-                    f"{ev} --wait {WAIT_S}, and again, at once, while it returns `waiting`. " + NO_WORDS,
+                    f"\"{ev}\" --wait {WAIT_S}, and again, at once, while it returns `waiting`. " + NO_WORDS,
             "relay": FINISH_NOTICE}
 
 
@@ -417,7 +417,7 @@ def cmd_wait(a) -> dict:
         time.sleep(WAIT_POLL_S)
     if drafted < len(ids):
         return {"status": "waiting", "drafted": drafted, "of": len(ids),
-                "next": f"Run SCOPE wait --gen {a.gen} --wait {WAIT_S} again now, in this turn. " + NO_WORDS,
+                "next": f"Run SCOPE wait --gen \"{a.gen}\" --wait {WAIT_S} again now, in this turn. " + NO_WORDS,
                 "relay": FINISH_NOTICE}
     return {"status": "done", "drafted": drafted, "of": len(ids),
             "next": f"Every question is drafted: {evalgen(a.gen)} review --name <slug>, then SCOPE emit (step 5)."}
@@ -569,12 +569,12 @@ def cmd_emit(a) -> dict:
         # The set goes through check first: the job's state named the card after an answer, since no check had
         # loaded it, and CHECK load was skipped (validation of the earlier review, 2026-12-03). The chip's lines ride in
         # the set's card, which CHECK load and CHECK show compose.
-        return {**res, "next": f"CHECK load --project <project> --file {out} (check), then CHECK show, then the "
+        return {**res, "next": f"CHECK load --project <project> --file \"{out}\" (check), then CHECK show, then the "
                                f"job's {card} card with CHECK show's result on stdin. Write no line of your "
                                "own about the questions or the question to come."}
     res.update(_questions_chip(gen, scope.get("run")))
     return {**res, "ask": test_ask(len(rows)), "relay": ASK_NOW,
-            "next": f"Ask `ask` as `relay` says. On Test: SCOPE confirm --set {out}."}
+            "next": f"Ask `ask` as `relay` says. On Test: SCOPE confirm --set \"{out}\"."}
 
 
 def _set_card(job: dict):

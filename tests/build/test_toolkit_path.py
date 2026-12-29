@@ -100,7 +100,16 @@ class ResultsNameTheirCommandWhole(unittest.TestCase):
             accuracy.main(['result', '--evals', 'ev'])
         got = json.loads(out.getvalue())
         here = (scripts / 'check' / 'scripts').resolve()
-        self.assertEqual((got['check'], got['acc']), (f'python3 "{here / "check.py"}"', f'python3 "{here / "accuracy.py"}"'))
+        self.assertEqual((got['check'], got['acc']), (f'{PYTHON} "{here / "check.py"}"', f'{PYTHON} "{here / "accuracy.py"}"'))
+
+    def test_every_path_in_a_command_that_a_result_names_is_in_quotes(self):
+        # Run as written in a folder named "my project", or by Git Bash on Windows, a bare path breaks (29 December 2026).
+        import re
+        bare = re.compile(r'--(?:evals|gen|options|set|file|run|run-dir|project)\s+(?:["\']\s*f["\']\s*)?\{(?!sample)')
+        files = [*TOOLKIT.parents[2].rglob('*.py'), *TOOLKIT.parents[2].rglob('flow.json')]
+        found = [f'{f.name}: {m[0]}' for f in files if 'engine' not in f.parts for m in bare.finditer(f.read_text(encoding='utf-8'))]
+        self.assertGreater(len(files), 40)
+        self.assertEqual([], found)
 
     def test_every_skill_that_defines_a_command_says_to_run_it_as_written(self):
         # The same session: the definitions explained zsh's word splitting instead of saying how to run the command, and

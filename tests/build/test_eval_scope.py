@@ -314,7 +314,7 @@ class ScopeTest(unittest.TestCase):
         blank = {"question_natural": "", "question_spec": "", "decisions": [], "as_of": None, "answerable": True}
         (work / "answers.json").write_text(json.dumps({"m0": blank, "m1": blank}), encoding='utf-8')
         picked = self.scope("pick", "--gen", str(self.ev), "--spare", "0")
-        self.assertIn(f"SCOPE wait --gen {self.ev} --wait 240", picked["next"])
+        self.assertIn(f'SCOPE wait --gen "{self.ev}" --wait 240', picked["next"])
         self.assertIn("ONE message", picked["next"])
         # Desktop session, the earlier review (2026-12-04): "Drafting helper is done (nothing to act on). Continuing: load
         # the set." The finish-notice rule is the result's own relay line, not only a clause of `next`.
@@ -709,7 +709,7 @@ class ScopeTest(unittest.TestCase):
         # Validation of the earlier review (2026-12-03), r14-r15: emit sent the model to the job's state, which named the
         # card after an answer (no check had loaded the set), and CHECK load was skipped. The way on is the check's own.
         self.assertNotIn("job state", res["next"])
-        self.assertTrue(res["next"].startswith(f"CHECK load --project <project> --file {res['set']}"), res["next"])
+        self.assertTrue(res["next"].startswith('CHECK load --project <project> --file "%s"' % res['set']), res["next"])
         self.assertIn("then CHECK show, then the job's demo.check.run_set card", res["next"])
         self.assertNotIn("show_first", res, "the chip's lines ride in the set's card, which CHECK load and show compose")
         # CHECK load records the chip's lines even when emit drew them, so CHECK show's ask carries them.
@@ -1094,7 +1094,7 @@ class ScopeTest(unittest.TestCase):
         self.job(flow=flow, picks={"demo.check.score": "keep"}, picked_at={"demo.check.score": later})
         kept = self.acc("result", "--evals", str(ev))["next"]
         self.assertEqual(kept["run"], "demo.check.after_score")
-        self.assertIn(f"--options {ev / 'result.json'}", kept["say"])
+        self.assertIn('--options "%s"' % (ev / 'result.json'), kept["say"])
         self.job(flow=flow, picks={"demo.check.score": "keep", "demo.check.after_score": "done"},
                  picked_at={"demo.check.score": later, "demo.check.after_score": later + 1})
         self.assertEqual(self.acc("result", "--evals", str(ev))["next"]["run"], "job state")

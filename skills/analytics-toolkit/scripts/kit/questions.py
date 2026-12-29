@@ -118,9 +118,9 @@ def text_given(qid, raw, key='text'):
         if raw != '-' and Path(raw).name == 'result.json' and not Path(raw).is_file():
             # ACC result writes it: the refusal named no way on (validation of the earlier review, 2026-12-04).
             ev = Path(raw).parent
-            raise FlowError(f'{qid}: {raw} is not written yet: ACC result --evals {ev} writes it.',
+            raise FlowError(f'{qid}: {raw} is not written yet: ACC result --evals "{ev}" writes it.',
                             {'kind': 'skill', 'run': 'check',
-                             'say': f'ACC result --evals {ev}, then question get {qid} --options {raw}'}) from None
+                             'say': f'ACC result --evals "{ev}", then question get {qid} --options "{raw}"'}) from None
         raise FlowError(f'{qid}: the command\'s result is not readable JSON: {error}') from None
     text = given.get(key) if isinstance(given, dict) else None
     if not isinstance(text, str) or not text.strip():
@@ -150,11 +150,11 @@ def composed_by(job, q):
     ev = check_folder(job) if 'CHECK ' in named or 'ACC ' in named else None
     where = str(ev) if ev else '<the check\'s eval folder>'
     if 'ACC result' in named:
-        return f'{where}/result.json', f'ACC result --evals {where}'
+        return f'{where}/result.json', f'ACC result --evals "{where}"'
     if 'ACC fixes' in named:
         return f'{where}/fixes-ask.json', None
     if 'CHECK show' in named:
-        return '-', f'CHECK show --evals {where}'
+        return '-', f'CHECK show --evals "{where}"'
     return '-', None
 
 
@@ -165,7 +165,7 @@ def compose_say(job, qid, q, options=None):
     if options and options != '-':
         source, first = options, None   # the file it was given
     composed = q.get('text_from') or (q.get('options_from') == 'given' and q.get('composed_from'))
-    call = f'question get {qid}' + (f' --options {source}' if composed else '')
+    call = f'question get {qid}' + (' --options ' + ('-' if source == '-' else f'"{source}"') if composed else '')
     if q.get('free_text') and (source != '-' or not composed):
         call = 'write the one sentence its card asks for, then ' + on_stdin(call + ' --free-text', 'the sentence')
     if not first:

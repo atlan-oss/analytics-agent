@@ -145,7 +145,7 @@ def cmd_fixes(a) -> dict:
     dump(ev / "fixes-ask.json", ask)   # the card again, as it was, for a session that resumes before the pick
     card = score_cards_fixes(ev)
     # The way on (validation of the earlier review: ACC fixes named none): the job's fixes card with this ask, else ask it.
-    after = ({"kind": "question", "run": card, "say": f"question get {card} --options {ev / 'fixes-ask.json'}"} if card else
+    after = ({"kind": "question", "run": card, "say": f"question get {card} --options \"{ev / 'fixes-ask.json'}\""} if card else
              {"kind": "wait", "say": "ask `ask` as one multiple-choice native question, as it is; apply only the fixes "
                                      "picked, in order, with approval before writing to Atlan, then test again"})
     return with_tasks({"status": "ok", "fixes": len(fixes), "recommended": named, "file": str(ev / "fixes.json"),
@@ -470,15 +470,15 @@ def after_result(ev: pathlib.Path, misses: bool) -> dict:
     result = ev / RESULT_FILE
     if card and card == cards.get("after"):
         return {"kind": "question", "run": card,
-                "say": f"write the one sentence its card asks for, then question get {card} --options {result} "
+                "say": f"write the one sentence its card asks for, then question get {card} --options \"{result}\" "
                        "--free-text - <<'EOF' with the sentence on the lines before EOF (never in double quotes: the "
                        "shell drops a $ figure)"}
     if card:
-        return {"kind": "question", "run": card, "say": f"question get {card} --options {result}"}
+        return {"kind": "question", "run": card, "say": f"question get {card} --options \"{result}\""}
     if misses:
         return {"kind": "wait", "say": "show score_text as it is, as the last message of the turn: it ends on reply_line. "
                                        "On \"fix\", improve the score; on \"keep\", ask for more (CHECK next)."}
-    return {"kind": "command", "run": f"CHECK next --evals {ev} --run <the run CHECK load returned>",
+    return {"kind": "command", "run": f"CHECK next --evals \"{ev}\" --run <the run CHECK load returned>",
             "say": "ask for more, with the score's lines as its question's text"}
 
 

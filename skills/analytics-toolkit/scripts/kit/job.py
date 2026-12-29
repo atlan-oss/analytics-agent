@@ -264,7 +264,7 @@ def check_move(job, resumed=False):
     if card and not pos['confirmed'] and not pos['runs'] and not job.get('check_picked'):
         job['expect'] = card
         return {'kind': 'question', 'run': card,
-                'say': f'CHECK show --evals {ev}, then question get {card} --options - with its result on stdin'}
+                'say': f'CHECK show --evals "{ev}", then question get {card} --options - with its result on stdin'}
     if pos['applying'] and pos['scored'] < 2 and not pos['retest']:
         # Fixes picked, none tested yet: they are applied first. Read as "the set was running", a resumed session ran the
         # same set again on the old rules (walk at 75db274a, 2026-12-04).
@@ -284,7 +284,7 @@ def check_move(job, resumed=False):
     fixes = fixes_card(job)
     if fixes and asked.is_file() and not pos['fixes_picked']:
         job['expect'] = fixes
-        return {'kind': 'question', 'run': fixes, 'say': f'question get {fixes} --options {asked}'}
+        return {'kind': 'question', 'run': fixes, 'say': f'question get {fixes} --options "{asked}"'}
     return {'kind': 'skill', 'run': 'check',
             'say': 'the check is under way: go on with the step its last result named, and ask no card until one names it'}
 
@@ -367,7 +367,7 @@ def rescored_move(job, ev, scored_at):
     if isinstance(move, dict) and move.get('kind') and move.get('run') != 'job state':
         return move
     return {'kind': 'skill', 'run': 'check',
-            'say': f'the test again is scored: ACC result --evals {ev}, then the card its next names'}
+            'say': f'the test again is scored: ACC result --evals "{ev}", then the card its next names'}
 
 
 def adopt(folder, flow):

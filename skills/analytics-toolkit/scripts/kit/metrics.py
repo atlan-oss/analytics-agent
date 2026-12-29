@@ -253,7 +253,7 @@ def _edit_one(run_dir, asked, folder=None, evals=None, misses=None, n=None):
             result['next'] = {'kind': 'judgement', 'say': (
                 'Check the change addresses the miss: compare the miss\'s trusted SQL with the metric\'s new definition. '
                 'Say so in one line, or go back to the fixes card' + (f' (question get {fixes} --options '
-                f'{Path(evals) / "fixes-ask.json"})' if fixes else '') + '.'),
+                f'"{Path(evals) / "fixes-ask.json"}")' if fixes else '') + '.'),
                 # Then the way on (validation of the earlier review: the judgement named none).
                 'then': {'kind': 'skill', 'run': 'check',
                          'say': 'apply the next picked fix, in order, as job state names it with its command; with '
@@ -283,12 +283,12 @@ def refused_fix(folder, ev, n=None):
     """Where a fix's refused edit leads: the same request fails the same way, so revise the fix, go on with the next
     picked one, or, with none left, back to the fixes card."""
     fixes = fixes_card(folder)
-    card = (f'question get {fixes} --options {ev / "fixes-ask.json"}' if fixes else
+    card = (f'question get {fixes} --options "{ev / "fixes-ask.json"}"' if fixes else
             f'ask {ev / "fixes-ask.json"} again as one multiple-choice question')
     return {'kind': 'skill', 'run': 'check', 'say': (
         'The old rule stays, and this same edit is refused again as it is. Revise this fix: correct its changes as the '
         'message says, write the fixes again with ACC fixes, then '
-        + (f'metrics edit --evals {ev} --fix {n} again' if n else 'metrics edit with the corrected changes')
+        + (f'metrics edit --evals "{ev}" --fix {n} again' if n else 'metrics edit with the corrected changes')
         + '. Or apply the next picked fix with metrics edit --evals <the eval folder> --fix <its number>, in order; with '
         f'none left, the fixes card again: {card}.')}
 

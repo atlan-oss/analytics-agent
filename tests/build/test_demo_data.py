@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import re
+import shlex
 from pathlib import Path
 import shutil
 import tempfile
@@ -312,7 +313,7 @@ class DemoFlow(unittest.TestCase):
     """The demo's flow.json, as the toolkit reads it: every name it uses is one the toolkit knows,
     and a pick the question does not offer is refused."""
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(prefix='my project ')   # a path with a space goes through every command that a move names
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name).resolve()
 
@@ -775,18 +776,17 @@ class DemoFlow(unittest.TestCase):
         kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         keep = kit.questions.choose(self.folder, 'demo.check.score', typed='keep')
         say = keep['next']['say']
-        self.assertIn(f'--options {ev}/result.json', say)
+        self.assertIn(f'--options "{ev}/result.json"', say)
         self.assertIn("--free-text - <<'EOF'", say)
         self.assertNotIn('--options -', say)
         needs = kit.questions.get_question(self.folder, 'demo.check.after_score')
         self.assertEqual({'needs_free_text', 'needs_options'} & set(needs), {'needs_free_text', 'needs_options'},
                          'what the card lacks, asked in one move')
-        self.assertIn(f'--options {result}', needs['next']['say'])
+        self.assertIn(f'--options "{ev}/result.json"', needs['next']['say'])
         self.assertIn("--free-text - <<'EOF'", needs['next']['say'])
-        call = re.search(r'question get (\S+) --options (\S+) --free-text -', needs['next']['say'])
+        call = shlex.split(re.search(r'question get (.+? --free-text -)', needs['next']['say'])[1])   # as a shell reads it
         tool = TOOLKIT / 'scripts' / 'toolkit.py'
-        got = subprocess.run([sys.executable, str(tool), '--folder', str(self.folder), 'question', 'get', call[1],
-                              '--options', call[2], '--free-text', '-'], input='Sell-Through\'s rule cost $5.00.\n',
+        got = subprocess.run([sys.executable, str(tool), '--folder', str(self.folder), 'question', 'get', *call], input='Sell-Through\'s rule cost $5.00.\n',
                              capture_output=True, text=True, env={k: v for k, v in os.environ.items()
                                                                   if k != 'CLAUDE_CODE_ENTRYPOINT'}, encoding='utf-8')
         card = json.loads(got.stdout)
@@ -803,15 +803,15 @@ class DemoFlow(unittest.TestCase):
         kit.job.save_job(self.folder, job)
         score = start()['next']
         self.assertEqual(score['run'], 'demo.check.score')
-        self.assertIn(f'ACC result --evals {ev}', score['say'])
-        self.assertIn(f'question get demo.check.score --options {ev}/result.json', score['say'])
+        self.assertIn(f'ACC result --evals "{ev}"', score['say'])
+        self.assertIn(f'question get demo.check.score --options "{ev}/result.json"', score['say'])
         kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         kit.questions.choose(self.folder, 'demo.check.score', typed='fix')
         (ev / 'fixes.json').write_text('[]', encoding='utf-8')
         (ev / 'fixes-ask.json').write_text(json.dumps({'question': 'Which fixes should I apply?', 'text': 'Miss 2: a rule.',
             'options': [{'label': 'Fix 1: Margin (Recommended)', 'description': 'x'}, {'label': 'Keep the score', 'description': 'y'}]}), encoding='utf-8')
         fixes = start()['next']
-        self.assertIn(f'question get demo.check.pick_fixes --options {ev / "fixes-ask.json"}', fixes['say'])
+        self.assertIn(f'question get demo.check.pick_fixes --options "{ev / "fixes-ask.json"}"', fixes['say'])
         kit.questions.get_question(self.folder, 'demo.check.pick_fixes', options=str(ev / 'fixes-ask.json'))
         kit.questions.choose(self.folder, 'demo.check.pick_fixes.1')
         (ev / 'fixes.json').write_text(json.dumps([{'kind': 'metric', 'metric': 'Margin', 'misses': ['b'], 'changes': []}]), encoding='utf-8')
@@ -904,8 +904,8 @@ class DemoFlow(unittest.TestCase):
         result.unlink()
         with self.assertRaises(kit.flow.FlowError) as refused:
             kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
-        self.assertIn(f'ACC result --evals {ev}', refused.exception.next['say'])
-        self.assertIn(f'question get demo.check.score --options {result}', refused.exception.next['say'])
+        self.assertIn(f'ACC result --evals "{ev}"', refused.exception.next['say'])
+        self.assertIn(f'question get demo.check.score --options "{result}"', refused.exception.next['say'])
 
     def test_a_scored_test_again_leads_to_the_score_never_to_the_old_fixes_card(self):
         # Validation of the earlier review (2026-12-04), snap-after-fixed: the test again scored 100%, and `job state`
@@ -924,7 +924,7 @@ class DemoFlow(unittest.TestCase):
         os.utime(result, (later - 30, later - 30))   # the first round's result, older than the test again
         moved = kit.job.state(self.folder)['check']
         self.assertNotEqual(moved.get('run'), 'demo.check.pick_fixes')
-        self.assertIn(f'ACC result --evals {ev}', moved['say'], 'the new score is read first')
+        self.assertIn(f'ACC result --evals "{ev}"', moved['say'], 'the new score is read first')
         for card, misses in (('demo.check.after_score', False), ('demo.check.score', True)):
             with self.subTest(card=card):
                 job = kit.job.load_job(self.folder)

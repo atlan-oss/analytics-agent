@@ -431,7 +431,7 @@ def finish(ev: pathlib.Path, plan: dict, ran: dict) -> dict:
         out.pop("visual", None)
         # Its side view said to show `show_first`, which this result no longer has (walk at 75db274a, 2026-12-04).
         out.pop("side_view", None)
-    out["next"] = f"CHECK show --evals {ev}, then its card{card_hint(ev)}, before anything runs. " + NO_ANNOUNCE
+    out["next"] = f"CHECK show --evals \"{ev}\", then its card{card_hint(ev)}, before anything runs. " + NO_ANNOUNCE
     return with_tasks(out, list(zip(CHECK_TASKS, ("completed", "pending", "pending"))), job_of(ev))
 
 
@@ -599,7 +599,7 @@ def cmd_show(a) -> dict:
         ask["options"].insert(2, {"label": f"Write {asked['total']} new question{'' if asked['total'] == 1 else 's'}",
                                   "description": "From what your team already asks, in place of these."})
     return {**out, "show_first": show_message(asked["total"], table(asked)), "ask": ask,
-            "relay": ASK_NOW, "next": f"Show show_first, then ask `ask`{card_hint(ev)}. On Test, CHECK confirm --evals {ev}, "
+            "relay": ASK_NOW, "next": f"Show show_first, then ask `ask`{card_hint(ev)}. On Test, CHECK confirm --evals \"{ev}\", "
                                       "then run the set."}
 
 
@@ -791,7 +791,7 @@ def cmd_drop(a) -> dict:
 def changed_next(ev: pathlib.Path) -> str:
     """After a change to the set (validation of the earlier review: edit and drop named no way on): the set again, and
     its question, before anything runs."""
-    return f"Another change, or CHECK show --evals {ev}, then its card{card_hint(ev)}. Nothing runs before Test."
+    return f"Another change, or CHECK show --evals \"{ev}\", then its card{card_hint(ev)}. Nothing runs before Test."
 
 
 SMALL_SET = 5  # a score on fewer questions is too thin to save for a team

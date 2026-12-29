@@ -15,6 +15,8 @@ import shop
 import test_one_measure_asked_in_several_ways as ways
 from metrics_agent.lib import rules
 from metrics_agent.plugs.readers import bicompile
+from metrics_agent.plugs.readers.mquery_steps import read_table
+from test_power_query_steps import COLS, m
 
 RULES = rules.load(bicompile.RULES)
 COLUMNS = shop.physical("Quantity"), shop.physical("Amount")
@@ -107,6 +109,29 @@ class PowerBI(unittest.TestCase):
                     self.assertIsInstance(statement, list, statement)
                     names, rows = ways.ask(con, rounding(statement[0][1]))
                     self.assertEqual(rows[0][names.index(title.split("|")[0].replace(" ", "_"))], 1)
+
+
+class PowerQuery(unittest.TestCase):
+    def test_a_rounded_division_is_a_decimal_first(self):
+        """Snowflake's ROUND takes a rounding mode only for a decimal (docs.snowflake.com/en/sql-reference/functions/round, read 29 December 2026)."""
+        for formula, wanted in (("Number.Round([ORDER_ID] / 4, 1)", [0.2, 0.5, 2.5]), ("Number.Round([ORDER_ID] / 4)", [0, 0, 2]), ("Int64.From([ORDER_ID] / 4)", [0, 0, 2]), ("Number.Round([ORDER_ID], 1)", [1, 2, 10])):
+            with self.subTest(formula), duckdb.connect() as con:
+                read = read_table(m(f'Added = Table.AddColumn(T, "part", each {formula})'), columns=[*COLS, ("part", "double")], dialect="snowflake")
+                self.assertEqual(read.kind, "statement", read.reason)
+                tree = sqlglot.parse_one(read.sql, read="snowflake")
+                even = [each for each in tree.find_all(exp.Round) if "HALF_TO_EVEN" in each.sql("snowflake")]
+                self.assertTrue(even, read.sql)
+                for each in even:
+                    if in_floating_point(each.this):
+                        self.assertIsInstance(each.this, exp.Cast)
+                        self.assertEqual(each.this.args["to"].this, exp.DataType.Type.DECIMAL)
+                    each.replace(sqlglot.parse_one(f"ROUND_EVEN({each.this.sql('duckdb')}, {(each.args.get('decimals') or exp.Literal.number(0)).sql()})", read="duckdb"))
+                source = tree.find(exp.Table)
+                con.execute("CREATE TABLE source (ORDER_ID BIGINT, CHANNEL VARCHAR, STATUS VARCHAR, AMOUNT DECIMAL(18, 2), ORDER_DATE DATE, CUSTOMER_KEY BIGINT)")
+                con.executemany("INSERT INTO source (ORDER_ID) VALUES (?)", [(1,), (2,), (10,)])
+                source.replace(exp.to_table("source", alias=source.alias or None))
+                rows = con.execute(tree.sql("duckdb")).fetchall()
+                self.assertEqual(sorted(float(row[-1]) for row in rows), wanted)
 
 
 class Tableau(unittest.TestCase):

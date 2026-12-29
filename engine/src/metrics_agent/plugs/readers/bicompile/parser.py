@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_DOWN, ROUND_UP
 import re
 from typing import Any
 
-from metrics_agent.plugs.readers.numeric_sql import as_text, day, digits_on_sqlite, division_in, joined, moment, power, quotient
+from metrics_agent.plugs.readers.numeric_sql import as_text, day, digits_and_unit, division_in, joined, moment, number_as_text, power, quotient
 
 from .dates import _Dates
 from .common import (  # noqa: F401
@@ -759,8 +759,8 @@ class _Parser(_Dates):
             return quotient(a, b, self.dialect) if op == "/" else f"{a} * {b}"
         if op == "&":
             self.used.append("engine.dax_concatenate")
-            ca = a if lit_a == "str" else f"COALESCE({as_text(a, self.dialect)}, '')"
-            cb = b if lit_b == "str" else f"COALESCE({as_text(b, self.dialect)}, '')"
+            ca = a if lit_a == "str" else f"COALESCE({self._as_text(a)}, '')"
+            cb = b if lit_b == "str" else f"COALESCE({self._as_text(b)}, '')"
             return joined(ca, cb, self.dialect)
         # A comparison.
         sql_op = {"==": "=", "!=": "<>"}.get(op, op)
@@ -798,7 +798,9 @@ class _Parser(_Dates):
         if not (lit_a or lit_b):
             # Neither side is a literal: a blank stands for the zero of the other side's type,
             # where the model says which type that is.
-            kinds = {self._blank_kind(a), self._blank_kind(b)} - {None}
+            kinds = {self._blank_kind(a), self._blank_kind(b)} - {None} or {self._kind_by_columns(a), self._kind_by_columns(b)} - {None}
+            if not kinds and (self.alias == "j" or self.ctx is not None and self.ctx.types) and self._of_many_rows(a) and self._of_many_rows(b):
+                raise CompileError("two values of which it isn't known what a blank counts as are not compared in this form")
             if len(kinds) != 1:
                 return f"{a} {sql_op} {b}"
             self.used.append("engine.dax_blank_comparison")
@@ -817,6 +819,29 @@ class _Parser(_Dates):
             self.used.append("engine.dax_text_comparison")
             return f"UPPER({ca}) {sql_op} UPPER({cb})"
         return f"{ca} {sql_op} {cb}"
+
+    _COLUMN = re.compile(r"\b[A-Za-z_]\w*\.(?:\w+|\"[^\"]+\"|`[^`]+`|\[[^\]]+\])")
+
+    def _of_many_rows(self, sql: str) -> bool:
+        return self.alias == "j" or bool(re.search(r"\b(SUM|COUNT|AVG|MIN|MAX)\s*\(", sql))
+
+    def _kind_by_columns(self, sql: str) -> str | None:
+        """The type of a value that is worked out from columns of one type, where no text stands in it: a test of one could decide the rest."""
+        if "'" in re.sub(r"'-?(Infinity|NaN)'", "", sql):
+            return None
+        kinds = {self._blank_kind(each) for each in self._COLUMN.findall(sql)} or {"num"}
+        return kinds.pop() if len(kinds) == 1 else None
+
+    def _as_text(self, sql: str) -> str:
+        kind = self._blank_kind(sql) or self._kind_by_columns(sql)
+        if kind is None and self._of_many_rows(sql):
+            raise CompileError("a value joined to a text, of which it isn't known whether it is a number, is not compiled in this form")
+        if kind != "num" or self._row_number_type(sql) in ("int64", "integer") or re.fullmatch(r"\(*(NULLIF\()?COUNT\([^()]*\)(, 0\))?\)*", sql):
+            return as_text(sql, self.dialect)
+        text = number_as_text(sql, self.dialect, division_in(sql, self.divisions))
+        if text is None:
+            raise CompileError(f"a division joined to a text: Power BI writes fifteen digits of it, which has no form for {self.dialect}")
+        return text
 
     @classmethod
     def _nonzero(cls, sql: str) -> bool:
@@ -1515,6 +1540,9 @@ class _Parser(_Dates):
         if slot_drops:
             sub.slot_drops = list(self.slot_drops) + slot_drops
         if date_sets:
+            if any(_bare(t or "") == _bare(ds.column[1]) for ds in date_sets for group in self.calculate_filters for _, columns in group for _, t in columns):
+                # The dates would have to be those that the outer filter leaves. context.py works that out.
+                raise CompileError("a period inside a CALCULATE that filters the calendar itself is not compiled in this form")
             if self.slots is None:
                 raise _TimeIntelligence()
             # Two date sets in one CALCULATE are both read from the row's dates and
@@ -3279,8 +3307,8 @@ class _Parser(_Dates):
         held, unit = division_in(args[0], self.divisions), ""
         if emit.get("divided") and " / " in held and not ("Infinity" in held and "DECIMAL" in emit["divided"]):
             args = [emit["divided"].replace("{0}", args[0]), *args[1:]]
-        if self.dialect == "sqlite" and len(args) == 2:
-            *args, unit = digits_on_sqlite(*args)
+        if len(args) == 2 and (self.dialect == "sqlite" or self.dialect in ("duckdb", "redshift", "trino") and "Infinity" in held and args[1].lstrip("( ").startswith("-")):
+            *args, unit = digits_and_unit(*args)        # DuckDB rounds Infinity to tens as 0
         sql = _apply(emit, args, "ROUND")
         return f"({sql}{unit})" if unit else sql
 
@@ -4036,13 +4064,22 @@ class _Parser(_Dates):
             return None
         sub = self._child(_tokens(self.measures[key], "dax"), row_filter=None,
                           inlining=self.inlining + (key,), share_vars=False)
-        sub.row_level = True
-        try:
-            expr = sub.parse()
-        finally:
-            self._absorb(sub)
+        expr = self._each_row(sub)
         self.i += 3
         return self._aggregate(up, _emit_for(self._function_rule(up), self.dialect), [expr], [])
+
+    def _each_row(self, sub: "_Parser") -> str:
+        """What an iterator adds up, for one row."""
+        sub.row_level = True
+        if self.error_conds is not None:
+            sub.error_conds = []
+        try:
+            value = sub.parse()
+        finally:
+            self._absorb(sub)
+        if sub.error_conds:
+            raise CompileError("IFERROR or ISERROR around an iterator of which one row can raise an error is not compiled")
+        return value
 
     def _aggregate(self, up: str, emit: dict, args: list[str], raw) -> str:
         """One DAX aggregate over the statement's rows: gated by the CALCULATE filter around
@@ -4243,6 +4280,8 @@ class _Parser(_Dates):
             self.used.append("engine.dax_grouped_source_onevalue")
             return "FALSE" if self.empty else "TRUE"
         # HASONEVALUE
+        if self.ctx.member_iterator and len(self.inlining) < 2:      # its own name, and that of a measure read inside
+            raise CompileError(f"{up} for each member of a list, without a measure or a CALCULATE around it, is not compiled in this form")
         if grouped:
             return "TRUE"
         for c, t, op, value in self.ctx.filter_values:
@@ -4253,8 +4292,12 @@ class _Parser(_Dates):
         x = (f"{self.alias}.{col}" if table is None or _bare(table) == self.ctx.source
              else None)
         if x is not None and self.empty:
-            # A row of the visual with no rows of the statement's table: no value of the column.
-            return "FALSE"
+            # A row of the visual with no rows of the statement's table: no value of the column. By a column of a table that others link to,
+            # it is the row of the members that nobody listed, and their blank is one value.
+            source = self.ctx.source
+            listed = self.ctx.groups and all(t is None or _bare(t) == source for _, t, _ in self.ctx.groups) and any(
+                _bare(e[end]) == source and side == "one" for e in self.ctx.graph for end, side in zip(("from_table", "to_table"), _card_ends(e.get("cardinality"))))
+            return "TRUE" if listed else "FALSE"
         if x is not None:
             if self.row_filter:
                 x = f"CASE WHEN {self.row_filter} THEN {x} END"
@@ -4265,6 +4308,7 @@ class _Parser(_Dates):
             return (f"(COUNT(DISTINCT {key}) + MAX({blank} THEN 1 ELSE 0 END) = 1)")
         # A filter on another column of the column's own table narrows its values (a
         # membership test, read on the table's rows; text as the model compares it).
+        self._not_beside_its_group(up, table)
         where = self._dimension_filters(up, table)
         if where:
             self.used.append("engine.dax_onevalue_table_filters")
@@ -4276,6 +4320,10 @@ class _Parser(_Dates):
             key = self._text_key(key)
         return (f"((SELECT COUNT(DISTINCT {key}) + MAX(CASE WHEN h.{col} IS NULL THEN 1 "
                 f"ELSE 0 END) FROM {phys} h{cond}) = 1)")
+
+    def _not_beside_its_group(self, up: str, table: str) -> None:
+        if any(_bare(t or self.ctx.source) == _bare(table) for _, t, _ in self.ctx.groups):
+            raise CompileError(f"{up} of a column of {table}, by another column of the same table, is not compiled in this form")
 
     def _dimension_filters(self, up: str, table: str) -> list[str]:
         """The visual's filters on `table`'s columns as predicates over its rows (alias `h`):
@@ -4350,11 +4398,13 @@ class _Parser(_Dates):
                 self._absorb(sub)
         self.i = end + 1
         self.used.append("engine.dax_selectedvalue_dimension")
+        # The visual's columns go by the warehouse's names.
+        named = {col.lower(), self.ctx.renames.get((_bare(table), col), col).lower()}
         for c, t, sql in self.ctx.groups:
-            if c == col and (t is None or _bare(t) == _bare(table)):
+            if c.lower() in named and (t is None or _bare(t) == _bare(table)):
                 return sql
         for c, t, op, value in self.ctx.filter_values:
-            if c == col and _bare(t or "") == _bare(table) and op in ("in", "eq", "=") and (
+            if c.lower() in named and _bare(t or "") == _bare(table) and op in ("in", "eq", "=") and (
                     not isinstance(value, list) or len(value) == 1):
                 v = value[0] if isinstance(value, list) else value
                 if v is None:
@@ -4362,6 +4412,7 @@ class _Parser(_Dates):
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     return str(v)
                 return _quote(str(v), self.dialect)
+        self._not_beside_its_group("SELECTEDVALUE", table)
         where = self._dimension_filters("SELECTEDVALUE", table)
         phys = next((v for k, v in (self.home[0] if self.home else {}).items()
                      if _bare(v) == _bare(table)), table)
@@ -4467,11 +4518,7 @@ class _Parser(_Dates):
                 raise CompileError(f"{name} needs a column of the statement's own table")
         tokens = args[-2]
         sub = self._child(tokens, row_filter=None, inlining=self.inlining, share_vars=True)
-        sub.row_level = True
-        try:
-            value = sub.parse()
-        finally:
-            self._absorb(sub)
+        value = self._each_row(sub)
         if not re.search(rf"\b{re.escape(self.alias)}\.", value) or self._blank_kind(value) in ("str", "bool"):
             raise CompileError(f"{name} needs a numeric value depending on a source row")
         if snowflake_column:
@@ -4532,11 +4579,7 @@ class _Parser(_Dates):
             raise CompileError(f"{up} iterates the rows of {table}, not of this statement's "
                                f"table {source}")
         sub = self._child(args[1], row_filter=None, inlining=self.inlining, share_vars=True)
-        sub.row_level = True
-        try:
-            expr = sub.parse()
-        finally:
-            self._absorb(sub)
+        expr = self._each_row(sub)
         if pred is not None:
             expr = f"CASE WHEN {pred} THEN {expr} END"
         self.i = end + 1

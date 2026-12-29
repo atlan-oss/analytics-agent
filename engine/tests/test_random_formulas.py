@@ -1,0 +1,135 @@
+"""Formulas as people write them, made at random with a fixed seed, over orders with blanks, zeros, refunds and members that nobody listed. Each
+goes through the reader's own steps, and its answer is worked out in plain Python by `dax_shop_oracle`, which shares nothing with the engine. A
+refusal is fine, a wrong number or a wrong text isn't."""
+import collections
+from contextlib import closing
+from datetime import date
+import math
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+import plain_pytest  # noqa: F401  the engine's path, or a skip where its packages are missing
+import duckdb
+
+import dax_shop_oracle as dax
+from dax_shop_oracle import CATEGORY, PRODUCT, REGION, STATUS, YEAR
+from metrics_agent.lib import rules
+from metrics_agent.plugs.readers import bicompile
+import shop
+import test_division_by_zero as division
+import test_one_measure_asked_in_several_ways as ways
+from test_dax_by_its_rules import FormulaCompiler, in_context
+
+RULES = rules.load(bicompile.RULES)
+
+PAGE, LATE = (REGION, "in", ["North", "West"]), (("Date", "Date"), ">=", date(2024, 2, 1))
+PICKS = [(CATEGORY, "in", ["Bikes", "Gear"]), (PRODUCT, "in", ["Road Bike", "Helmet", "Pump"])]
+TILES = {"whole": ([], []), "category": ([CATEGORY], []), "region": ([REGION], []), "region late": ([REGION], [LATE]), "year picked": ([YEAR], [PAGE]),
+         "two": ([CATEGORY, YEAR], []), "status": ([STATUS], []), "two picks": ([REGION], PICKS), "product": ([PRODUCT], [])}
+SEED, FORMULAS = 20261229, 60        # each test has a seed of its own. More of them, or other ones: change these two
+
+
+def same(one, other):
+    if isinstance(one, float) and isinstance(other, (int, float)) and not (math.isfinite(one) and math.isfinite(other)):
+        return one == other or math.isnan(one) and math.isnan(other)
+    return ways.close(one, other)
+
+
+def differences(nodes, dialect, tiles=TILES):
+    """{(formula, tile): (group, what it should be, what it is)}, and how many were right, refused or not certain."""
+    formulas = {**{name: node.dax for name, node in dax.MEASURES.items()}, **{f"f{n}": node.dax for n, node in enumerate(nodes)}}
+    asked = [(f"f{n}|{tile}", f"f{n}", by or None, [(*column, op, value) for column, op, value in page]) for n in range(len(nodes)) for tile, (by, page) in tiles.items()]
+    got, wrong, tally = ways.translated(formulas, asked, dialect), {}, collections.Counter()
+    con = shop.sqlite_file(sqlite3) if dialect == "sqlite" else shop.database(duckdb)
+    with closing(con), dax.more_orders(con, "orders" if dialect == "sqlite" else "shop.sales.orders"):
+        for title, statements in got.items():
+            name, tile = title.split("|")
+            node, divided = nodes[int(name[1:])], set()
+            if isinstance(statements, str):
+                tally["refused"] += 1
+                continue
+            try:
+                wanted = dax.visual(node, *tiles[tile], divided)
+            except dax.Unsure:
+                tally["not certain"] += 1
+                continue
+            names, rows = ways.ask(con, statements[0][1].replace("shop.sales.", "") if dialect == "sqlite" else statements[0][1])
+            at = names.index(name)
+            order = [names.index(shop.physical(column[1]).lower() if shop.physical(column[1]).lower() in names else column[1].lower()) for column in tiles[tile][0]]
+            have = {tuple(dax.key(row[i]) for i in order): row[at] for row in rows if row[at] is not None}
+            if dialect == "sqlite":        # it has no NaN, and leaves such a number out
+                wanted = {group: value for group, value in wanted.items() if value == value and (group in have or group not in divided)}
+            off = next((group for group in {**wanted, **have} if not (group in wanted and group in have and same(have[group], wanted[group]))), None)
+            tally["right" if off is None else "wrong"] += 1
+            if off is not None:
+                wrong[node.dax, tile] = off, wanted.get(off), have.get(off)
+    return wrong, tally
+
+
+class Everyday(unittest.TestCase):
+    def check(self, dialect, seed):
+        writer = dax.Everyday(seed)
+        nodes = {node.dax: node for node in (writer.formula() for _ in range(FORMULAS)) if len(node.dax) < 500}
+        wrong, tally = differences(list(nodes.values()), dialect)
+        self.assertEqual(wrong, {})
+        self.assertGreater(tally["right"], 6 * len(nodes), tally)
+
+    def test_by_the_known_shapes(self):
+        self.check("duckdb", SEED)
+
+    def test_by_the_rules_of_dax(self):
+        with patch.object(FormulaCompiler, "compile_unit", in_context):
+            self.check("duckdb", SEED + 1)
+
+    def test_on_sqlite(self):
+        self.check("sqlite", SEED + 2)
+
+
+REVENUE, ORDERS, AVERAGE = (dax.measure(name, dax.MEASURES[name]) for name in ("Revenue", "Order Count", "Average Order"))
+IN_2024 = dax.change_test(YEAR, "=", 2024)
+YTD = dax.calc(REVENUE, dax.change_table(dax.year_so_far()))
+FOUND = {
+    "a year picked around year to date": [dax.calc(YTD, IN_2024), dax.calc(dax.two("-", YTD, REVENUE), IN_2024), dax.calc(dax.two("/", YTD, ORDERS), IN_2024)],
+    "two blanks are equal where there are no orders": [dax.when(dax.test(op, ORDERS, AVERAGE), dax.fixed("yes"), dax.fixed("no")) for op in ("=", "<>", ">=", "<")],
+    "a list's column asked for each of its members": [dax.over("SUM", dax.values_of(REGION), dax.when(dax.has_one(REGION), ORDERS))],
+    "a blank counts as 0 behind a function": [dax.when(dax.test("=", dax.if_error(dax.two("/", AVERAGE, dax.of_column("MAX", dax.AMOUNT)), dax.fixed(0)), dax.over("MAX", dax.values_of(REGION), AVERAGE)), dax.fixed(1), dax.fixed(2)),
+                                             dax.when(dax.test("<=", dax.switch([(dax.test(">", ORDERS, REVENUE), ORDERS)], None), dax.over("MIN", dax.values_of(CATEGORY), REVENUE)), dax.fixed(1), dax.fixed(2))],
+    "the visual's own column under the warehouse's name": [dax.by_sign(REVENUE, dax.when(dax.test("=", dax.selected_value(column), dax.fixed(value)), ORDERS, AVERAGE)) for column, value in ((REGION, "North"), (CATEGORY, "Bikes"))],
+    "the members that nobody listed are one value": [dax.when(dax.has_one(column), dax.fixed("one"), dax.fixed("more")) for column in (CATEGORY, PRODUCT, REGION, STATUS)]}
+
+
+class WhatTheyFound(unittest.TestCase):
+    """Each of these was a wrong answer once."""
+
+    def test_an_error_in_one_row(self):
+        """The query failed. IFERROR for each row is another thing, and works."""
+        self.assertNotEqual(division.made("IFERROR(SUMX(Sales,Sales[v]/Sales[w]),0)", "duckdb").coverage, "translated")
+        got = division.made("SUMX(Sales,IFERROR(Sales[v]/Sales[w],100))", "duckdb")
+        self.assertEqual(division.run(got.sql, "duckdb"), {"a": 2.5, "b": 100, "c": 3, "d": 100, "m": 100, "z": 100})
+
+    def test_a_number_joined_to_a_text(self):
+        """Power BI's recorded answers: 3.0 & "" is 3, and (0.1 + 0.2) & "" is 0.3."""
+        for dialect in ("duckdb", "sqlite"):
+            con = sqlite3.connect(":memory:") if dialect == "sqlite" else duckdb.connect()
+            with closing(con):
+                for formula, wanted in (('3.0 & ""', "3"), ('(0.1+0.2) & ""', "0.3"), ('"n: " & 1234567.5', "n: 1234567.5"), ('"x" & BLANK()', "x"), ('-7 & "%"', "-7%")):
+                    with self.subTest(formula, dialect=dialect):
+                        sql, _ = bicompile.compile_expression(formula, "dax", RULES, "t", dialect)
+                        self.assertEqual(con.execute(f"SELECT {sql}").fetchone()[0], wanted)
+        for dialect in ("snowflake", "databricks", "bigquery", "postgres", "redshift", "trino"):
+            for measure, there in (('"n: " & SUM(Sales[v])', True), ('"n: " & [Rate]', False), ('"n: " & DIVIDE([V],[W])', False), ('"n: " & COUNTROWS(Sales)', True)):
+                with self.subTest(measure, dialect=dialect):       # fifteen digits of a third have no form there
+                    self.assertEqual(division.made(measure, dialect, by=()).coverage == "translated", there)
+
+    def test_each(self):
+        for cause, nodes in FOUND.items():
+            for dialect in ("duckdb", "sqlite"):
+                with self.subTest(cause, dialect=dialect):
+                    wrong, tally = differences(nodes, dialect)
+                    self.assertEqual(wrong, {})
+                    self.assertGreater(tally["right"], 0 if dialect == "duckdb" else -1)        # SQLite has no year to date yet
+
+
+if __name__ == "__main__":
+    unittest.main()

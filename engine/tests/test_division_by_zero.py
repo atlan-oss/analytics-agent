@@ -2,8 +2,9 @@
 BigQuery hold both. So do Redshift ("NaN, Infinity, -Infinity": docs.aws.amazon.com/redshift/latest/dg/r_Numeric_types201.html) and Trino
 ("infinity()", "nan()": trino.io/docs/current/functions/math.html), both read 29 December 2026.
 
-SQLite turns NaN into nothing, and SQL Server's FLOAT has neither. There the measure has no value where a division in it has a zero below, and a
-note says so. A blank instead of the quotient alone would be a wrong number: DAX counts a blank as 0, so 1 - a / b would be 1."""
+SQL Server's FLOAT has neither. There the measure has no value where a division in it has a zero below, and a note says so. SQLite holds
+Infinity and turns NaN into nothing, so the same goes for 0 / 0 there. A blank instead of the quotient alone would be a wrong number: DAX counts
+a blank as 0, so 1 - a / b would be 1."""
 from contextlib import closing
 import math
 import sqlite3
@@ -19,48 +20,62 @@ from metrics_agent.plugs.readers import bicompile
 
 RULES = rules.load(bicompile.RULES)
 ROWS = {"a": (10, 4), "b": (6, 0), "c": (3, 1), "d": (-6, 0), "m": (5, None), "n": (None, 0), "z": (0, 0)}
-NOTHING = object()      # a division by zero
+INF, NAN = math.inf, math.nan
 BASE = {"V": "SUM(Sales[v])", "W": "SUM(Sales[w])", "Rate": "SUM(Sales[v])/SUM(Sales[w])"}
 
 
 def over(v, w):
-    return None if v is None else v / w if w else NOTHING
+    if v is None or w:
+        return None if v is None else v / w
+    return math.copysign(INF, v) if v else NAN
 
 
-def then(value, use, blank=None):
-    """What a formula makes of a quotient: nothing stays nothing, whatever comes after it."""
-    return NOTHING if value is NOTHING else use(blank if value is None else value)
+def then(value, use, blank=0):
+    """What a formula makes of a quotient that can be blank."""
+    return use(blank if value is None else value)
+
+
+def times(value, by):
+    return None if value is None else value * by
 
 
 FORMULAS = {
     "[V]/[W]": over,
     "[Rate]": over,
-    "1-[V]/[W]": lambda v, w: then(over(v, w), lambda r: 1 - r, 0),
-    "[Rate]+5": lambda v, w: then(over(v, w), lambda r: r + 5, 0),
-    "ROUND([Rate]*100,1)": lambda v, w: then(over(v, w), lambda r: None if r is None else round(r * 100, 1)),
-    'IF([Rate]>2.7,"high","low")': lambda v, w: then(over(v, w), lambda r: "high" if r > 2.7 else "low", 0),
-    "COALESCE([V]/[W],7)": lambda v, w: then(over(v, w), lambda r: 7 if r is None else r),
-    "DIVIDE(12,[Rate],99)": lambda v, w: then(over(v, w), lambda r: 12 / r if r else 99),
-    "VAR r=[V]/[W] RETURN 1-r": lambda v, w: then(over(v, w), lambda r: 1 - r, 0),
-    "VAR r=[Rate] VAR s=r*2 RETURN s": lambda v, w: then(over(v, w), lambda r: None if r is None else r * 2),
+    "1-[V]/[W]": lambda v, w: then(over(v, w), lambda r: 1 - r),
+    "[Rate]+5": lambda v, w: then(over(v, w), lambda r: r + 5),
+    "ROUND([Rate]*100,1)": lambda v, w: times(over(v, w), 100),
+    "ROUND([Rate]*20,-1)": lambda v, w: times(over(v, w), 20),
+    'IF([Rate]>2.7,"high","low")': lambda v, w: NAN if v == w == 0 else then(over(v, w), lambda r: "high" if r > 2.7 else "low"),
+    "COALESCE([V]/[W],7)": lambda v, w: 7 if v is None else over(v, w),
+    "VAR r=[V]/[W] RETURN 1-r": lambda v, w: then(over(v, w), lambda r: 1 - r),
+    "VAR r=[Rate] VAR s=r*2 RETURN s": lambda v, w: times(over(v, w), 2),
     "CALCULATE([Rate])": over,
-    "[V]/DIVIDE([W],2)": lambda v, w: then(over(v, w), lambda r: None if r is None else r * 2),
+    "[V]/DIVIDE([W],2)": lambda v, w: times(over(v, w), 2),
     "[V]/ROUND([W],-1)": lambda v, w: over(v, w and (w + 5) // 10 * 10),
-    "[V]/[W]/2": lambda v, w: then(over(v, w), lambda r: None if r is None else r / 2),
+    "[V]/[W]/2": lambda v, w: times(over(v, w), 0.5),
     # What isn't reached doesn't count.
     "IF([W]=0,0,[V]/[W])": lambda v, w: over(v, w) if w else 0,
     "IF([W]<>0,1-[Rate],-1)": lambda v, w: 1 - over(v, w) if w else -1,
     "IF([W]<>0,[Rate])": lambda v, w: over(v, w) if w else None,
     "SWITCH(TRUE(),[W]=0,0,[Rate]>2.7,[Rate],-1)": lambda v, w: 0 if not w else v / w if v / w > 2.7 else -1,
-    "SWITCH([W],0,8,4,[Rate],[V]/[W]*10)": lambda v, w: 8 if w == 0 else then(over(v, w), lambda r: r if w == 4 else r * 10),
+    "SWITCH([W],0,8,4,[Rate],[V]/[W]*10)": lambda v, w: 8 if w == 0 else over(v, w) if w == 4 else times(over(v, w), 10),
     "VAR r=[Rate] RETURN IF([W]=0,0,r)": lambda v, w: over(v, w) if w else 0,
-    "IFERROR([V]/[W],0)": lambda v, w: 0 if over(v, w) is NOTHING else over(v, w),
-    "IFERROR(1-[Rate],-7)": lambda v, w: then(over(v, w), lambda r: 1 - r, 0) if over(v, w) is not NOTHING else -7,
+    "IFERROR([V]/[W],0)": lambda v, w: over(v, w) if w or v is None else 0,
+    "IFERROR(1-[Rate],-7)": lambda v, w: then(over(v, w), lambda r: 1 - r) if w or v is None else -7,
     "COALESCE([V],[V]/[W],3)": lambda v, w: 3 if v is None else v,
+    # Infinity minus Infinity is NaN, and so is Infinity times nothing.
+    "1-([Rate]-[Rate])": lambda v, w: 1 if v is None else 1 - (over(v, w) - over(v, w)),
+    "2-[Rate]/[Rate]": lambda v, w: 2 if v is None else 2 - over(v, w) / over(v, w) if v and w else NAN,
+    # One row is one group here, so each row's quotient is the group's.
+    "SUMX(Sales,Sales[v]/Sales[w])": over,
+    "1-SUMX(Sales,Sales[v]/Sales[w])": lambda v, w: then(over(v, w), lambda r: 1 - r),
+    "AVERAGEX(Sales,Sales[v]/Sales[w])": over,
+    "MAXX(VALUES(Sales[g]),[Rate])": over,
 }
-ELSEWHERE = {       # a missing value would change the other numbers here
-    "SUMX(Sales,Sales[v]/Sales[w])", "AVERAGEX(Sales,Sales[v]/Sales[w])", "MAXX(VALUES(Sales[g]),[Rate])", "RANKX(ALL(Sales[g]),[Rate])",
-    "COUNTROWS(FILTER(VALUES(Sales[g]),[Rate]>1))"}
+MAY_BE_NOTHING = {      # finite, although Infinity is on the way
+    "DIVIDE(12,[Rate],99)": lambda v, w: 0 if v and not w else NAN if v == 0 and not w else then(over(v, w), lambda r: 12 / r if r else 99),
+    "5+[Rate]*([W]*0)": lambda v, w: 5 if v is None or w is None else 5 + over(v, w) * w * 0}
 
 
 def made(formula, dialect, filters=(), beside=(), by=("g",)):
@@ -74,7 +89,7 @@ def made(formula, dialect, filters=(), beside=(), by=("g",)):
     return compiler.compile_unit(unit, RULES, dialect, model=model)
 
 
-def run(sql, dialect):
+def asked(sql, dialect):
     con = sqlite3.connect(":memory:") if dialect == "sqlite" else duckdb.connect()
     with closing(con):
         con.execute("CREATE TABLE sales (g VARCHAR, v INTEGER, w INTEGER)")
@@ -83,39 +98,73 @@ def run(sql, dialect):
             con.execute("CREATE MACRO infinity() AS CAST('Infinity' AS DOUBLE)")
             con.execute("CREATE MACRO nan() AS CAST('NaN' AS DOUBLE)")
             sql = sqlglot.transpile(sql, read=dialect, write="duckdb")[0].replace(" AS REAL)", " AS DOUBLE)")     # SQL Server's FLOAT has 64 bits
-        return {row[0]: row[1] for row in con.execute(sql).fetchall()}
+        return con.execute(sql).fetchall()
 
 
-class WithoutInfinity(unittest.TestCase):
-    def test_nothing_where_it_divides_by_zero_and_the_number_elsewhere(self):
+def run(sql, dialect):
+    return {row[0]: row[1] for row in asked(sql, dialect)}
+
+
+def card(sql, dialect):
+    (value,), = asked(sql, dialect)
+    return value
+
+
+class WithoutInfinityOrNaN(unittest.TestCase):
+    def test_every_formula(self):
+        """SQL Server: nothing for Infinity and NaN. SQLite: nothing for NaN. The number everywhere else."""
         for dialect in ("sqlite", "tsql"):
-            for formula, by_hand in FORMULAS.items():
+            for formula, by_hand in {**FORMULAS, **MAY_BE_NOTHING}.items():
                 with self.subTest(formula, dialect=dialect):
                     got = made(formula, dialect)
                     self.assertTrue(got.sql, got.reason)
                     rows = run(got.sql, dialect)
-                    for g, each in ROWS.items():
-                        wanted = by_hand(*each)
-                        if wanted is NOTHING:
+                    for g, (v, w) in ROWS.items():
+                        wanted = by_hand(v, w)
+                        gone = isinstance(wanted, float) and (math.isnan(wanted) or dialect == "tsql" and math.isinf(wanted)) or dialect == "tsql" and v and not w and wanted in ("high", "low")
+                        if gone:
                             self.assertIn(g, rows)              # Power BI lists the row
                             self.assertIsNone(rows[g], (g, rows))
-                        else:
+                        elif formula not in MAY_BE_NOTHING or rows.get(g) is not None:
                             self.assertTrue(ways.close(rows.get(g), wanted), (g, rows.get(g), wanted))
-                    reached = any(by_hand(*each) is NOTHING for each in ROWS.values())
-                    self.assertTrue(got.gotchas if reached else True)
 
     def test_the_note(self):
         for dialect, name in (("sqlite", "SQLite"), ("tsql", "SQL Server")):
             note, = made("1-[Rate]", dialect).gotchas
-            self.assertIn("Infinity", note)
+            self.assertIn("NaN", note)
+            self.assertEqual("Infinity" in note, dialect == "tsql")
             self.assertIn("answer", note)
             self.assertIn(name, note)
             self.assertEqual(made("[V]/2", dialect).gotchas, [])
             self.assertEqual(made("DIVIDE([V],[W])", dialect).gotchas, [])
 
+    def test_a_sum_over_rows_of_which_one_divides_by_zero(self):
+        """The rows b, m and d are Infinity, Infinity and minus Infinity, and z is NaN: without them the sum would be 5.5."""
+        for dialect in ("sqlite", "tsql"):
+            for keep, wanted in ((["a", "c"], 5.5), (["a", "b", "c", "m"], INF), (["a", "d"], -INF), (["a", "b", "d"], NAN), (["a", "z"], NAN), (["n"], None)):
+                for formula in ("SUMX(Sales,Sales[v]/Sales[w])", "SUMX(VALUES(Sales[g]),[Rate])", "2*SUMX(FILTER(Sales,Sales[v]>-99||ISBLANK(Sales[v])),Sales[v]/Sales[w])/2"):
+                    with self.subTest(formula, dialect=dialect, keep=keep):
+                        got = made(formula, dialect, [{"column": "g", "table": "sales", "op": "in", "value": keep, "stage": "dimension"}], by=())
+                        self.assertTrue(got.sql, got.reason)
+                        value = card(got.sql, dialect)
+                        if wanted is None or math.isnan(wanted) or dialect == "tsql" and math.isinf(wanted):
+                            self.assertIsNone(value)
+                        else:
+                            self.assertEqual(value, wanted)
+
+    def test_a_rank(self):
+        """Infinity comes first. Where one of them is NaN nobody knows the others' places."""
+        for dialect in ("sqlite", "tsql"):
+            for keep, wanted in ((["a", "c", "n"], {"a": 2, "c": 1, "n": 3}), (["a", "b", "c", "d"], {"b": 1, "c": 2, "a": 3, "d": 4}), (["a", "c", "z"], None)):
+                with self.subTest(dialect=dialect, keep=keep):
+                    got = made("RANKX(ALLSELECTED(Sales[g]),[Rate])", dialect, [{"column": "g", "table": "sales", "op": "in", "value": keep, "stage": "dimension"}])
+                    self.assertTrue(got.sql, got.reason)
+                    rows = run(got.sql, dialect)
+                    self.assertEqual(rows, dict.fromkeys(keep) if wanted is None or dialect == "tsql" and "b" in keep else wanted)
+
     def test_refused_where_a_missing_value_changes_other_numbers(self):
         for dialect in ("sqlite", "tsql"):
-            for formula in ELSEWHERE:
+            for formula in ("COUNTROWS(FILTER(VALUES(Sales[g]),[Rate]>1))", "SUMX(TOPN(2,VALUES(Sales[g]),[Rate]),[V])", "VAR r=[Rate] RETURN CALCULATE([V],Sales[v]>r)"):
                 with self.subTest(formula, dialect=dialect):
                     got = made(formula, dialect)
                     self.assertNotEqual(got.coverage, "translated", got.sql)
@@ -129,42 +178,25 @@ class WithoutInfinity(unittest.TestCase):
             self.assertTrue(got.sql, got.reason)
             self.assertEqual({g for g in run(got.sql, dialect)}, {"a", "b"})
 
-    def test_on_a_card(self):
-        for dialect in ("sqlite", "tsql"):
-            got = made("1-[Rate]", dialect, by=())
-            with closing(sqlite3.connect(":memory:") if dialect == "sqlite" else duckdb.connect()) as con:
-                con.execute("CREATE TABLE sales (g VARCHAR, v INTEGER, w INTEGER)")
-                con.execute("INSERT INTO sales VALUES ('a', 3, 4), ('b', 5, 0)")
-                self.assertEqual(con.execute(got.sql).fetchone()[0], -1)
-                con.execute("DELETE FROM sales WHERE g = 'a'")
-                self.assertIsNone(con.execute(got.sql).fetchone()[0])
-
 
 class WithInfinity(unittest.TestCase):
-    def test_duckdb_gives_the_number_that_is_worked_out_here(self):
-        for formula, by_hand in FORMULAS.items():
-            rows = run(made(formula, "duckdb").sql, "duckdb")
-            for g, each in ROWS.items():
-                wanted = by_hand(*each)
-                if wanted is not NOTHING:
-                    with self.subTest(formula, g=g):
-                        self.assertTrue(ways.close(rows.get(g), wanted), (rows.get(g), wanted))
-
-    def test_redshift_and_trino_give_what_duckdb_gives(self):
-        same = lambda one, other: ways.close(one, other) or isinstance(one, float) and isinstance(other, float) and math.isnan(one) and math.isnan(other)  # noqa: E731
-        for formula in [*FORMULAS, "SUMX(Sales,Sales[v]/Sales[w])"]:
-            wanted = run(made(formula, "duckdb").sql, "duckdb")
-            for dialect in ("redshift", "trino"):
+    def test_every_formula(self):
+        for dialect in ("duckdb", "redshift", "trino"):
+            for formula, by_hand in {**FORMULAS, **MAY_BE_NOTHING}.items():
                 got = made(formula, dialect)
                 with self.subTest(formula, dialect=dialect):
-                    if dialect == "trino" and not got.sql:
-                        self.assertIn("blank keys", got.reason)     # it has no comparison for blank members yet
+                    if dialect == "trino" and got.coverage != "translated":
+                        self.assertIn("blank", got.reason.lower())     # it has no comparison for blank members yet
                         continue
                     self.assertTrue(got.sql, got.reason)
-                    self.assertEqual(got.gotchas, [])
+                    self.assertFalse(any("NaN" in note for note in got.gotchas))
                     rows = run(got.sql, dialect)
-                    self.assertEqual(rows.keys(), wanted.keys())
-                    self.assertTrue(all(same(rows[g], wanted[g]) for g in rows), (rows, wanted))
+                    for g, each in ROWS.items():
+                        wanted = by_hand(*each)
+                        if isinstance(wanted, float) and math.isnan(wanted):
+                            self.assertTrue(isinstance(rows[g], str) or math.isnan(rows[g]), (g, rows[g]))      # what it compares as isn't known
+                        else:
+                            self.assertTrue(ways.close(rows.get(g), wanted), (g, rows.get(g), wanted))
 
 
 if __name__ == "__main__":

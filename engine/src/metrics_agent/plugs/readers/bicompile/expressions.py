@@ -366,6 +366,8 @@ class _UnitContext:
         self.context_aggs: list[dict] = []
         # The visual keeps only the rows whose measure passes a test (a measure filter).
         self.measure_filtered = False
+        # The rows are the members that an iterator such as SUMX goes over, beside the visual's own.
+        self.member_iterator = False
         # Table calculations over another one's result, each a statement over the grouped
         # rows joined back to them: {n, args, sorts, window} (`_Parser._lifted_window`).
         self.lifts: list[dict] = []

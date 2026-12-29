@@ -33,10 +33,10 @@ def division_in(sql, named):
     """What a value has of a division: `/` where it holds one or an average, so that it is a floating-point number, and `Infinity` where it
     can be that. `named`: the same for each name that stands for a value from another step."""
     text = sql + "".join(named.get(name, "") for name in set(re.findall(r"\w+(?:\.\w+)*", sql)))
-    return " / " * (" / " in text or "AVG(" in text) + "'Infinity'" * ("'Infinity'" in text)
+    return " / " * any(sign in text for sign in (" / ", "AVG(", "IEEE_DIVIDE(")) + "'Infinity'" * any(sign in text for sign in ("'Infinity'", "9e999", "infinity()"))
 
 
-def digits_on_sqlite(value, digits):
+def digits_and_unit(value, digits):
     """The value and the digits for SQLite's ROUND, and what to multiply by after it. It takes a negative number of digits, which rounds to tens
     and hundreds, for none."""
     if re.fullmatch(r"[\s(]*\d+[\s)]*", digits):
@@ -61,6 +61,23 @@ def power(left, right, dialect):
 def as_text(value, dialect):
     # Without a length SQL Server keeps 30 characters, and Databricks refuses the type.
     return f"CAST({value} AS {({'bigquery': 'STRING', 'databricks': 'STRING', 'tsql': 'NVARCHAR(4000)'}).get(dialect, 'VARCHAR')})"
+
+
+def number_as_text(value, dialect, held):
+    """A number joined to a text as Power BI writes it: 3 for 3.0 and 0.3 for 0.1 + 0.2 (seen live), so fifteen digits that count and no zeros
+    behind them. None where a database has no form for it. `held`: see `division_in`."""
+    if "Infinity" in held:
+        return None
+    if dialect in ("duckdb", "sqlite"):
+        return f"CASE WHEN {value} IS NOT NULL THEN PRINTF('%.15g', CAST({value} AS {'REAL' if dialect == 'sqlite' else 'DOUBLE'})) END"
+    if dialect == "tsql":
+        return f"FORMAT(CAST({value} AS FLOAT), 'G15', 'en-US')"
+    if held:
+        return None
+    if dialect == "bigquery":       # it writes no zeros
+        return as_text(value, dialect)
+    digits = as_text(f"CAST({value} AS DECIMAL(38, 10))", dialect)
+    return f"RTRIM(RTRIM({digits}, '0'), '.')" if dialect == "snowflake" else f"TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM {digits}))"
 
 
 def joined(left, right, dialect):

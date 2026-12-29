@@ -20,8 +20,8 @@ from .windows import exact_numbers
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
 
-# A database without Infinity or NaN, which `a / b` gives in Power BI where b is zero or blank.
-_NO_INFINITY = {"sqlite": "SQLite", "tsql": "SQL Server"}
+# What `a / b` gives in Power BI where b is zero or blank, and a database can't hold. SQLite turns NaN into NULL, and holds 9e999.
+_CANNOT_HOLD = {"sqlite": ("SQLite", "NaN"), "tsql": ("SQL Server", "Infinity or NaN")}
 
 
 @dataclass(frozen=True)
@@ -570,8 +570,9 @@ class Plan:
                 listed[name] = " OR ".join(dict.fromkeys(p.by_zero))
                 sql = f"CASE WHEN {listed[name]} THEN NULL ELSE {sql} END"
                 self.without_value.add(m["name"])
-                self.notes.append(f"Power BI shows Infinity or NaN for {m['name']!r} where it divides by zero or by a blank. "
-                                  f"{_NO_INFINITY[self.dialect]} can't hold that, so there is no value there.")
+                database, value = _CANNOT_HOLD[self.dialect]
+                self.notes.append(f"Power BI shows {value} for {m['name']!r} where it divides {'0 by 0' if value == 'NaN' else 'by zero'} or by a blank. "
+                                  f"{database} can't hold that, so there is no value there.")
             require(name.lower() not in {g.lower() for g in names}, "Duplicate output name")
             values[name] = sql
             if frame.relation != root and i + 1 < len(unit["measures"]):
@@ -638,15 +639,32 @@ class Scalar(_Parser):
         self.plan, self.frame, self.filters, self.rows = plan, frame, filters, rows
         self.variables, self.stack = variables or {}, stack
         self.number_types, self.divisions = {}, plan.divisions
-        # In a database without Infinity: when a division that this value reaches has a zero or a blank below. None where a missing value
-        # would change other numbers, such as in a sum over rows.
-        self.by_zero, self.parts = None, []
+        # When a division that this value reaches gives what the database can't hold. None where a missing value would change other numbers.
+        self.by_zero, self.parts, self.placed = None, [], []
 
     def divides_by_zero(self, conditions, guard=None):
         if conditions:
-            require(self.by_zero is not None, f"A division for each row, or in a filter or a rank, can be Infinity in Power BI. {_NO_INFINITY.get(self.dialect)} "
-                                              "can't hold that, and leaving it out would change the other numbers.")
+            database, value = _CANNOT_HOLD[self.dialect]
+            require(self.by_zero is not None, f"A division in a filter or a list can give {value} in Power BI. {database} can't hold that, and leaving it out would "
+                                              "change the other numbers.")
             self.by_zero.extend(f"(({guard}) AND {c})" if guard else c for c in conditions)
+
+    def may_be_infinite(self, value):
+        return self.dialect == "sqlite" and "Infinity" in division_in(value, self.divisions)
+
+    def of_infinity(self, value):
+        """What a function makes of Infinity may be NaN."""
+        if self.may_be_infinite(value):
+            self.divides_by_zero([f"({value}) IS NULL"])
+        return value
+
+    def rows_divide_by_zero(self, conditions, source, binds, value=None):
+        """One row without a value leaves its whole group without one. `value`: what is added up, where Infinity can meet minus Infinity."""
+        if conditions:
+            flag = f"MAX(CASE WHEN {' OR '.join(dict.fromkeys(conditions))} THEN 1 ELSE 0 END)"
+            if value and self.may_be_infinite(value):
+                flag = f"CASE WHEN SUM({value}) IS NULL AND COUNT({value}) > 0 THEN 1 ELSE {flag} END"
+            self.divides_by_zero([f"{self.plan.collect(self.frame, source, binds, flag)} = 1"])
 
     def sub(self, **kw):
         return Scalar(self.plan, kw.get("frame", self.frame), kw.get("filters", self.filters),
@@ -737,6 +755,8 @@ class Scalar(_Parser):
 
     def _dax_sum(self, terms):
         value = super()._dax_sum(terms)
+        if sum(self.may_be_infinite(v) for _, v in terms) > 1:
+            self.divides_by_zero([f"(({value}) IS NULL AND ({' OR '.join(f'{v} IS NOT NULL' for _, v in terms)}))"])
         if all(self._row_number_type(v) in ("int64", "integer") for _, v in terms):
             self.number_types[value] = "int64"
         return self.typed(value, self._blank_kind(value) if any(self._is_date(v) for _, v in terms) else "num")
@@ -757,15 +777,22 @@ class Scalar(_Parser):
                 self.currency_results.add(fixed)
                 self.used.append("engine.dax_currency_arithmetic")
                 return self.typed(fixed, "num")
-        if op == "/" and self.dialect in _NO_INFINITY and not (self._literal_kind(b) == "num" and self._nonzero(b)):
+        if op == "/" and self.dialect in _CANNOT_HOLD and not (self._literal_kind(b) == "num" and self._nonzero(b)):
             a, b = self._number_operand(a), self._number_operand(b)
             zero = f"({a} IS NOT NULL AND COALESCE({b}, 0) = 0)"
-            if self.error_conds is None:
-                self.divides_by_zero([zero])
-            else:
+            value = quotient(a, f"NULLIF({b}, 0)", self.dialect)
+            if self.error_conds is not None:
                 self.error_conds.append(zero)
-            return self.typed(quotient(a, f"NULLIF({b}, 0)", self.dialect), "num")
-        value = super()._dax_op(op, a, b)
+            elif self.dialect == "sqlite":
+                self.divides_by_zero([f"({a} = 0 AND COALESCE({b}, 0) = 0)"])
+                value = f"(CASE WHEN {zero} THEN CASE WHEN {a} > 0 THEN 9e999 WHEN {a} < 0 THEN -9e999 END ELSE {value} END)"
+            else:
+                self.divides_by_zero([zero])
+        else:
+            value = super()._dax_op(op, a, b)
+        if op in ("*", "/", "^", "&") and (self.may_be_infinite(a) or self.may_be_infinite(b)) and not (op != "&" and self._literal_kind(b) == "num" and self._nonzero(b)):
+            # Infinity times 0 is NaN, and as a text it isn't written as Power BI writes it.
+            self.divides_by_zero([f"(ABS({a}) = 9e999 OR ABS({b}) = 9e999)" if op == "&" else f"({a} IS NOT NULL AND {b} IS NOT NULL AND ({value}) IS NULL)"])
         return self.typed(value, "num" if op in ("*", "/", "^") else "str" if op == "&" else "bool")
 
     def _switch(self):
@@ -919,8 +946,9 @@ class Scalar(_Parser):
             return True
         return len(tokens) == 1 and isinstance(self.variables.get(tokens[0][1].lower(), (None,))[0], Rows)
 
-    def row_scalar(self, rows, tokens):
+    def row_scalar(self, rows, tokens, by_zero=None):
         child = self.sub(frame=rows.frame, rows=[*self.rows, {**rows.columns, **rows.extra}])
+        child.by_zero = by_zero
         value = child.read(tokens)
         self.plan.flush(rows.frame)
         return value, child._blank_kind(value)
@@ -1222,12 +1250,14 @@ class Scalar(_Parser):
             return None
         _, source, binds, sets = self.plan.scan(table, self.filters, False)
         parser = self.sub(rows=[row])
+        parser.by_zero = []
         value = parser.read(args[1])
         if parser._blank_kind(value) != "num":
             return None
         agg = functions[name]
-        if sets and name in _ITERATOR_STATS:
+        if sets and (name in _ITERATOR_STATS or parser.by_zero):
             return None
+        self.rows_divide_by_zero(parser.by_zero, source, binds, value)
         if sets:
             if agg == "AVG":
                 source, binds = self.plan.grouped(source, binds, sets, [f"SUM({value}) AS sx", f"COUNT({value}) AS n"])
@@ -1246,9 +1276,11 @@ class Scalar(_Parser):
                 return value
         rows = self.table_rows(args[0])
         child = self.sub(frame=rows.frame, rows=[*self.rows, {**rows.columns, **rows.extra}])
+        child.by_zero = []
         value = child.read(args[1]) if len(args) == 2 else "1"
         kind = child._blank_kind(value)
         self.plan.flush(rows.frame)
+        self.rows_divide_by_zero(child.by_zero, rows.frame.relation, [(k, k) for k in self.frame.keys], value)
         w = rows.weight or "1"
         if name == "COUNTROWS":
             expr = f"SUM({w})"
@@ -1425,7 +1457,7 @@ class Scalar(_Parser):
             dtype = {"bigquery": "FLOAT64", "postgres": "DOUBLE PRECISION", "redshift": "DOUBLE PRECISION", "tsql": "FLOAT"}.get(self.dialect, "DOUBLE")
             return self.typed(f"CAST({val} AS {dtype})", "num")
         if up in SCALAR_VALUES:
-            return scalar_value(self, up, args, end)
+            return self.of_infinity(scalar_value(self, up, args, end))
         if up in ("RELATED", "EARLIER"):
             require(len(args) == 1 and self.rows, f"{up} needs row context")
             self.i = end + 1
@@ -1453,7 +1485,11 @@ class Scalar(_Parser):
                 self.kinds[out] = "bool"
             if up in ("DATEDIFF", "DAY", "YEAR", "MONTH", "WEEKDAY", "QUARTER"):
                 self.number_types[out] = "int64"
-            return out
+            if up == "ROUND" and self.may_be_infinite(out):     # an older SQLite makes 0 of it
+                out = self.typed(f"(CASE WHEN ABS({self.placed[0]}) = 9e999 THEN {self.placed[0]} ELSE {out} END)", "num")
+            if up == "DIVIDE" and all(map(self.may_be_infinite, self.placed[:2])):
+                self.divides_by_zero([" AND ".join(f"ABS({each}) = 9e999" for each in self.placed[:2])])
+            return out if up in ("ROUND", "DIVIDE", "IFERROR", "ISERROR", "ISBLANK", "SWITCH", "ABS", "NOT", "AND", "OR") else self.of_infinity(out)
         self.i = end + 1
         require(args, f"{name} needs an argument")
         require(self.dialect != "sqlite" or not up.startswith(("STDEV", "VAR")), "SQLite has no function for a standard deviation or a variance.")
@@ -1569,9 +1605,13 @@ class Scalar(_Parser):
             if place:
                 return place
             rows = self.table_rows(args[0])
-            value, kind = self.row_scalar(rows, args[1])
+            by_zero = []
+            value, kind = self.row_scalar(rows, args[1], by_zero)
+            self.rows_divide_by_zero(by_zero, rows.frame.relation, [(k, k) for k in self.frame.keys])
             require(kind == "num", "RANKX needs a numeric expression")
-            target = self.sub().read(args[2] if len(args) > 2 and args[2] else args[1])
+            inner = self.sub()
+            inner.by_zero = self.by_zero
+            target = inner.read(args[2] if len(args) > 2 and args[2] else args[1])
             self.plan.flush(self.frame)
             target_label = self.plan.name("target")
             self.frame.relation = self.plan.relation(f"SELECT f.*, {target} AS {target_label} FROM {self.frame.relation} f")
@@ -1683,7 +1723,7 @@ def compile_in_context(unit, model, rules, dialect, without_value=None):
                               lambda sub: compile_in_context(sub, model, rules, dialect, missing))
             tested = {f["measure"].lower() for f in unit["filters"] if f.get("stage") == "measure"}
             if any(name.lower() in tested or name.startswith("tested measure ") for name in missing):
-                return Compiled(reason=f"The visual keeps the rows by a measure that divides by zero. Power BI has Infinity there, and {_NO_INFINITY[dialect]} can't hold that.")
+                return Compiled(reason=f"The visual keeps the rows by a measure that divides by zero. {_CANNOT_HOLD[dialect][0]} can't hold what Power BI has there.")
             return kept
         plan = Plan(unit, model, rules, dialect)
         sql = plan.run()

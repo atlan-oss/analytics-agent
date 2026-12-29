@@ -544,6 +544,8 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
         try:
             expr = _compile_measure(m, rules, alias, dialect, res, None, measures, unit,
                                     home=home, ctx=ctx, slots=slots)
+            if unit.get("group_by") and unit.get("blank_rows") == "hidden" and not _blank_without_slots(expr, dialect):
+                raise CompileError("it isn't blank where there are no rows, so the visual lists every member, and this form lists only those with rows")
         except CompileError as exc:
             del slots[before:]
             failed.append(f"{m.get('name')!r}: {exc}")
@@ -1454,6 +1456,15 @@ def _empty_context_value(m: dict, rules, alias: str, dialect: str, measures, uni
     if not aggs or re.search(r"\b\w+\.\w+|\bOVER\b|__CTXAGG", sql):
         return None
     return sql, aggs
+
+
+def _blank_without_slots(expr: str, dialect: str) -> bool:
+    """Whether a measure over the slots of `_compile_time_unit` is BLANK where none of them has a value, as far as that can be told."""
+    import sqlglot  # noqa: PLC0415 - loaded by A3 already
+    try:
+        return _const(sqlglot.parse_one("SELECT " + re.sub(r"\bMAX\(u\.s\d+\)", "NULL", expr), read=dialect or None).expressions[0]) is None
+    except Exception:  # noqa: BLE001 - anything not a constant we can read
+        return True
 
 
 class _NotConstant(Exception):

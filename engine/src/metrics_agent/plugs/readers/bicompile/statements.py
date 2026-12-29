@@ -1201,6 +1201,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
     ctx.source_columns = _columns_of(source, columns)
     ctx.unplaced = plan.unplaced
     ctx.top_n = unit.get("top_n")
+    ctx.member_iterator = bool(unit.get("member_iterator"))
     ctx.measure_filtered = any(str(f.get("stage") or "") == "measure" and f.get("measure")
                                for f in unit.get("filters") or [])
     ctx.types = dict(types or {})
@@ -1393,6 +1394,11 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
         own_blank = {}
         for m in unit.get("measures", []):
             name = _measure_alias(m["name"])
+            if ("func", "SELECTEDVALUE") in [(k, str(v).upper()) for k, v in _expanded_tokens(m.get("formula") or "", measures)] \
+                    and _blank_member_test(source, list(model_graph or graph or [])):
+                res.coverage = REFUSED
+                res.reason = f"measure {m['name']!r}: SELECTEDVALUE on the row of the members that nobody listed is not compiled in this form"
+                return res
             if ctx.lookup_scalars:
                 item = next((x for x in select if x.endswith(f" AS {name}")), "")
                 if any(lookup in item for lookup in ctx.lookup_scalars) and _constant_item(
@@ -3375,8 +3381,11 @@ def _kind_of_value(formula: str, measures: dict[str, str], types: dict, depth: i
     if head in ("CALCULATE", "COALESCE") and args:
         return _kind_of_value(_text_of(args[0]), measures, types, depth + 1)
     if head in ("COUNTROWS", "COUNT", "COUNTA", "COUNTX", "DISTINCTCOUNT", "DISTINCTCOUNTNOBLANK", "SUM",
-                "DIVIDE", "DATEDIFF"):
+                "DIVIDE", "DATEDIFF", "AVERAGE", "AVERAGEX", "SUMX", "MEDIAN", "MEDIANX", "RANKX") \
+            or not head and any(k == "op" and v in "*/" for k, v in toks):
         return "num"
+    if head in ("MAXX", "MINX") and len(args) == 2:
+        return _kind_of_value(_text_of(args[1]), measures, types, depth + 1)
     if head in ("MIN", "MAX", "FIRSTDATE", "LASTDATE") and len(args) == 1 and len(args[0]) == 1 \
             and args[0][0][0] in ("qualified", "quoted_qualified"):
         ref = args[0][0][1]

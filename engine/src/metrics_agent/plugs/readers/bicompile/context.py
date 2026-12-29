@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 import re
 
+from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
 from .context_routing import _DATE_TABLES, dax_unit
@@ -50,6 +51,8 @@ class Plan:
         self.unit, self.model, self.rules, self.dialect = unit, model, rules, dialect
         self.used = ["engine.dax_filter_context"]
         self.variable_types = {}
+        self.key_types = {"card": "counter"}
+        self.key_compare = _emit_for(rules.operator("null_safe_eq", dialect) or {}, dialect)
         self.ctes, self.serial = [], 0
         self.relations, self.references = {}, {}
         self.sources, self.names, self.columns, self.kinds = {}, {}, {}, {}
@@ -1062,12 +1065,12 @@ class Scalar(_Parser):
         if sets:
             if agg == "AVG":
                 source, binds = self.plan.grouped(source, binds, sets, [f"SUM({value}) AS sx", f"COUNT({value}) AS n"])
-                expr = "SUM(a.sx) * 1.0 / NULLIF(SUM(a.n), 0)"
+                expr = quotient("SUM(a.sx)", "NULLIF(SUM(a.n), 0)", self.dialect, scaled=True)
             else:
                 source, binds = self.plan.grouped(source, binds, sets, [f"{agg}({value}) AS sx"])
                 expr = f"{agg}(a.sx)"
         else:
-            expr = f"{agg}({value})"
+            expr = aggregate(agg, value, self.dialect)
         return self.typed(self.plan.collect(self.frame, source, binds, expr), "num")
 
     def iterate(self, name, args):
@@ -1092,7 +1095,8 @@ class Scalar(_Parser):
             require(kind in (None, "num"), name + " of a nonnumeric value")
             expr = f"SUM(({value}) * {w})"
             if name == "AVERAGEX":
-                expr = f"({expr} * 1.0 / NULLIF(SUM(CASE WHEN {value} IS NOT NULL THEN {w} END), 0))"
+                expr = "(" + quotient(expr, f"NULLIF(SUM(CASE WHEN {value} IS NOT NULL THEN {w} END), 0)",
+                                      self.dialect, scaled=True) + ")"
         else:
             require(kind not in ("str", "bool"), name + " over text or booleans")
             expr = f"{name[:-1]}({value})"
@@ -1434,7 +1438,8 @@ class Scalar(_Parser):
                     f"{up} over a table filter")
             if up == "AVERAGE":
                 source, binds = plan.grouped(src, binds, sets, [f"SUM({raw}) AS subtotal", f"COUNT({raw}) AS n"])
-                value = plan.collect(self.frame, source, binds, "SUM(a.subtotal) * 1.0 / NULLIF(SUM(a.n), 0)")
+                value = plan.collect(self.frame, source, binds, quotient(
+                    "SUM(a.subtotal)", "NULLIF(SUM(a.n), 0)", self.dialect, scaled=True))
             else:
                 agg = "COUNT" if up in ("COUNT", "COUNTROWS", "COUNTA") else up
                 source, binds = plan.grouped(src, binds, sets, [f"{agg}({raw}) AS subtotal"])
@@ -1467,8 +1472,13 @@ class Scalar(_Parser):
         else:
             require(kind == "num" or up in ("MIN", "MAX") and kind == "date", f"{name} over {kind}")
             require(up != "MEDIAN" or self.dialect in ("duckdb", "snowflake", "databricks"), f"MEDIAN on {self.dialect}")
-            expr = f"{_AGGS.get(up, up)}({raw})"
-        return self.typed(plan.collect(self.frame, src, binds, expr), kind)
+            expr = aggregate(_AGGS.get(up, up), raw, self.dialect)
+        value = plan.collect(self.frame, src, binds, expr)
+        if up.startswith(("COUNT", "DISTINCTCOUNT")):
+            self.number_types[value] = "int64"
+        elif up in ("SUM", "MIN", "MAX"):
+            self.number_types[value] = plan.kinds[col].lower()
+        return self.typed(value, kind)
 
 
 def compile_in_context(unit, model, rules, dialect):

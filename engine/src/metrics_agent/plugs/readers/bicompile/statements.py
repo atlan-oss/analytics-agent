@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextvars
 import re
 from typing import Any
+from metrics_agent.plugs.readers.numeric_sql import quotient
 from metrics_agent.lib import declared as _declared
 from metrics_agent.lib import slugs
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
@@ -397,7 +398,7 @@ def _first_activity(unit, dialect, measures, table_of, graph, columns, renames, 
               f"JOIN (\n{history}\n) h ON h.member_id = {member_key} WHERE {fact_where}{group_clause}")
     returning = "(n_active - COALESCE(n_fresh,0))"
     expr = {"active":"n_active","fresh":"n_fresh","returning":returning,
-            "share":f"({returning} * 1.0 / NULLIF(n_active,0))"}
+            "share":"(" + quotient(returning, "NULLIF(n_active,0)", dialect, scaled=True) + ")"}
     visible = [expr[shape] for shape,_ in outputs]
     select = ([f"display_value AS {ident(groups[0])}"] if groups else [])
     select += [f"{value} AS {alias(m['name'])}" for m,value in zip(ms,visible)]
@@ -4258,8 +4259,8 @@ def _member_grain_statement(unit: dict, m: dict, grain: dict, rules, dialect: st
         elif it == "SUMX":
             agg = f"SUM({weight} * {v})"
         elif it == "AVERAGEX":
-            agg = (f"SUM({weight} * {v}) / NULLIF(SUM(CASE WHEN {v} IS NOT NULL THEN "
-                   f"{weight} END), 0)")
+            agg = quotient(f"SUM({weight} * {v})",
+                           f"NULLIF(SUM(CASE WHEN {v} IS NOT NULL THEN {weight} END), 0)", dialect)
         elif it in ("MINX", "MAXX"):
             agg = f"{it[:3]}({v})"
         else:
@@ -4267,7 +4268,7 @@ def _member_grain_statement(unit: dict, m: dict, grain: dict, rules, dialect: st
     elif grain["iterator"] == "COUNTROWS":
         agg = f"NULLIF(COUNT(CASE WHEN {test} THEN 1 END), 0)"
     else:
-        emit = (rules.function("dax", grain["iterator"], dialect) or {}).get("emit") or {}
+        emit = _emit_for(rules.function("dax", grain["iterator"], dialect) or {}, dialect)
         tmpl = emit.get("row_template") or emit.get("template")
         if not tmpl:
             res.coverage = REFUSED
@@ -4411,6 +4412,7 @@ from .parser import (  # noqa: E402
     tokenize,
 )
 from .expressions import (  # noqa: E402
+    _emit_for,
     _DATE_SETS,
     _TimeIntelligence,
     _UnitContext,

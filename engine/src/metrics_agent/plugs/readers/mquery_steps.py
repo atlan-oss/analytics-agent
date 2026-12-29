@@ -46,6 +46,8 @@ that warehouse. A construct with no form in that dialect is refused by name.
 """
 from __future__ import annotations
 
+from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
+
 import datetime as _dt
 import functools
 import pathlib
@@ -2376,9 +2378,10 @@ class _ExprCompiler:
             return f"({a} {op} {b})", "number"
         if op == "/":
             v = self.ev.ev(rn, self.env) if self._is_literal(rn) else None
+            ratio = quotient(a, b, self.dialect)
             if isinstance(v, (int, Decimal)) and v != 0:
-                return f"({a} / {b})", "number"
-            return self.by_zero(a, b, f"{a} / {b}", node), "number"
+                return f"({ratio})", "number"
+            return self.by_zero(a, b, ratio, node), "number"
         raise Refused(f"the operator {op} in {snippet(node)}")
 
     def by_zero(self, a: str, b: str, quotient: str, node: tuple, zero: str | None = None) -> str:
@@ -2535,8 +2538,12 @@ class _ExprCompiler:
         if name == "Number.IntegerDivide" and len(args) == 2:
             # The quotient's integer part (truncated); by zero NaN (seen live, no error).
             a, b = self.c(args[0])[0], self.c(args[1])[0]
-            q = f"{a} / {b}"
+            q = quotient(a, b, self.dialect)
             trunc = f"CASE WHEN {q} < 0 THEN CEIL({q}) ELSE FLOOR({q}) END"
+            if self.dialect not in _FLOAT_SPECIALS and self._is_literal(args[1]):
+                divisor = self.ev.ev(args[1], self.env)
+                if isinstance(divisor, (int, Decimal)) and divisor != 0:
+                    return trunc, "number"
             return self.by_zero(a, b, trunc, node, zero="nan"), "number"
         if name in ("Number.From", "Decimal.From", "Currency.From", "Int64.From"):
             x, kind = self.c(args[0])
@@ -2611,9 +2618,10 @@ class _ExprCompiler:
             return f"ROUND({x}, {digits})"
         scale = Decimal(10) ** digits
         sx = f"{x} * {_num_literal(scale)}" if digits else x
-        back = f" / {_num_literal(scale)}" if digits else ""
-        up, down = f"CEIL({sx}){back}", f"FLOOR({sx}){back}"
-        tie_up, tie_down = f"FLOOR({sx} + 0.5){back}", f"CEIL({sx} - 0.5){back}"
+        def back(value):
+            return quotient(value, _num_literal(scale), self.dialect) if digits else value
+        up, down = back(f"CEIL({sx})"), back(f"FLOOR({sx})")
+        tie_up, tie_down = back(f"FLOOR({sx} + 0.5)"), back(f"CEIL({sx} - 0.5)")
         if mode == "half_up":
             return f"({tie_up})"
         if mode == "half_down":
@@ -3139,7 +3147,7 @@ class _Writer:
         sql_fn = {"List.Sum": "SUM", "List.Average": "AVG", "List.Min": "MIN",
                   "List.Max": "MAX"}.get(fn)
         if sql_fn and len(args) == 1 and args[0][0] == "field":
-            return f"{sql_fn}({row.ref(args[0][2])})"
+            return aggregate(sql_fn, row.ref(args[0][2]), r.dialect)
         raise Refused(f"the Table.Group aggregation {snippet(body)}")
 
     def limit(self, r: Rel, demand: list[str]) -> "_Layer":
@@ -3518,7 +3526,7 @@ class _Writer:
                 expr = f"COUNT(CASE WHEN {hit} THEN {va} END)"
                 types[v] = "int"
             else:
-                expr = f"{agg}(CASE WHEN {hit} THEN {va} END)"
+                expr = aggregate(agg, f"CASE WHEN {hit} THEN {va} END", r.dialect)
                 if va and lay.row.types.get(value):
                     types[v] = lay.row.types[value]
             sel.append(f"{expr} AS {_ident(v)}")

@@ -8,6 +8,8 @@ from decimal import Decimal, ROUND_DOWN, ROUND_UP
 import re
 from typing import Any
 
+from metrics_agent.plugs.readers.numeric_sql import quotient
+
 from .dates import _Dates
 from .common import (  # noqa: F401
     CompileError,
@@ -405,8 +407,8 @@ class _Parser(_Dates):
                     rule = self._function_rule("/")
                     term = _apply(_emit_for(rule, self.dialect), [term, right], "/")
                     continue
-                if op == "/" and self._tableau and str(self.dialect or "").lower() == "sqlite":
-                    term = f"CAST({term} AS REAL) / {right}"      # decimals, as the calc divides
+                if op == "/" and self._tableau:
+                    term = quotient(term, right, self.dialect)
                     continue
                 if op in ("*", "/", "%"):
                     term = f"{term} {op} {right}"
@@ -619,20 +621,36 @@ class _Parser(_Dates):
             return cast.format(x=f"{fee} * {b}")
         while b.startswith("(") and b.endswith(")") and _balanced(b[1:-1]):
             b = b[1:-1].strip()
-        if not re.fullmatch(r"-?\d+", b) or int(b) == 0:
+        divisor = int(b) if re.fullmatch(r"-?\d+", b) else None
+        if divisor == 0 or right != "int64":
             return None
-        divisor = int(b)
         # Work in integer ten-thousandths. Removing the remainder before dividing
         # gives an integral result even on warehouses whose decimal division rounds.
         # DuckDB divides decimals as doubles, so use its wide integer quotient there.
-        magnitude = f"(ABS({fee} * 10000) + {abs(divisor) // 2})"
         form = _READER_DIALECTS.get("currency_whole_quotient", {}).get(self.dialect)
         if form is None:
             raise CompileError(f"fixed-decimal division in {self.dialect}: no exact "
                                "whole-number quotient for currency")
-        quotient = form.format(n=magnitude, d=abs(divisor))
-        sign = "-" if divisor < 0 else ""
-        return cast.format(x=f"{sign}SIGN({fee}) * {quotient} * 0.0001")
+        if divisor is None:
+            wide = f"CAST({b} AS DECIMAL(20, 0))"
+            positive = f"NULLIF(ABS({wide}), 0)"
+            if self.dialect == "duckdb":
+                positive = f"CAST({positive} AS HUGEINT)"
+            half = form.format(n=positive, d=2)
+            sign = f"SIGN({b}) * "
+        else:
+            positive, half = abs(divisor), abs(divisor) // 2
+            sign = "-" if divisor < 0 else ""
+        magnitude = f"(ABS({fee} * 10000) + {half})"
+        rounded = form.format(n=magnitude, d=positive)
+        value = cast.format(x=f"{sign}SIGN({fee}) * {rounded} * 0.0001")
+        if divisor is None:
+            rule = self._function_rule("/")
+            zero = _apply(_emit_for(rule, self.dialect), [a, "0"], "/")
+            if self.error_conds is not None:
+                self.error_conds.append(f"({a} IS NOT NULL AND COALESCE({b}, 0) = 0)")
+            return f"(CASE WHEN COALESCE({b}, 0) = 0 THEN {zero} ELSE {value} END)"
+        return value
 
     def _dax_op(self, op: str, a: str, b: str) -> str:
         if op in ("&&", "||"):
@@ -642,6 +660,12 @@ class _Parser(_Dates):
         if op == "^":
             return f"POWER({a}, {b})"
         lit_a, lit_b = self._literal_kind(a), self._literal_kind(b)
+        if op in ("*", "/") and self.row_level and self.ctx is not None:
+            fixed = self._currency_row_op(op, a, b)
+            if fixed is not None:
+                self.currency_results.add(fixed)
+                self.used.append("engine.dax_currency_arithmetic")
+                return fixed
         if op == "/" and not (lit_b == "num" and self._nonzero(b)) \
                 and self.error_conds is not None:
             # Inside IFERROR / ISERROR a zero or blank divisor under a non-blank dividend IS
@@ -653,13 +677,7 @@ class _Parser(_Dates):
             rule = self._function_rule("/")
             return _apply(_emit_for(rule, self.dialect), [a, b], "/")
         if op in ("*", "/"):
-            if self.row_level and self.ctx is not None:
-                fixed = self._currency_row_op(op, a, b)
-                if fixed is not None:
-                    self.currency_results.add(fixed)
-                    self.used.append("engine.dax_currency_arithmetic")
-                    return fixed
-            return f"{a} {op} {b}"
+            return quotient(a, b, self.dialect) if op == "/" else f"{a} * {b}"
         if op == "&":
             self.used.append("engine.dax_concatenate")
             ca = a if lit_a == "str" else f"COALESCE(CAST({a} AS VARCHAR), '')"
@@ -2893,7 +2911,7 @@ class _Parser(_Dates):
         # form" into whatever syntax error its arguments happen to raise, which reports a
         # compiler bug where there is a declared limit.
         rule = self._function_rule(name)
-        emit = rule.get("emit") or {}
+        emit = _emit_for(rule, self.dialect)
         if emit.get("untranslatable"):
             self.untranslatable.append({"construct": up, "why": emit["untranslatable"]})
             raise CompileError(f"{up}: {emit['untranslatable']}")
@@ -3041,7 +3059,7 @@ class _Parser(_Dates):
             self.used.append("engine.dax_error_conditions")
             emit = {**emit, "template": emit["template"].replace("{raised}", raised)}
         if gated:
-            return self._aggregate(up, _emit_for({"emit": emit}, self.dialect), args, raw)
+            return self._aggregate(up, emit, args, raw)
         if emit.get("viewer_bind"):
             # The viewing user's name or full name: the statement reads a bind placeholder,
             # never the value (guardrail 8), so it is the statement for whoever runs it.
@@ -3519,7 +3537,7 @@ class _Parser(_Dates):
         if len(kept) == len(self.ctx.groups):
             return rec["value_out"]
         row = self.rules.function(self.language, "TOTAL", self.dialect) or {}
-        combine = (row.get("emit") or {}).get("combine") or {}
+        combine = _emit_for(row, self.dialect).get("combine") or {}
         m = re.match(r"(?is)^\s*(SUM|COUNT|MIN|MAX|AVG)\s*\((.*)\)\s*$", rec["value_out"])
         if not m or not _balanced(m.group(2)) or m.group(1).upper() not in combine:
             raise _lod_refusal("EXCLUDE", f"over {rec['value_out']!r}: only one "
@@ -3903,7 +3921,8 @@ class _Parser(_Dates):
                 return f"{win['combine']}({sql}) {over}"
             if win.get("ratio"):
                 num, den = (_apply({"template": t}, args, up) for t in win["ratio"])
-                return f"(SUM({num}) {over} / NULLIF(SUM({den}) {over}, 0))"
+                ratio = quotient(f"SUM({num}) {over}", f"NULLIF(SUM({den}) {over}, 0)", self.dialect)
+                return f"({ratio})"
             if self.ctx is None:
                 raise CompileError(f"{up} is not additive across the visual's rows, so an "
                                    f"ALL / REMOVEFILTERS over it needs a statement of its "
@@ -4465,4 +4484,4 @@ def _running_share(parser):
     running = (f"SUM({amount}) OVER (ORDER BY COALESCE({amount}, 0) DESC "
                "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)")
     total = f"SUM({amount}) OVER ()"
-    return f"({running} / NULLIF({total}, 0))"
+    return "(" + quotient(running, f"NULLIF({total}, 0)", parser.dialect) + ")"

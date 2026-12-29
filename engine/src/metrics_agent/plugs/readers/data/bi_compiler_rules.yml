@@ -427,7 +427,7 @@ rules:
       dialect_templates:
         postgres: >-
           (CASE WHEN {0} IS NULL THEN NULL WHEN COALESCE({1}, 0) = 0 THEN CAST(CASE WHEN {0} > 0
-          THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE PRECISION)
+          THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS NUMERIC)
           ELSE {0} / {1} END)
         # IEEE_DIVIDE is the IEEE division itself (x / 0 is +/-inf, 0 / 0 NaN).
         bigquery: "(CASE WHEN {0} IS NULL THEN NULL ELSE IEEE_DIVIDE({0}, COALESCE({1}, 0)) END)"

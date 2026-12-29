@@ -40,6 +40,8 @@ executeQueries' own visual-calculation engine (`WITH VISUAL SHAPE`, one probe pe
 """
 from __future__ import annotations
 
+from metrics_agent.plugs.readers.numeric_sql import aggregate
+
 import itertools
 import re
 
@@ -664,7 +666,7 @@ class _Calcs:
     def _agg_call(self, agg: str, v: str) -> str:
         if agg == "COUNT_DISTINCT":
             return f"COUNT(DISTINCT {v})"
-        return f"{agg}({v})"
+        return aggregate(agg, v, self.dialect)
 
     # -- navigation ---------------------------------------------------------------------
     def _axis_of(self, toks: list, fn: str) -> list[str] | None:

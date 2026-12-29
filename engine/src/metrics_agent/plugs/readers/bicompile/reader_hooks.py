@@ -9,6 +9,7 @@ from typing import Any
 from metrics_agent.lib import bi_models as _bi_models
 from metrics_agent.lib import declared as _declared
 from metrics_agent.lib import slugs
+from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
 from metrics_agent.plugs.readers import tableau_params as _tparams
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
 
@@ -1377,7 +1378,7 @@ def _range_inventory(unit, model, rules, dialect, capture, *, total=False):
                 _range_require(args[1] == [('num', '0')])
                 return f'COALESCE({left}, 0)'
             right = result_expr(_column_ref(_range_one(args[1], ('col',))).casefold(), trail+(name,))
-            return f'({left} / NULLIF({right}, 0))'
+            return "(" + quotient(left, f"NULLIF({right}, 0)", dialect) + ")"
         measures = [result_expr(m['name'].casefold()) for m in repo]
         groups = [] if total else usage.get('columns', [])
         owners = [] if total else usage.get('column_tables', [])
@@ -1933,7 +1934,7 @@ class FormulaCompiler:
                     groups = bound_unit["group_by"][:-1]
                     keys = [f"g{i}" for i in range(len(groups))]
                     select = [f"{key} AS {_ident(name)}" for key, name in zip(keys, groups)]
-                    select.append(f"{iterator}(v) AS {_measure_alias(bound_unit['measures'][0]['name'])}")
+                    select.append(f"{aggregate(iterator, 'v', dialect)} AS {_measure_alias(bound_unit['measures'][0]['name'])}")
                     cols = ", ".join([*keys, "day_key", "v"])
                     result.sql = f"SELECT {', '.join(select)} FROM (\n{result.sql}\n) daily({cols})"
                     if keys:

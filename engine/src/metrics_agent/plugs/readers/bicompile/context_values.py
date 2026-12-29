@@ -3,6 +3,8 @@
 """Scalar lookups and ordered aggregates over a DAX filter context."""
 import re
 
+from metrics_agent.plugs.readers.numeric_sql import quotient
+
 from .common import CompileError
 
 
@@ -150,7 +152,7 @@ def scalar_value(parser, up, args, end):
         require(len(values) == 2 and re.fullmatch(r"\d+(?:\.\d+)?", values[0])
                 and re.fullmatch(r"[1-9]\d*", values[1]), f"{up} requires a nonnegative number and positive whole significance")
         a, b = values
-        return parser.typed(f"({up}({a} * 1.0 / {b}) * {b})", "num")
+        return parser.typed(f"({up}({quotient(a, b, parser.dialect, scaled=True)}) * {b})", "num")
     if up in ("MOD", "INT", "HOUR", "MINUTE", "SECOND", "LEN", "UPPER", "LOWER", "LEFT", "RIGHT", "MID"):
         values, _ = parser._args()
         require(values, up)
@@ -162,7 +164,8 @@ def scalar_value(parser, up, args, end):
         if up == "MOD":
             require(len(values) == 2 and re.fullmatch(r"[1-9]\d*(?:\.\d+)?", values[1]), "MOD needs a positive constant divisor")
             b = values[1]
-            return parser.typed(f"(({a}) - ({b}) * FLOOR(({a}) * 1.0 / ({b})))", "num")
+            ratio = quotient(f"({a})", f"({b})", parser.dialect, scaled=True)
+            return parser.typed(f"(({a}) - ({b}) * FLOOR({ratio}))", "num")
         if up in ("HOUR", "MINUTE", "SECOND"):
             require(len(values) == 1 and parser._blank_kind(a) == "date", up)
             return parser.typed(f"FLOOR(EXTRACT({up} FROM {a}))", "num")

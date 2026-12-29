@@ -7,6 +7,8 @@ import re
 from contextvars import ContextVar
 from typing import Any
 
+from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
+
 from .common import (  # noqa: F401
     CompileError,
 )
@@ -499,7 +501,22 @@ def _emit_for(rule: dict, dialect: str | None) -> dict:
     """A row's emit with its `dialect_templates` spelling for the dialect, if it has one."""
     emit = rule.get("emit") or {}
     form = (emit.get("dialect_templates") or {}).get(str(dialect or "").lower())
-    return {**emit, "template": form} if form else emit
+    template = form or emit.get("template")
+    if not template:
+        return emit
+    # Specialize the rule before its arguments (which can contain native SQL) are placed.
+    def numeric(template):
+        for divisor in ("{1}", "NULLIF({1}, 0)"):
+            template = template.replace("{0} / " + divisor, quotient("{0}", divisor, dialect))
+        return template.replace("AVG({0})", aggregate("AVG", "{0}", dialect))
+    out = {**emit, "template": numeric(template)}
+    if emit.get("by_arity"):
+        out["by_arity"] = {n: numeric(t) for n, t in emit["by_arity"].items()}
+    if rule.get("id") == "tableau.total":
+        combine = emit["combine"]
+        left, right = combine["AVG"].split(" / ")
+        out["combine"] = {**combine, "AVG": quotient(left, right, dialect)}
+    return out
 
 
 def _agg_emit(rule: dict, agg: str, dialect: str | None) -> dict:
@@ -510,9 +527,7 @@ def _agg_emit(rule: dict, agg: str, dialect: str | None) -> dict:
     if allowed and d and d not in allowed:
         raise CompileError(f"no rule for aggregation {agg!r} in the {dialect} dialect; "
                            + _no_form_reason(rule, dialect))
-    emit = rule.get("emit") or {}
-    form = (emit.get("dialect_templates") or {}).get(d)
-    return {**emit, "template": form} if form else emit
+    return _emit_for(rule, dialect)
 
 
 def _part_literal(raw: list[list[tuple[str, str]]], index: int) -> str | None:

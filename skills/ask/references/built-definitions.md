@@ -33,7 +33,7 @@ Do not append the build's ready question or offer to keep the rule again.
     build metrics for one topic from it here instead. Then do what they pick. Use only these facts: every number on the dashboard moves or is on a list with the reason,
     and each is compared with what the dashboard shows, so that they know what is safe before they switch it off. It also builds a page with its tiles and charts
     from their data, and each number there says whether it was compared. Its rules are kept in this folder, and Ask answers
-    from them. It reads Power BI and Tableau. For example: "BI Migration builds you a page with the charts of Sales Overview and compares each number
+    from them. It reads Power BI and Tableau, and takes any other dashboard from its SQL or a screenshot. For example: "BI Migration builds you a page with the charts of Sales Overview and compares each number
     with what the dashboard shows, so you know when it's safe to switch it off. Or I build metrics for one topic from it here."
   - **They may mean "draw it again".** BI Migration does that too: a new page with its tiles and charts. It is not a copy of the old layout, so don't promise the
     same look.

@@ -292,6 +292,10 @@
                     "null"
                   ]
                 },
+                "date_part_only": {
+                  "type": "boolean",
+                  "description": "Compare the day of the timestamp on the many side of this relationship."
+                },
                 "cross_filter": {
                   "type": [
                     "string",

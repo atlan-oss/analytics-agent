@@ -3,7 +3,7 @@
 """Identify visuals that need DAX filter and row context."""
 from .common import CompileError
 from .expressions import _call_args, _call_head, _split_top
-from .joins import _bare, _card_ends, _expanded_tokens
+from .joins import _bare, _card_ends, _edge_pairs, _expanded_tokens
 from .parser import _column_ref, _table_ref, tokenize
 from .statements import _tables_read
 
@@ -29,6 +29,92 @@ def disconnected_reads(unit, model):
             _bare(tables.get(f["table"].lower(), f["table"])) in reads}
 
 
+def crosses_both(paths, origins, target):
+    def reaches(node, seen, both):
+        if node == target:
+            return both
+        return any(reaches(b, seen | {b}, both or (b, a) in paths)
+                   for a, b in paths if a == node and b not in seen)
+    return any(origin != target and reaches(origin, {origin}, False) for origin in origins)
+
+
+def selection_needs_context(unit, model):
+    picks = {}
+    for f in unit.get("filters") or []:
+        if f.get("stage") == "dimension":
+            picks.setdefault(f.get("table"), set()).add(f.get("column"))
+    if not picks:
+        return False
+    independent = model.get("value_filter_behavior") == "independent" and any(len(cs) > 1 for cs in picks.values())
+    paths = set()
+    for e in model["graph"]:
+        if e.get("is_active") is False:
+            continue
+        many, one = e["from_table"], e["to_table"]
+        if _card_ends(e.get("cardinality"))[0] == "one":
+            many, one = one, many
+        paths.add((one, many))
+        if e.get("cross_filter") == "both":
+            paths.add((many, one))
+    origins = {model["table_of"].get(str(t).lower(), t) for t in picks}
+    for m in unit["measures"]:
+        tokens = _expanded_tokens(m["formula"], model["measures"])
+        calls = {v.upper() for k, v in tokens if k == "func"}
+        if independent and calls & {"CALCULATE", "CALCULATETABLE"}:
+            return True
+        if "ALLSELECTED" not in calls:
+            continue
+        for i, tok in enumerate(tokens[:-2]):
+            if tok[1].upper() != "ALLSELECTED" or tokens[i+1][0] != "lparen":
+                continue
+            kind, v = tokens[i+2]
+            name = _table_ref(v) if kind in ("qualified", "quoted_qualified") else v.strip("'")
+            target = model["table_of"].get(str(name).lower(), name)
+            if origins - {target} and ("CROSSFILTER" in calls or crosses_both(paths, origins, target)):
+                return True
+    return False
+
+
+def calendar_filter(unit, model):
+    keys = {}
+    for edge in model["graph"]:
+        if edge.get("is_active") is False:
+            continue
+        for i, end in enumerate(("from_table", "to_table")):
+            if _card_ends(edge.get("cardinality"))[i] == "one":
+                keys.setdefault(edge[end], set()).update(p[i].lower() for p in _edge_pairs(edge))
+    dates = set()
+    for table in model.get("context_tables", []):
+        if "date_table_column" not in table:
+            continue
+        name = table["name"]
+        for col in table["columns"]:
+            if (col.get("data_type") or "").lower().startswith("date") and (
+                    name in keys or col["name"] == table["date_table_column"]):
+                physical = (col.get("source_column") or col["name"]).lower()
+                if physical not in keys.get(name, set()):
+                    dates.add(((table.get("logical_name") or name).lower(), col["name"].lower()))
+    if not dates:
+        return False
+    for m in unit["measures"]:
+        tokens = _expanded_tokens(m["formula"], model["measures"])
+        for i, (kind, value) in enumerate(tokens[:-1]):
+            if kind != "func" or tokens[i+1][0] != "lparen" or value.upper() not in (
+                    "CALCULATE", "CALCULATETABLE", "TOTALMTD", "TOTALQTD", "TOTALYTD"):
+                continue
+            _, args = _call_args(tokens, i+1)
+            for arg in args[1:]:
+                head, inside = _call_head(arg)
+                if head == "FILTER":
+                    source, selected = _call_head(_split_top(inside)[0])
+                    if source == "ALL" and len(selected) == 1 and selected[0][0] in ("func", "str"):
+                        continue
+                if any((_table_ref(v).lower(), _column_ref(v).lower()) in dates
+                       for k, v in arg if k in ("qualified", "quoted_qualified")):
+                    return True
+    return False
+
+
 def needs_filter_context(unit, model):
     tables = model["table_of"]
     def physical(name):
@@ -48,6 +134,22 @@ def needs_filter_context(unit, model):
 
     def projects_selection(col):
         return col in external and any(t == col[0] and c != col[1] for t, c in external | groups)
+
+    def combined(tokens):
+        return any(k == "func" and v.upper() in ("IF", "SWITCH", "COALESCE")
+                   or k == "op" and v in ("+", "=", "==", "<>", "<", ">", "<=", ">=") for k, v in tokens)
+
+    def changes_members(arg):
+        op, inner = _call_head(arg)
+        selected = groups if op == "ALLSELECTED" else external | groups
+        if op in ("ALL", "ALLSELECTED", "REMOVEFILTERS"):
+            if not inner:
+                return bool(selected)
+            if len(inner) == 1 and inner[0][0] in ("func", "str"):
+                return any(t == physical(inner[0][1].strip("'")) for t, _ in selected)
+        elif op:
+            return False
+        return bool(set(columns(arg)) & selected)
 
     def inspect(tokens, parents=(), direct=False):
         i = 0
@@ -83,6 +185,10 @@ def needs_filter_context(unit, model):
                 if any(k == "op" and v in ("<", ">", "<=", ">=", "=", "<>") for k, v in args[0]):
                     return True
             if call == "CALCULATE" and args:
+                if (combined(args[0]) or combined(tokens[:i] + tokens[end+1:])
+                        or set(parents) & {"IF", "SWITCH", "COALESCE"}) and any(
+                            changes_members(arg) for arg in args[1:]):
+                    return True
                 changes = [_call_head(arg)[0] for arg in args[1:]]
                 if (len(args[0]) == 1 and args[0][0][0] == "func"
                         and set(changes) & {"USERELATIONSHIP", "CROSSFILTER"}):

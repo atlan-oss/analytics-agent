@@ -143,8 +143,8 @@ _BIM = {"name": "M", "model": {"name": "M", "tables": [
 
 def test_a_bim_reads_cardinality_partitions_and_a_bom(tmp_path):
     """An omitted cardinality is the default end (M:1); a declared one is read; an
-    unknown one is `unknown`, not guessed. The FIRST M partition is the table's source, after
-    a non-M one. A byte-order mark — on a `.tmsl` as on a `.bim` — is read."""
+    unknown one is `unknown`, not guessed. Several source partitions prevent reading the table.
+    A byte-order mark on a `.tmsl` or `.bim` is read."""
     for name in ("m.bim", "m.tmsl"):
         p = tmp_path / name
         p.write_text(json.dumps(_BIM), encoding="utf-8-sig")
@@ -153,7 +153,8 @@ def test_a_bim_reads_cardinality_partitions_and_a_bom(tmp_path):
         card = {r["from_column"]: r["cardinality"] for r in facts["relationships"]}
         assert card == {"k": "M:1", "k2": "M:M", "k3": "unknown"}
         lin = facts["tables"][0]["source_lineage"]
-        assert (lin["database"], lin["schema"], lin["object"]) == ("DB", "dbo", "fct_2024")
+        assert "FCT is loaded in several parts and only one could be read" in lin["refusal"]
+        assert not lin["object"]
         assert "source_lineage" not in facts["tables"][1]
 
 

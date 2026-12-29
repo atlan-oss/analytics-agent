@@ -516,13 +516,17 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
 
     key_col = info.get("key_column")
 
+    fact_key = f"{alias}.{fcol}"
+    if info.get("date_part_only"):
+        fact_key = _join_day(fact_key, dialect)
+
     def fact_on(dt: str) -> str:
         """The fact's rows on the date `dt`: through the date table's key row where the fact
         reaches the date table on a key, not the date (`_keyed_date`)."""
         if key_col:
             return (f"JOIN {dtab} kd ON kd.{dcol} = {dt}\n"
-                    f"JOIN {source} {alias} ON {alias}.{fcol} = kd.{_legal(key_col)}")
-        return f"JOIN {source} {alias} ON {alias}.{fcol} = {dt}"
+                    f"JOIN {source} {alias} ON {fact_key} = kd.{_legal(key_col)}")
+        return f"JOIN {source} {alias} ON {fact_key} = {dt}"
     if key_col:
         res.rules_used.append("engine.dax_date_set_through_key")
 
@@ -886,7 +890,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
             setq = ("(\n  SELECT " + once + ", ".join(ck + [f"s.{dcol} AS dt"])
                     + f"\n  FROM   {ctx_sql}\n  JOIN {dtab} s ON s.{_date_col(ds.match)} = c.dt"
                     + "\n) c")
-            body = f"FROM   {setq}\nJOIN {source} {alias} ON {alias}.{fcol} = c.dt"
+            body = f"FROM   {setq}\nJOIN {source} {alias} ON {fact_key} = c.dt"
         elif ds is not None and ds.kind == "shift":
             part = f"PARTITION BY {', '.join(dg)} " if dg else ""
             ctx_sql = ("(\n    SELECT " + ", ".join(dk + [f"d.{dcol} AS dt",
@@ -915,7 +919,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
             # Unmatched facts belong to the blank member, which compares as the DAX epoch.
             op = "<" if opening else "<="
             body = (f"FROM ({bounds}) c CROSS JOIN {source} {alias} "
-                    f"LEFT JOIN {dtab} bd ON bd.{key_col or dcol} = {alias}.{fcol}")
+                    f"LEFT JOIN {dtab} bd ON bd.{key_col or dcol} = {fact_key}")
             member_date = f"COALESCE(bd.{dcol}, {epoch})"
             if ds.kind == "captured_range":
                 set_preds = list(set_preds) + [f"{member_date} >= COALESCE({ds.lo}, {epoch})",
@@ -989,7 +993,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
 
             def anchor_of(ds_x):
                 def make(r_sql: str) -> str:
-                    on = [f"{alias}.{fcol} = r.dt"] + [
+                    on = [f"{fact_key} = r.dt"] + [
                         nse.replace("{0}", f"r.k{i + 1}").replace("{1}", keys[i])
                         for i in nondate]
                     return ("SELECT " + ", ".join([f"r.{k}" for k in kc_all]
@@ -1120,9 +1124,12 @@ def _bounded_rows(ds: "_DateSet", dtab: str, dbare: str, col_of, info: dict, ctx
     context = ("(\n  SELECT " + ", ".join(dk + [f"{b} AS bound{n + 1}" for n, b in enumerate(bounds)])
                + f"\n  FROM   {_with_blank_member(dtab, ctx.graph)} d" + where
                + (("\n  GROUP BY " + ", ".join(dg)) if dg else "") + "\n) c")
+    fact_key = f"{alias}.{_legal(info['fact_column'])}"
+    if info.get("date_part_only"):
+        fact_key = _join_day(fact_key, dialect)
     on = _legal(info.get("key_column") or col_of(info["column"]))
     body = (f"FROM   {context}\nCROSS JOIN {source} {alias}\n"
-            f"LEFT JOIN {dtab} bd ON bd.{on} = {alias}.{_legal(info['fact_column'])}")
+            f"LEFT JOIN {dtab} bd ON bd.{on} = {fact_key}")
     over = {str(col_of(c)).strip('"').lower() for c in ds.over or ()}
     stay = dwhere if ds.selected else kept_filters([(c, dbare) for c in ds.over]) if ds.over else []
     conditions += [re.sub(r"\bd\.", "bd.", p) for p in stay]
@@ -2123,6 +2130,7 @@ from .statements import (  # noqa: E402
     _unique_aliases,
 )
 from .joins import (  # noqa: E402
+    _join_day,
     _REF,
     _JOIN_CLAUSE,
     _bare,

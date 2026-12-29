@@ -393,8 +393,11 @@ def _first_activity(unit, dialect, measures, table_of, graph, columns, renames, 
                 f"FROM {cal} c WHERE {cal_where}")
     history = (f"SELECT {member_key} AS member_id, MIN(f.{ident(day)}) AS first_date "
                f"FROM {fact} f GROUP BY {member_key}")
+    fact_day = f"f.{ident(day)}"
+    if edge.get("date_part_only"):
+        fact_day = _join_day(fact_day, dialect)
     counts = (f"SELECT {group_select}{active} AS n_active, {fresh} AS n_fresh "
-              f"FROM {fact} f JOIN (\n{calendar}\n) c ON c.{ident(lookup)} = f.{ident(day)} "
+              f"FROM {fact} f JOIN (\n{calendar}\n) c ON c.{ident(lookup)} = {fact_day} "
               f"JOIN (\n{history}\n) h ON h.member_id = {member_key} WHERE {fact_where}{group_clause}")
     returning = "(n_active - COALESCE(n_fresh,0))"
     expr = {"active":"n_active","fresh":"n_fresh","returning":returning,
@@ -1102,6 +1105,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                 cctx = _UnitContext(source)
                 cctx.plan, cctx.unplaced = plan, plan.unplaced
                 cctx.types = dict(types or {})
+                cctx.renames = dict(renames or {})
                 p.ctx, p.row_level = cctx, True
                 p.home = ({k.lower(): v for k, v in table_of.items()},
                           str(table) if table and on != alias else source)
@@ -4443,6 +4447,7 @@ from .units import (  # noqa: E402
     _top_n_order,
 )
 from .joins import (  # noqa: E402
+    _join_day,
     _JoinPlan,
     _NOT_WALKED,
     _DATE_LIT,

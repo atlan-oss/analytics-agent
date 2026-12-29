@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Atlan Pte. Ltd.
 """Scalar lookups and ordered aggregates over a DAX filter context."""
+
 import re
 
 from metrics_agent.plugs.readers.numeric_sql import quotient
@@ -34,7 +35,7 @@ def percentile(parser, name, args):
     over = f"PARTITION BY {keys}"
     rank = f"{fraction} * (n + 1)" if exclusive else f"1 + {fraction} * (n - 1)"
     ordered = parser.plan.relation(f"SELECT b.*, SUM(w) OVER ({over}) AS n, SUM(w) OVER ({over} "
-                                 f"ORDER BY x NULLS FIRST ROWS UNBOUNDED PRECEDING) AS last_pos FROM {buckets} b")
+                                 f"ORDER BY COALESCE(x, 0), CASE WHEN x IS NULL THEN 0 ELSE 1 END ROWS UNBOUNDED PRECEDING) AS last_pos FROM {buckets} b")
     ranked = parser.plan.relation(f"SELECT b.*, {rank} AS pos FROM {ordered} b")
     binds = [(k, k) for k in parser.frame.keys]
     def bound(fn):
@@ -47,8 +48,8 @@ def percentile(parser, name, args):
     if exclusive:
         n = parser.plan.collect(parser.frame, ranked, binds, "MAX(n)")
         outside = f"WHEN {pos} < 1 OR {pos} > {n} THEN ERROR('percentile rank outside population') "
-    return parser.typed(f"CASE {outside}WHEN {pos} = FLOOR({pos}) THEN {lo} ELSE COALESCE({lo}, 0) + "
-                      f"({pos} - FLOOR({pos})) * ({hi} - COALESCE({lo}, 0)) END", "num")
+    return parser.typed(f"CASE {outside}WHEN {pos} = FLOOR({pos}) THEN {lo} WHEN {lo} IS NULL AND {hi} IS NULL THEN NULL ELSE COALESCE({lo}, 0) + "
+                      f"({pos} - FLOOR({pos})) * (COALESCE({hi}, 0) - COALESCE({lo}, 0)) END", "num")
 
 
 def lookup_value(parser, args):
@@ -67,7 +68,7 @@ def lookup_value(parser, args):
         p = parser.sub()
         search = p.read(arg)
         require(search == "NULL" or p._blank_kind(search) == plan.kind(col), "LOOKUPVALUE search type")
-        label = plan.name("search")
+        label = plan.name("search", plan.kind(col))
         fields.append(f"{plan.normalized(col, search)} AS {label}")
         binds.append((plan.normalized(col, plan.value(col, "t")), label))
     alt = "NULL"
@@ -98,7 +99,7 @@ def top_rows(parser, rows, args):
         require(direction in ("ASC", "DESC", "0", "1"), "TOPN order")
         term = parser._text_key(value) if kind == "str" else value
         if rows.weight:
-            label = plan.name("s")
+            label = plan.name("s", kind)
             scores.append(label)
             fields.append(f"{term} AS {label}")
             term = label
@@ -113,7 +114,7 @@ def top_rows(parser, rows, args):
         group = ", ".join([*parser.frame.keys, *scores])
         buckets = plan.relation(f"SELECT {group}, SUM({rows.weight}) AS w FROM {scored} GROUP BY {group}")
         ranked = plan.relation(f"SELECT b.*, SUM(w) OVER ({over} ROWS UNBOUNDED PRECEDING) - w AS {pos} FROM {buckets} b")
-        on = " AND ".join(f"l.{k} IS NOT DISTINCT FROM r.{k}" for k in (*parser.frame.keys, *scores))
+        on = plan.frame_match("l", "r", (*parser.frame.keys, *scores))
         rel = plan.relation(f"SELECT l.* FROM {scored} l JOIN {ranked} r ON {on} WHERE r.{pos} < {limit}")
     else:
         ranked = plan.relation(f"SELECT r.*, RANK() OVER ({over}) AS {pos} FROM {rows.frame.relation} r")

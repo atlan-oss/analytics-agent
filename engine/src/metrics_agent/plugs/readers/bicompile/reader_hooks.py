@@ -2,6 +2,7 @@
 # Copyright 2026 Atlan Pte. Ltd.
 """What the tableau and powerbi readers call: FormulaCompiler, calculation items and formats. Part of bicompile; see __init__.py."""
 from __future__ import annotations
+
 import re
 
 from functools import lru_cache
@@ -722,7 +723,7 @@ def _native_count_domains(facts):
     if facts.get("vendor") != "powerbi" or len(facts["tables"]) != 2:
         return None
     edges = [e for e in facts.get("relationships") or [] if e.get("is_active") is not False]
-    if len(edges) != 1 or edges[0].get("cardinality") != "M:1":
+    if len(edges) != 1 or edges[0].get("cardinality") != "M:1" or edges[0].get("date_part_only"):
         return None
     edge = edges[0]
     roles = {t.get("logical_name") or t["name"]: t for t in facts["tables"]}
@@ -1803,7 +1804,8 @@ class FormulaCompiler:
                     "direct": table.get("storage_mode") == "directquery"}
         group_roles = {u["unit_id"]: {str(t or "").lower() for t in u.get("column_tables") or []}
                        for u in facts.get("usage") or []}
-        return {"context_tables": facts["tables"], "isolated_native": isolated, "group_roles": group_roles,
+        return {"value_filter_behavior": facts.get("value_filter_behavior"),
+                "context_tables": facts["tables"], "isolated_native": isolated, "group_roles": group_roles,
                 "next_due_context": _next_due_context(facts),
                 "count_domains": _native_count_domains(facts),
                 "disconnected_bounds": _disconnected_calendars(facts), "columns": cols_of,
@@ -1837,11 +1839,13 @@ class FormulaCompiler:
         """The shapes this package knows, then DAX's own rules (context.py) for what those refuse. The rules go first
         where the shapes would leave out a choice that a person made on the page."""
         from .context import compile_in_context
-        from .context_routing import dax_unit, disconnected_reads, needs_filter_context
+        from .context_routing import calendar_filter, dax_unit, disconnected_reads, needs_filter_context, selection_needs_context
 
         options = dict(model=model, columns=columns, logical=logical, table_of=table_of, types=types)
         if not model or not dax_unit(unit):
             return self._pattern_unit(unit, rules, dialect, **options)
+        if calendar_filter(unit, model) or selection_needs_context(unit, model):
+            return compile_in_context(unit, model, rules, dialect)
         choices = disconnected_reads(unit, model)
         result = self._pattern_unit(unit, rules, dialect, **options)
         if "engine.dax_constant_share" in result.rules_used:

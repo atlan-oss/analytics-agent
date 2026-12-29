@@ -32,9 +32,16 @@ class FirstActivity(unittest.TestCase):
                  filters=[dict(table=t,column=c,value=[v],stage="dimension",op="in") for t,c,v in
                           [("events","surface","WEB"),("dates","period","CURRENT")]], blank_rows="hidden")
         roles={"events":"events", "dates":"dates"}
-        result=compile_unit(u,rules,"duckdb",measures=formulas,table_of=roles,columns={"events":{"k","d","surface"},"dates":{"d","period"}},model_graph=[edge],types={("events","k"):"string",("events","surface"):"string",("events","d"):"dateTime",("dates","period"):"string",("dates","d"):"dateTime"},text_key=True)
+        def compile_activity():
+            return compile_unit(u,rules,"duckdb",measures=formulas,table_of=roles,columns={"events":{"k","d","surface"},"dates":{"d","period"}},model_graph=[edge],types={("events","k"):"string",("events","surface"):"string",("events","d"):"dateTime",("dates","period"):"string",("dates","d"):"dateTime"},text_key=True)
+        result=compile_activity()
         self.assertEqual(result.coverage,"translated",result.reason)
         db=duckdb.connect()
         db.execute("create table dates as select * from (values (date '2025-01-01','old'),(date '2025-02-01','current'),(date '2025-02-02','current')) v(d,period)")
         db.execute("create table events as select * from (values ('A',date '2025-01-01','other'),('a ',date '2025-02-02','web'),('B',date '2025-02-02','web'),('B',date '2025-02-02','web'),('C',date '2025-02-01','other'),('C',date '2025-02-02','web'),(null,date '2025-02-02','web')) v(k,d,surface)")
         self.assertEqual(db.execute(result.sql).fetchone(),(3,2,1,1/3))
+        db.execute("ALTER TABLE events ALTER d TYPE TIMESTAMP")
+        db.execute("UPDATE events SET d = d + INTERVAL '2 hours'")
+        edge["date_part_only"] = True
+        result=compile_activity()
+        self.assertEqual(db.execute(result.sql).fetchone(), (3,2,1,1/3))

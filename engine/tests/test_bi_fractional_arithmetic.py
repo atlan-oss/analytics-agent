@@ -129,6 +129,17 @@ class FractionalArithmetic(unittest.TestCase):
                     self.assertIsNotNone(div, src.sql)
                     self.assert_fractional(div, dialect)
 
+    def test_weekday_does_not_depend_on_the_warehouse_week_start(self):
+        for dialect in TYPED + ("duckdb", "snowflake", "databricks", "bigquery", "oracle"):
+            with self.subTest(dialect=dialect):
+                sql = statement('WEEKDAY(MAX(Orders[day]),3)', "dax", dialect)
+                self.assertIsNotNone(sqlglot.parse_one(sql, read=dialect))
+                if dialect == "sqlite":
+                    with sqlite3.connect(":memory:") as db:
+                        db.execute("CREATE TABLE orders(day TEXT)")
+                        db.execute("INSERT INTO orders VALUES ('2024-02-04')")
+                        self.assertEqual(db.execute(sql).fetchone(), (6,))
+
     def test_native_division_is_preserved(self):
         native = "SELECT 1 / 2 AS a"
         unit = {"unit_id": "tile", "warehouse_tables": ["orders"], "group_by": [], "filters": [],

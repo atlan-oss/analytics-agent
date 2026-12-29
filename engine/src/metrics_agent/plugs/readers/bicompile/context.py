@@ -10,12 +10,12 @@ import re
 from metrics_agent.plugs.readers.numeric_sql import aggregate, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
-from .context_routing import _DATE_TABLES, dax_unit
+from .context_routing import _DATE_TABLES, crosses_both, dax_unit
 from .context_values import SCALAR_VALUES, lookup_value, percentile, require, scalar_value, top_rows
 from .units import _date_set_range, _date_step, _kept_rows
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
-from .joins import _bare, _card_ends, _edge_pairs, _test_pred, _typed_filter
-from .parser import _Parser, _column_ref, _table_ref, is_qualified_measure, tokenize
+from .joins import _bare, _card_ends, _edge_pairs, _join_day, _test_pred, _typed_filter
+from .parser import _Parser, _ZERO, _column_ref, _table_ref, is_qualified_measure, tokenize
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
 
@@ -44,6 +44,7 @@ class Rows:
     columns: dict
     weight: str | None = None
     extra: dict = field(default_factory=dict)
+    order: tuple = ()
 
 
 class Plan:
@@ -64,6 +65,7 @@ class Plan:
                 self.ambiguous.add(info["name"])
             seen.add(info["name"])
         self.edges = []
+        self.date_pairs = set()
         self.limited = {}
         self.calculations, self.computed, self.projections = {}, {}, {}
         self.raw_sources, self.projection_tables = {}, {}
@@ -99,12 +101,32 @@ class Plan:
                                                 edge_col(one, y)) for x, y in pairs] if regular or a == b == "many" else []
             if not regular:
                 continue
-            self.edges.append((many, one, [(edge_col(many, x), edge_col(one, y)) for x, y in pairs],
-                               edge.get("is_active") is not False))
+            keys = [(edge_col(many, x), edge_col(one, y)) for x, y in pairs]
+            if edge.get("date_part_only"):
+                self.date_pairs.update(keys)
+            self.edges.append((many, one, keys, edge.get("is_active") is not False))
 
-    def name(self, prefix):
+    def name(self, prefix, kind=None):
         self.serial += 1
-        return prefix + str(self.serial)
+        label = prefix + str(self.serial)
+        if kind:
+            self.key_types[label] = kind
+        return label
+
+    def equal(self, left, right, label=None, kind=None):
+        kind = kind or self.key_types.get(label)
+        if kind == "counter":
+            return f"{left} = {right}"
+        form = self.key_compare.get("hash_templates", {}).get(self.dialect)
+        if form and kind:
+            zero = {"str": "''", "date": "'1899-12-30'", "num": "0", "bool": "FALSE"}[kind]
+            return form.format(left, right, zero)
+        form = self.key_compare.get("template")
+        require(form, f"No comparison for blank keys in {self.dialect}.")
+        return form.format(left, right)
+
+    def frame_match(self, left, right, keys):
+        return " AND ".join(self.equal(f"{left}.{k}", f"{right}.{k}", k) for k in keys)
 
     def relation(self, sql):
         if sql in self.relations:
@@ -151,8 +173,23 @@ class Plan:
             return "num"
         raise CompileError(f"Unknown type of {col[1]}")
 
-    def date_key(self, col):
-        return self.kind(col) == "date" and any(y == col for _, _, pairs, active in self.edges if active for _, y in pairs)
+    def date_key(self, col, filters=()):
+        if not self.kinds.get(col, "").lower().startswith("date"):
+            return False
+        if any(y == col for _, _, pairs, active in self.edges if active for _, y in pairs):
+            return True
+        table = self.tables[col[0]]
+        if ("date_table_column" not in table and any(one == col[0] and active for _, one, _, active in self.edges)
+                and any(f.column[0] == col[0] and f.column != col for f in filters)):
+            raise CompileError(f"The model does not say whether {table.get('logical_name') or col[0]} "
+                               f"is marked as a date table on {col[1]}.")
+        mark = table.get("date_table_column") or ""
+        return self.columns.get((col[0], mark.lower())) == col
+
+    def replacements(self, col, ctx):
+        if self.date_key(col, ctx):
+            return {col, *(f.column for f in ctx if f.column[0] == col[0])}
+        return {col}
 
     def normalized(self, col, value):
         return _Parser._text_key(value) if self.kind(col) == "str" else value
@@ -163,14 +200,15 @@ class Plan:
         self.table(table)
         info = self.tables[table]
         lineage = info.get("source_lineage") or {}
-        require(not lineage.get("refusal") and not info.get("calculation_group")
+        require(not lineage.get("refusal"), lineage.get("refusal"))
+        require(not info.get("calculation_group")
                 and not info.get("is_calculated") and table.lower() not in self.model.get("source_compared", ()),
                 f"No import relation for {table}")
         fixed = self.model.get("fixed", {}).get(table.lower())
         if fixed:
             from metrics_agent.plugs.readers.fixedtables import _sql_literal
 
-            cols = info["fixed_rows"]["columns"]
+            cols = [self.col(table, c)[1] for c in info["fixed_rows"]["columns"]]
             require(fixed["rows"], "Fixed table without typed rows")
             selects = ["SELECT " + ", ".join(f"{_sql_literal(v, self.dialect)} AS {_legal(c)}" for v, c in zip(row, cols))
                        for row in fixed["rows"]]
@@ -217,6 +255,15 @@ class Plan:
         native = (self.tables[t].get("source_lineage") or {}).get("native_sql")
         return f"{alias}.{_ident(c) if native and col not in self.calculations else _legal(c)}"
 
+    def join_keys(self, pairs, many, one):
+        terms = []
+        for x, y in pairs:
+            val = self.normalized(x, self.value(x, many))
+            if (x, y) in self.date_pairs:
+                val = _join_day(val, self.dialect)
+            terms.append(val + " = " + self.normalized(y, self.value(y, one)))
+        return " AND ".join(terms)
+
     def expanded(self, table, blank=False, needed=None, physical=False):
         aliases, joins = {table: "t"}, []
         reachable = set(needed or ())
@@ -232,8 +279,7 @@ class Plan:
                     continue
                 require(one not in aliases, "Ambiguous relationship path")
                 aliases[one] = f"d{list(self.tables).index(one)}" if physical else f"d{len(aliases)}"
-                on = " AND ".join(self.normalized(x, self.value(x, aliases[t])) + " = " +
-                                  self.normalized(y, self.value(y, aliases[one])) for x, y in pairs)
+                on = self.join_keys(pairs, aliases[t], aliases[one])
                 source = self.source(one)
                 joins.append(f"LEFT JOIN {self.raw_sources[one] if physical else source} {aliases[one]} ON {on}")
                 visit(one)
@@ -248,8 +294,7 @@ class Plan:
                 for many, one, pairs, _ in self.edges:
                     if one != t:
                         continue
-                    on = " AND ".join(self.normalized(x, self.value(x, "m")) + " = " +
-                                      self.normalized(y, self.value(y, "d")) for x, y in pairs)
+                    on = self.join_keys(pairs, "m", "d")
                     tests.append(f"EXISTS (SELECT 1 FROM {self.source(many)} m LEFT JOIN {self.source(t)} d"
                                  f" ON {on} WHERE {self.value(pairs[0][1], 'd')} IS NULL)")
                     missing(many, path | {t})
@@ -285,20 +330,21 @@ class Plan:
             aliases, src, binds, sets = self.scan(edge[0], upstream, False, [source_key], propagate=False)
             key = self.normalized(source_key, self.value(source_key, aliases[source_key[0]]))
             source, keys = self.grouped(src, [*binds, (key, "")], sets, [])
-            fields = [f"a.k{len(binds)} AS member"]
+            member = self.name("member", self.kind(target_key))
+            fields = [f"a.k{len(binds)} AS {member}"]
             frame_keys = {}
             same = []
             for expr, label in keys:
                 if not label:
                     continue
                 if label in frame_keys:
-                    same.append(f"{expr} IS NOT DISTINCT FROM {frame_keys[label]}")
+                    same.append(self.equal(expr, frame_keys[label], label))
                 else:
                     frame_keys[label] = expr
                     fields.append(f"{expr} AS {label}")
             rel = self.relation(f"SELECT DISTINCT {', '.join(fields)} FROM {source}" +
                                 (" WHERE " + " AND ".join(same) if same else ""))
-            added.append(Filter(target_key, "member", "rows", rel, tuple(frame_keys)))
+            added.append(Filter(target_key, member, "rows", rel, tuple(frame_keys)))
         return added
 
     def scan(self, table, filters, blank, columns=(), propagate=True):
@@ -325,7 +371,7 @@ class Plan:
         for (rel, keys), parts in sets.items():
             cols = list(dict.fromkeys([*keys, *(v for _, v in parts)]))
             sel = self.relation(f"SELECT DISTINCT {', '.join(cols)} FROM {rel}")
-            on = [f"a.s{j} IS NOT DISTINCT FROM {sel}.{v}" for j, v in parts]
+            on = [self.equal(f"a.s{j}", f"{sel}.{v}", v) for j, v in parts]
             joins.append(f"JOIN {sel} ON " + " AND ".join(on))
             result.extend((f"{sel}.{k}", k) for k in keys)
         return f"{grouped} a " + " ".join(joins), result
@@ -373,12 +419,11 @@ class Plan:
         frame.relation = self.relation(f"SELECT {', '.join(select)} FROM {frame.relation} f\n" + "\n".join(joins))
         frame.batches.clear()
 
-    @staticmethod
-    def lookup(grouped, binds, inner=False, alias=None):
+    def lookup(self, grouped, binds, inner=False, alias=None):
         relation = f"{grouped} {alias}" if alias else grouped
         if not binds:
             return f"CROSS JOIN {relation}"
-        on = " AND ".join(f"{alias or grouped}.k{i} IS NOT DISTINCT FROM f.{v}" for i, (_, v) in enumerate(binds))
+        on = " AND ".join(self.equal(f"{alias or grouped}.k{i}", f"f.{v}", v) for i, (_, v) in enumerate(binds))
         return ("JOIN " if inner else "LEFT JOIN ") + relation + " ON " + on
 
     def members(self, frame, table, cols, filters, blank, duplicates=False):
@@ -390,7 +435,7 @@ class Plan:
             require(col[0] in aliases, "Grouping column outside the expanded table")
             expr = self.value(col, aliases[col[0]])
             groups.append(self.normalized(col, expr))
-            label = labels[col] = self.name("c")
+            label = labels[col] = self.name("c", self.kind(col))
             keys.append(f"MIN(RTRIM({expr})) AS {label}" if self.kind(col) == "str" else f"{expr} AS {label}")
         weight = self.name("w") if duplicates else None
         if weight:
@@ -420,7 +465,7 @@ class Plan:
         for col, label in labels.items():
             key = self.normalized(col, label)
             if key != label:
-                alias = self.name("k")
+                alias = self.name("k", self.kind(col))
                 self.flush(frame)
                 frame.relation = self.relation(f"SELECT f.*, {key} AS {alias} FROM {frame.relation} f")
                 key = alias
@@ -432,12 +477,19 @@ class Plan:
             return []
         filters = self.page[table]
         aliases, source, _, _ = self.scan(table, filters, True)
-        fields = [self.normalized(col, self.value(col, aliases[table])) + f" AS p{i}"
-                  for i, col in enumerate(columns)]
+        labels = {col: self.name("p", self.kind(col)) for col in columns}
+        fields = [self.normalized(col, self.value(col, aliases[table])) + f" AS {label}"
+                  for col, label in labels.items()]
         rel = self.relation(f"SELECT DISTINCT {', '.join(fields)} FROM {source}")
-        return [Filter(col, f"p{i}", "rows", rel) for i, col in enumerate(columns)]
+        return [Filter(col, label, "rows", rel) for col, label in labels.items()]
 
     def remove(self, filters, columns):
+        if self.model.get("value_filter_behavior") == "independent":
+            for table, picked in self.page.items():
+                choices = {f.column for f in picked}
+                if choices & columns and choices - columns:
+                    raise CompileError(f"The page has independent selections on {self.tables[table].get('logical_name') or table}. "
+                                       "The formula changes only some of them, so the remaining rows are uncertain.")
         remaining = [f for f in filters if f.column not in columns]
         for table in dict.fromkeys(f.column[0] for f in filters if f.origin == "external" and f.column in columns):
             retained = [f for f in remaining if f.column[0] == table and f.origin in ("external", "visual member")]
@@ -445,6 +497,12 @@ class Plan:
                 remaining = [f for f in remaining if f not in retained]
                 remaining.extend(self.projected(table, list(dict.fromkeys(f.column for f in retained))))
         return remaining
+
+    def check_selection(self, table):
+        paths = {(one, many) for many, one, _, active in self.edges if active} | set(self.limited)
+        if crosses_both(paths, self.page, table):
+            raise CompileError("ALLSELECTED cannot determine the selection because a page filter "
+                               "reaches this table through a relationship that filters in both directions.")
 
     def selected(self, columns):
         restored = []
@@ -473,6 +531,12 @@ class Plan:
         groups = [self.col(t, c) for t, c in zip(tables, names)]
         self.groups = groups if visual_groups is None else visual_groups
         self.page = {t: [f for f in filters if f.column[0] == t] for t in {f.column[0] for f in filters}}
+        if any(c in self.calculations for c in groups) and self.page:
+            paths = {(one, many) for many, one, _, active in self.edges if active} | set(self.limited)
+            for col in groups:
+                if col in self.calculations and crosses_both(paths, self.page, col[0]):
+                    raise CompileError("The page filters this calculated group through a two-way "
+                                       "relationship. Its visible groups cannot be determined.")
         frame = Frame(self.relation("SELECT 1 AS card"), ("card",))
         labels = {}
         for table in dict.fromkeys(t for t, _ in groups):
@@ -509,7 +573,7 @@ class Plan:
                     values[name] = f"b{i}.{label}"
                 leaf = self.relation(f"SELECT {', '.join(cols)} FROM {relation}")
                 if i:
-                    on = " AND ".join(f"b0.{k} IS NOT DISTINCT FROM b{i}.{k}" for k in frame.keys)
+                    on = self.frame_match("b0", f"b{i}", frame.keys)
                     sources.append(f"JOIN {leaf} b{i} ON {on}")
                 else:
                     sources.append(f"{leaf} b0")
@@ -568,6 +632,7 @@ class Scalar(_Parser):
     def expr(self):
         if not self._kw("VAR"):
             return self._dax_binary(0)
+        require(self.error_conds is None, "The errors in a variable cannot be checked for each branch.")
         variables = dict(self.variables)
         self.plan.flush(self.frame)
         root, checkpoints = self.frame.relation, {}
@@ -602,7 +667,7 @@ class Scalar(_Parser):
                 # A variable only needs the frame up to the last variable its definition reads.
                 keys = ", ".join(frame.keys)
                 defined = self.plan.relation(f"SELECT {keys}, {value} AS {alias} FROM {frame.relation}")
-                on = " AND ".join(f"f.{k} IS NOT DISTINCT FROM d.{k}" for k in frame.keys)
+                on = self.plan.frame_match("f", "d", frame.keys)
                 self.frame.relation = self.plan.relation(f"SELECT f.*, d.{alias} FROM {self.frame.relation} f JOIN {defined} d ON {on}")
             variables[name.lower()] = (alias, parser._blank_kind(value))
             self.plan.variable_types[alias] = parser._row_number_type(value)
@@ -672,10 +737,17 @@ class Scalar(_Parser):
             require(name not in self.stack and name not in self.plan.model["row_formulas"], f"Recursive or row formula [{name}]")
             ctx = self.transition()
             key = (name, tuple(ctx), tuple(on for _, _, _, on in self.plan.edges), frozenset(self.plan.limited))
+            if self.error_conds is not None:
+                sub = self.sub(filters=ctx, rows=[], variables={}, stack=(*self.stack, name))
+                sub.error_conds = self.error_conds
+                value = sub.read(tokenize(self.plan.model["measures"][name]))
+                return self.typed(f"({value})", sub._blank_kind(value))
             if key not in self.frame.measures:
                 sub = self.sub(filters=ctx, rows=[], variables={}, stack=(*self.stack, name))
                 value = sub.read(tokenize(self.plan.model["measures"][name]))
-                self.frame.measures[key] = (f"({value})", sub._blank_kind(value))
+                wrapped = f"({value})"
+                self.plan.variable_types[wrapped] = sub._row_number_type(value)
+                self.frame.measures[key] = (wrapped, sub._blank_kind(value))
             return self.typed(*self.frame.measures[key])
         if k in ("qualified", "quoted_qualified"):
             col = self.plan.key([self.take()])
@@ -726,8 +798,9 @@ class Scalar(_Parser):
         return self.contains(rows, self.same_member(value, self._blank_kind(value), member, kind))
 
     def fields(self, rows):
-        return list(dict.fromkeys([*((label, self.plan.kind(col)) for col, label in rows.columns.items()),
-                                   *rows.extra.values()]))
+        fields = dict((label, self.plan.kind(col)) for col, label in rows.columns.items())
+        fields.update(rows.extra.values())
+        return [(label, fields[label]) for label in dict.fromkeys((*rows.order, *fields))]
 
     def same_member(self, a, ka, b, kb):
         if a != "NULL" and b != "NULL":
@@ -736,7 +809,7 @@ class Scalar(_Parser):
                 return "FALSE"
         if ka == "str" or kb == "str":
             a, b = self._text_key(a), self._text_key(b)
-        return f"{a} IS NOT DISTINCT FROM {b}"
+        return self.plan.equal(a, b, kind=ka or kb)
 
     def contains(self, rows, predicate):
         expr = f"MAX(CASE WHEN {predicate} THEN 1 ELSE 0 END)"
@@ -808,7 +881,7 @@ class Scalar(_Parser):
         keys = list(self.frame.keys)
         rel = f"SELECT {', '.join(keys)}, {v} AS dt FROM {rows.frame.relation}"
         dates = self.plan.relation(_date_step(ds, rel, keys, self.plan.source(table), _legal(col[1]), fmt))
-        on = " AND ".join(f"f.{k} IS NOT DISTINCT FROM d.{k}" for k in keys)
+        on = self.plan.frame_match("f", "d", keys)
         out = self.plan.relation(f"SELECT f.*, d.dt AS {v} FROM {self.frame.relation} f JOIN {dates} d ON {on}")
         return Rows(Frame(out, (*keys, v)), {col: v})
 
@@ -823,7 +896,7 @@ class Scalar(_Parser):
             col = self.plan.key(args[0])
             rows = self.plan.members(self.frame, col[0], [col], self.filters, True)
             p = self.sub(frame=rows.frame, rows=[*self.rows, rows.columns])
-            value = p.sub(filters=p.transition(), rows=[]).read(args[1])
+            value = p.read(args[1])
             self.plan.flush(rows.frame)
             label = rows.columns[col]
             term = self.plan.normalized(col, label)
@@ -854,7 +927,7 @@ class Scalar(_Parser):
             kinds = {k for v,k in values if v != "NULL"}
             require(len(kinds) <= 1 and None not in kinds, "Mixed types in a table constructor")
             self.plan.flush(self.frame)
-            label, index = self.plan.name("v"), self.plan.name("n")
+            label, index = self.plan.name("v", next(iter(kinds), None)), self.plan.name("n", "counter")
             queries = [f"SELECT f.*, {v} AS {label}, {i} AS {index} FROM {self.frame.relation} f"
                        for i, (v, _) in enumerate(values)]
             empty = f"SELECT f.*, NULL AS {label}, 0 AS {index} FROM {self.frame.relation} f WHERE 1=0"
@@ -870,13 +943,13 @@ class Scalar(_Parser):
                 key = (None, name[0][1][1:-1].lower())
                 require(key not in alias, "Duplicate SELECTCOLUMNS name")
                 expr, kind = self.row_scalar(source, arg)
-                label = self.plan.name("v")
+                label = self.plan.name("v", kind)
                 source.frame.relation = self.plan.relation(f"SELECT f.*, {expr} AS {label} FROM {source.frame.relation} f")
                 alias[key] = (label, kind)
                 if len(arg) == 1 and arg[0][0] in ("qualified", "quoted_qualified"):
                     col = self.plan.key(arg)
                     lineage[col] = label
-            return Rows(source.frame, lineage, source.weight, alias)
+            return Rows(source.frame, lineage, source.weight, alias, tuple(v for v, _ in alias.values()))
         if head == "UNION" or head == "DISTINCT" and self.is_table(inner):
             args = _split_top(inner) if head == "UNION" else [inner]
             require(head != "UNION" or len(args) >= 2, head)
@@ -884,17 +957,21 @@ class Scalar(_Parser):
             fields = [self.fields(r) for r in inputs]
             kinds = [k for _, k in fields[0]]
             require(all([k for _, k in values] == kinds for values in fields), f"{head} needs matching column types")
-            labels = [self.plan.name("c") for _ in kinds]
+            labels = [self.plan.name("c", kind) for kind in kinds]
             first = inputs[0]
-            same = all(list(r.columns) == list(first.columns) and list(r.extra) == list(first.extra) for r in inputs)
-            require(same or len(labels) == 1, f"{head} requires matching lineage for several columns")
             names = dict(zip((v for v, _ in fields[0]), labels))
-            lineage = {c: names[v] for c, v in first.columns.items()} if same else {}
+            lineage = {}
             extra = {c: (names[v], k) for c, (v, k) in first.extra.items()}
-            if not same and not extra:
-                t, c = next(iter(first.columns))
-                shown = next(col["name"] for col in self.plan.tables[t]["columns"] if (col.get("source_column") or col["name"]) == c)
-                extra[None, shown.lower()] = (labels[0], kinds[0])
+            for col, label in first.columns.items():
+                pos = labels.index(names[label])
+                if all(r.columns.get(col) == values[pos][0] for r, values in zip(inputs, fields)):
+                    lineage[col] = labels[pos]
+                elif not any(v == labels[pos] for v, _ in extra.values()):
+                    t, c = col
+                    shown = next(field["name"] for field in self.plan.tables[t]["columns"]
+                                 if (field.get("source_column") or field["name"]) == c)
+                    require((None, shown.lower()) not in extra, f"{head} has repeated column names")
+                    extra[None, shown.lower()] = (labels[pos], kinds[pos])
             weight = self.plan.name("w")
             selects = []
             for r, values in zip(inputs, fields):
@@ -907,10 +984,10 @@ class Scalar(_Parser):
                 vals.append(f"SUM({weight}) AS {weight}")
             grouped = self.plan.relation(f"SELECT {', '.join([*self.frame.keys, *vals])} FROM {combined} GROUP BY {', '.join(groups)}")
             self.plan.flush(self.frame)
-            on = " AND ".join(f"f.{k} IS NOT DISTINCT FROM r.{k}" for k in self.frame.keys)
+            on = self.plan.frame_match("f", "r", self.frame.keys)
             selected = ", ".join("r."+v for v in (labels + [weight] if head == "UNION" else labels))
             rel = self.plan.relation(f"SELECT f.*, {selected} FROM {self.frame.relation} f JOIN {grouped} r ON {on}")
-            return Rows(Frame(rel, (*self.frame.keys, *labels)), lineage, weight if head == "UNION" else None, extra)
+            return Rows(Frame(rel, (*self.frame.keys, *labels)), lineage, weight if head == "UNION" else None, extra, tuple(labels))
         if len(tokens) == 1 and tokens[0][1].lower() in self.variables:
             rows, keys = self.variables[tokens[0][1].lower()]
             require(isinstance(rows, Rows), "Expected a table variable")
@@ -919,22 +996,23 @@ class Scalar(_Parser):
             names = [*(k for k in rows.frame.keys if k not in keys), *rows.columns.values(), *(v for v, _ in rows.extra.values())]
             if rows.weight:
                 names.append(rows.weight)
-            replacements = {n: self.plan.name("c") for n in names}
+            replacements = {n: self.plan.name("c", self.plan.key_types.get(n)) for n in names}
             select = ", ".join(f"r.{n} AS {v}" for n, v in replacements.items())
-            on = " AND ".join(f"f.{k} IS NOT DISTINCT FROM r.{k}" for k in keys)
+            on = self.plan.frame_match("f", "r", keys)
             rel = self.plan.relation(f"SELECT f.*, {select} FROM {self.frame.relation} f JOIN {rows.frame.relation} r ON {on}")
             return Rows(Frame(rel, (*self.frame.keys, *(replacements[k] for k in rows.frame.keys if k not in keys))),
                         {k: replacements[v] for k, v in rows.columns.items()}, replacements.get(rows.weight),
-                        {k: (replacements[v], kind) for k, (v, kind) in rows.extra.items()})
+                        {k: (replacements[v], kind) for k, (v, kind) in rows.extra.items()},
+                        tuple(replacements[v] for v in rows.order))
         if head in ("INTERSECT", "EXCEPT", "CROSSJOIN"):
             args = _split_top(inner)
             require(len(args) == 2, head)
             left, right = (self.table_rows(arg) for arg in args)
             self.plan.flush(left.frame)
             self.plan.flush(right.frame)
-            require(not left.extra and not right.extra, f"{head} over added columns")
-            on = [f"l.{k} IS NOT DISTINCT FROM r.{k}" for k in self.frame.keys]
+            on = [self.plan.frame_match("l", "r", self.frame.keys)]
             if head == "CROSSJOIN":
+                require(not left.extra and not right.extra, "CROSSJOIN over added columns")
                 require(not set(left.columns).intersection(right.columns) and not left.weight and not right.weight,
                         "CROSSJOIN needs distinct columns and member rows")
                 labels = {**left.columns, **right.columns}
@@ -942,13 +1020,15 @@ class Scalar(_Parser):
                 rel = self.plan.relation(f"SELECT l.*, {select} FROM {left.frame.relation} l JOIN {right.frame.relation} r ON "
                                          + " AND ".join(on))
                 return Rows(Frame(rel, (*left.frame.keys, *right.columns.values())), labels)
-            require(len(left.columns) == len(right.columns), head)
+            lhs, rhs = self.fields(left), self.fields(right)
+            require(len(lhs) == len(rhs), head)
             right_vals = []
-            for (c, v), (other, w) in zip(left.columns.items(), right.columns.items()):
-                require(self.plan.kind(c) == self.plan.kind(other), f"{head} with mixed types")
-                x = self.plan.normalized(c, f"l.{v}")
-                right_vals.append(f"{self.plan.normalized(other, w)} AS {w}")
-                on.append(f"{x} IS NOT DISTINCT FROM r.{w}")
+            for (v, kind), (w, other) in zip(lhs, rhs):
+                require(kind == other, f"{head} with mixed types")
+                x = self._text_key(f"l.{v}") if kind == "str" else f"l.{v}"
+                y = self._text_key(w) if kind == "str" else w
+                right_vals.append(f"{y} AS {w}")
+                on.append(self.plan.equal(x, f"r.{w}", kind=kind))
             r = self.plan.relation("SELECT DISTINCT " + ", ".join([*self.frame.keys, *right_vals, "1 AS present"])
                                    + f" FROM {right.frame.relation}")
             join = "LEFT JOIN" if head == "EXCEPT" else "JOIN"
@@ -979,7 +1059,7 @@ class Scalar(_Parser):
                     require(len(name) == 1 and name[0][0] == "str", head)
                     col = (None, name[0][1].strip('"').lower())
                     value, kind = self.row_scalar(rows, formula)
-                    label = self.plan.name("v")
+                    label = self.plan.name("v", kind)
                     rows.frame.relation = self.plan.relation(f"SELECT r.*, {value} AS {label} FROM {rows.frame.relation} r")
                     rows.extra[col] = (label, kind)
                 return rows
@@ -1004,6 +1084,7 @@ class Scalar(_Parser):
                 require(head != "ALLSELECTED" or not self.rows and all(f.origin != "row" for f in ctx),
                         "ALLSELECTED after context transition")
                 if head == "ALLSELECTED":
+                    self.plan.check_selection(table)
                     require(duplicates or not any(c not in self.plan.groups and any(f.column == c for f in self.plan.page.get(table, []))
                                     for c in cols), "ALLSELECTED of a page selection outside the grouping")
                     covered = set(cols).intersection(self.plan.groups)
@@ -1125,6 +1206,9 @@ class Scalar(_Parser):
                 require(head != "ALLSELECTED" or not self.rows and all(f.origin != "row" for f in ctx),
                         "ALLSELECTED after context transition")
                 if head == "ALLSELECTED":
+                    targets = {table} if parts and parts[0][0][0] in ("func", "str") else {c[0] for c in cols}
+                    for target in targets:
+                        self.plan.check_selection(target)
                     if len(parts) == 1 and parts[0][0][0] in ("qualified", "quoted_qualified"):
                         c = next(iter(cols))
                         require(c in self.plan.groups or all(f.column != c for f in self.plan.page.get(c[0], [])),
@@ -1150,9 +1234,7 @@ class Scalar(_Parser):
                     pred = self.sub(rows=[{col: "@column"}]).read(tokens)
                     additions.append(Filter(col, pred, "predicate"))
                     if not keep:
-                        replacements.add(col)
-                    if not keep and self.plan.date_key(col):
-                        replacements.update(f.column for f in ctx if f.column[0] == col[0] and f.column != col)
+                        replacements.update(self.plan.replacements(col, ctx))
                     continue
                 require(not any(k == "col" and _column_ref(v).lower() in self.plan.model["measures"] or
                                 k == "func" and v.upper() == "CALCULATE" for k, v in tokens),
@@ -1164,13 +1246,9 @@ class Scalar(_Parser):
             binds = self.plan.binds(rows.frame, rows.columns, "row")
             for bind in binds:
                 if not keep:
-                    replacements.add(bind.column)
+                    replacements.update(self.plan.replacements(bind.column, ctx))
                 additions.append(Filter(bind.column, bind.sql, "rows", rows.frame.relation, self.frame.keys,
                                         frozenset(f.column for f in self.filters)))
-                time_key = _call_head(tokens)[0] in _DATE_TABLES and any(
-                    one == bind.column[0] and active for _, one, _, active in self.plan.edges)
-                if not keep and (self.plan.date_key(bind.column) or time_key):
-                    replacements.update(f.column for f in ctx if f.column[0] == bind.column[0] and f.column != bind.column)
         changed = {f.column for f in additions if f.origin != "rows"}
         for f in ctx + additions:
             require(f.origin != "rows" or not f.dependencies.intersection(changed),
@@ -1217,6 +1295,10 @@ class Scalar(_Parser):
         start = self.i + 1
         end, args = _call_args(self.t, self.i)
         require(end is not None, f"Unclosed {name}")
+        if self.error_conds is not None and up not in _SCALARS | {"COUNTROWS", "MIN", "MAX", "SUM", "AVERAGE", "COUNT", "BLANK"}:
+            raise CompileError(f"The errors inside {up} cannot be checked for each branch.")
+        if self.error_conds is not None and up == "SWITCH":
+            raise CompileError("The errors inside each SWITCH branch cannot be checked separately.")
         if up in ("IF", "COALESCE"):
             self.i = end + 1
             values, kinds = [], set()
@@ -1224,7 +1306,16 @@ class Scalar(_Parser):
             for i, arg in enumerate(args):
                 unused = flag is not None and ((i == 1 and not flag) or (i == 2 and flag))
                 p = self.sub(frame=Frame(self.frame.relation, self.frame.keys)) if unused else self.sub()
+                if self.error_conds is not None:
+                    p.error_conds = []
                 value = p.read(arg)
+                if p.error_conds and not unused:
+                    if i == 0:
+                        self.error_conds.extend(p.error_conds)
+                    else:
+                        guard = (values[0] if i == 1 else f"NOT COALESCE({values[0]}, FALSE)") if up == "IF" else (
+                            " AND ".join(f"({v}) IS NULL" for v in values))
+                        self.error_conds.extend(f"(({guard}) AND ({c}))" for c in p.error_conds)
                 if up == "IF" and i == 0:
                     flag = self.constant_flag(value)
                 values.append(value)
@@ -1259,11 +1350,11 @@ class Scalar(_Parser):
             return self.typed(row[col], self.plan.kind(col))
         if up in ("MIN", "MAX") and len(args) == 2:
             values, _ = self._args()
-            a, b = values
-            require(all(self._blank_kind(v) == "num" or v == "NULL" for v in values), f"{name} needs numeric operands")
-            op, rev = ("<", ">") if up == "MIN" else (">", "<")
-            x, y = f"COALESCE({a}, 0)", f"COALESCE({b}, 0)"
-            return self.typed(f"(CASE WHEN {x} {op} {y} THEN {a} WHEN {x} {rev} {y} THEN {b} ELSE COALESCE({a},{b}) END)", "num")
+            kinds = {self._blank_kind(v) for v in values if v != "NULL"}
+            kind = next(iter(kinds), "num")
+            require(kind in ("date", "num") and len(kinds) <= 1,
+                    f"{name} needs two numbers or two dates.")
+            return self.typed(self._minmax_sql(up, values, _ZERO[kind]), kind)
         if up in _SCALARS:
             out = super().call(name)
             if up in ("EOMONTH", "DATE", "EDATE"):
@@ -1372,7 +1463,7 @@ class Scalar(_Parser):
             ds = _DateSet("balance", col, period=_BALANCE_PERIODS[up], previous=up.startswith("OPENING"))
             rows = self.date_rows(up, args[1], ds)
             ctx = self.transition()
-            ctx = self.plan.remove(ctx, {f.column for f in ctx if f.column[0] == col[0]})
+            ctx = self.plan.remove(ctx, self.plan.replacements(col, ctx))
             ctx.append(Filter(col, rows.columns[col], "rows", rows.frame.relation, self.frame.keys))
             p = self.sub(filters=ctx, rows=[])
             value = p.read(args[0])
@@ -1390,7 +1481,7 @@ class Scalar(_Parser):
             self.plan.flush(self.frame)
             target_label = self.plan.name("target")
             self.frame.relation = self.plan.relation(f"SELECT f.*, {target} AS {target_label} FROM {self.frame.relation} f")
-            on = " AND ".join(f"r.{k} IS NOT DISTINCT FROM f.{k}" for k in self.frame.keys)
+            on = self.plan.frame_match("r", "f", self.frame.keys)
             source = self.plan.relation(f"SELECT r.*, f.{target_label} FROM {rows.frame.relation} r JOIN {self.frame.relation} f ON {on}")
             order = args[3][0][1].upper() if len(args) > 3 and len(args[3]) == 1 else "DESC"
             ties = args[4][0][1].upper() if len(args) == 5 and len(args[4]) == 1 else "SKIP"
@@ -1462,7 +1553,10 @@ class Scalar(_Parser):
                 p = self.sub()
                 alt = p.read(args[1]) if len(args) == 2 else "NULL"
                 require(alt == "NULL" or p._blank_kind(alt) == kind, "SELECTEDVALUE has a mixed-type alternate")
-                return self.typed(f"CASE WHEN {one} THEN {val} ELSE {alt} END", kind)
+                value = f"CASE WHEN {one} THEN {val} ELSE {alt} END"
+                if alt == "NULL" or p._row_number_type(alt) in ("int64", "integer"):
+                    self.number_types[value] = self.plan.kinds[col].lower()
+                return self.typed(value, kind)
             expr, kind = f"NULLIF({count}, 0)", "num"
         elif up in ("COUNTROWS", "COUNT", "COUNTA"):
             require(up != "COUNT" or kind != "bool", "COUNT of a boolean")

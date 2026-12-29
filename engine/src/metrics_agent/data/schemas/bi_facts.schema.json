@@ -17,6 +17,7 @@
       "type": "string",
       "minLength": 1
     },
+    "value_filter_behavior": {"type": "string"},
     "model_name": {
       "type": "string"
     },
@@ -244,6 +245,10 @@
                 "name"
               ]
             }
+          },
+          "date_table_column": {
+            "type": ["string", "null"],
+            "description": "The model name of the column marked as the calendar date. Null means unmarked. Absent when the reader cannot tell."
           },
           "storage_mode": {
             "type": [
@@ -566,6 +571,10 @@
               "null"
             ],
             "description": "FROM-end:TO-end multiplicity in the `<M|1>:<M|1>` vocabulary ('M:1', '1:1', 'M:M', '1:M'), or 'unknown'. A join never walks from the one end to the many end, and a TO end whose multiplicity is not one (M:M, unknown) is read as its distinct rows, so it never multiplies the FROM rows."
+          },
+          "date_part_only": {
+            "type": "boolean",
+            "description": "Compare the day of the timestamp on the many side of this relationship."
           },
           "cross_filter": {
             "type": [
@@ -1404,6 +1413,7 @@
             "minLength": 1,
             "description": "The BI vendor: the name of an installed BI reader (`metrics_agent.readers`). Any string here: which readers exist is checked against the installed ones at S0, never fixed in this schema."
           },
+          "value_filter_behavior": {"type": "string"},
           "model_name": {
             "type": "string"
           },

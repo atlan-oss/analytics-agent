@@ -712,6 +712,9 @@ class _Parser(_Dates):
                     lit_a, lit_b, self._blank_kind(a), self._blank_kind(b)):
                 self.used.append("engine.dax_text_comparison")
                 a, b = f"UPPER({a})", f"UPPER({b})"
+            if op == "==" and not (lit_a and lit_b):
+                return (f"(({a} IS NULL AND {b} IS NULL) OR "
+                        f"({a} IS NOT NULL AND {b} IS NOT NULL AND {a} = {b}))")
             return f"{a} {sql_op} {b}"
         if not (lit_a or lit_b):
             # Neither side is a literal: a blank stands for the zero of the other side's type,
@@ -942,6 +945,7 @@ class _Parser(_Dates):
                 if isinstance(fixed, dt.date):
                     self.i = end
                     sql = f"(DATE '{fixed.isoformat()}')"
+                    self.kinds[sql[1:-1]] = "date"
                 else:
                     kept = (len(self.used), len(self.unknown), len(self.untranslatable))
                     try:
@@ -2199,6 +2203,10 @@ class _Parser(_Dates):
 
         args, _ = self._args()
         self.used.append("engine.dax_scalar_minmax")
+        if any(self._is_date(a) for a in args) and all(self._is_date(a) or a == "NULL" for a in args):
+            value = self._minmax_sql(name, args, _ZERO["date"])
+            self.kinds[value[1:-1]] = "date"
+            return value
         nodes = []
         for sql in args:
             try:
@@ -2225,9 +2233,12 @@ class _Parser(_Dates):
             typ = annotate_types(node, dialect=self.dialect or None, overwrite_types=False).type
             if typ is None or typ.this not in E.DataType.NUMERIC_TYPES:
                 raise CompileError(f"two-value {name} requires numeric operands of known type")
+        return self._minmax_sql(name, args, "0")
+
+    def _minmax_sql(self, name, args, zero):
         a, b = args
         first, second = ("<", ">") if name == "MIN" else (">", "<")
-        left, right = f"COALESCE({a}, 0)", f"COALESCE({b}, 0)"
+        left, right = f"COALESCE({a}, {zero})", f"COALESCE({b}, {zero})"
         sql = (f"(CASE WHEN {left} {first} {right} THEN {a} "
                f"WHEN {left} {second} {right} THEN {b} ELSE COALESCE({a}, {b}) END)")
         if len(sql) > self._MAX_EXPRESSION_CHARS:
@@ -2292,6 +2303,8 @@ class _Parser(_Dates):
         the expression each value is a condition (`CASE WHEN cond THEN …`), otherwise it is
         compared with the expression (`CASE expr WHEN value THEN …`). With no else the
         result is BLANK, which is SQL's NULL. Inside CALCULATE each part is gated as usual."""
+        if self.error_conds is not None:
+            raise CompileError("The errors in each possible SWITCH branch cannot be determined.")
         self.expect("lparen")
         at = self.i
         args: list[str] = [self.expr()]
@@ -2842,6 +2855,21 @@ class _Parser(_Dates):
                 today = self._today([("func", up), ("lparen", "("), ("rparen", ")")])
                 self.i, self.kinds[today] = end + 1, "date"
                 return str(today)
+        if self._dax and up == "WEEKDAY":
+            values, raw = self._args()
+            if len(values) not in (1, 2) or (len(raw) == 2 and raw[1] not in (
+                    [("num", "1")], [("num", "2")], [("num", "3")])):
+                raise CompileError("WEEKDAY needs a date and a week type written as 1, 2 or 3.")
+            if not self._is_date(values[0]) and values[0] != "NULL":
+                raise CompileError("WEEKDAY needs a value known to be a date.")
+            emit = (self.rules.operator("relative_range") or {}).get("emit") or {}
+            form = (emit.get("weekday_iso") or {}).get(self.dialect)
+            if not form:
+                raise CompileError(f"The day of the week cannot be calculated in {self.dialect}.")
+            iso = form.format(values[0])
+            if len(values) == 1 or values[1] == "1":
+                return f"({_mod(iso, '7', self.dialect)} + 1)"
+            return iso if values[1] == "2" else f"({iso} - 1)"
         if self._dax and up == "CALCULATE":
             out = self._calculate()
             if out is not None:
@@ -3003,11 +3031,15 @@ class _Parser(_Dates):
                             self.take()
                             continue
                         break
-                    if guard and args:
+                    coalesce = self._dax and up == "COALESCE" and outer_conds is not None and bool(args)
+                    if (guard or coalesce) and args:
                         self.error_conds = branch
                     args.append(self.expr())
                     self.error_conds = outer_conds
-                    if guard and args[:-1]:
+                    if coalesce:
+                        test = " AND ".join(f"({value}) IS NULL" for value in args[:-1])
+                        outer_conds.extend(f"(({test}) AND {c})" for c in branch)
+                    elif guard and args[:-1]:
                         test = _apply({"template": guard, "extra_args_ok": True}, args[:1],
                                       name)
                         outer_conds.extend(f"(({test}) AND {c})" for c in branch)
@@ -3021,6 +3053,9 @@ class _Parser(_Dates):
             self.foreign_ok = was
         if self._dax and up in ("ABS", "SQRT", "LN", "LOG", "LOG10", "INT", "DIVIDE", "POWER", "SIGN", "ROUND", "DATE"):
             args = [self._number_operand(a) if self._blank_kind(a) == "bool" else a for a in args]
+        if self._dax and up == "SELECTEDVALUE" and raw and self._is_text_column(raw[0]) and not self.ctx.source_compared:
+            emit = {**emit, "template": emit["template"].replace("COUNT(DISTINCT {0})",
+                                                                 f"COUNT(DISTINCT {self._text_key('{0}')})")}
         if emit.get("variadic"):
             args = [", ".join(args)]
         _check_literal_args(emit, name, self.language, raw)
@@ -3082,11 +3117,6 @@ class _Parser(_Dates):
         if self._dax and up == "DATE" and args:
             # A two-digit year is windowed as DAX's DATE windows it (`dax_year`).
             args = [dax_year_sql(args[0]), *args[1:]]
-        by_dialect = emit.get("dialect_templates") or {}
-        if by_dialect and str(self.dialect or "").lower() in by_dialect:
-            # The same function spelled per dialect (date arithmetic is not portable); a
-            # dialect the row does not list is refused by the row's `dialects`.
-            emit = {**emit, "template": by_dialect[str(self.dialect).lower()]}
         part_form = _part_template(emit, self.dialect, raw)
         if part_form:
             # The part is read to choose the form, so a form need not place it; every other
@@ -4076,7 +4106,8 @@ class _Parser(_Dates):
                 blank = f"CASE WHEN ({self.row_filter}) AND {self.alias}.{col} IS NULL"
             else:
                 blank = f"CASE WHEN {x} IS NULL"
-            return (f"(COUNT(DISTINCT {x}) + MAX({blank} THEN 1 ELSE 0 END) = 1)")
+            key = self._text_key(x) if self._is_text_column(args[0]) and not self.ctx.source_compared else x
+            return (f"(COUNT(DISTINCT {key}) + MAX({blank} THEN 1 ELSE 0 END) = 1)")
         # A filter on another column of the column's own table narrows its values (a
         # membership test, read on the table's rows; text as the model compares it).
         where = self._dimension_filters(up, table)
@@ -4085,7 +4116,10 @@ class _Parser(_Dates):
         phys = next((v for k, v in (self.home[0] if self.home else {}).items()
                      if _bare(v) == _bare(table)), table)
         cond = ("\n WHERE " + " AND ".join(where)) if where else ""
-        return (f"((SELECT COUNT(DISTINCT h.{col}) + MAX(CASE WHEN h.{col} IS NULL THEN 1 "
+        key = f"h.{col}"
+        if self._is_text_column(args[0]) and not self.ctx.source_compared:
+            key = self._text_key(key)
+        return (f"((SELECT COUNT(DISTINCT {key}) + MAX(CASE WHEN h.{col} IS NULL THEN 1 "
                 f"ELSE 0 END) FROM {phys} h{cond}) = 1)")
 
     def _dimension_filters(self, up: str, table: str) -> list[str]:
@@ -4178,7 +4212,10 @@ class _Parser(_Dates):
                      if _bare(v) == _bare(table)), table)
         wc = self.ctx.renames.get((_bare(table), col), col)
         cond = ("\n WHERE " + " AND ".join(where)) if where else ""
-        return (f"(SELECT CASE WHEN COUNT(DISTINCT h.{wc}) + MAX(CASE WHEN h.{wc} IS NULL "
+        key = f"h.{_legal(wc)}"
+        if self._is_text_column(args[0]) and not self.ctx.source_compared:
+            key = self._text_key(key)
+        return (f"(SELECT CASE WHEN COUNT(DISTINCT {key}) + MAX(CASE WHEN h.{wc} IS NULL "
                 f"THEN 1 ELSE 0 END) = 1 THEN MIN(h.{wc}) ELSE {alt} END FROM {phys} h{cond})")
 
     def _countrows(self) -> str:
@@ -4293,14 +4330,16 @@ class _Parser(_Dates):
             gates.append(f"({value}) IS NOT NULL")
         # Keep filtering separate from the ranked value: FILTER removes a row entirely,
         # whereas a BLANK iterator expression still occupies one rank.
-        population = f"LIST({value} ORDER BY {value} NULLS FIRST)"
+        order = f"COALESCE({value}, 0), {value} NULLS FIRST" if iterator else f"{value} NULLS FIRST"
+        population = f"LIST({value} ORDER BY {order})"
         if gates:
             population += " FILTER (WHERE " + " AND ".join(f"({g})" for g in gates) + ")"
         rank = (f"{fraction} * (n + 1)" if exclusive else f"1 + {fraction} * (n - 1)")
         sql = ("(SELECT CASE WHEN n IS NULL OR n = 0 THEN NULL "
                "WHEN r < 1 OR r > n THEN ERROR('percentile rank outside population') "
                "WHEN r = FLOOR(r) THEN lo "
-               "ELSE COALESCE(lo, 0) + (r - FLOOR(r)) * (hi - COALESCE(lo, 0)) END "
+               "WHEN hi IS NULL AND lo IS NULL THEN NULL ELSE COALESCE(lo, 0) + "
+               "(r - FLOOR(r)) * (COALESCE(hi, 0) - COALESCE(lo, 0)) END "
                "FROM (SELECT n, r, CAST(vals[CAST(FLOOR(r) AS BIGINT)] AS DOUBLE) AS lo, "
                "CAST(vals[CAST(CEIL(r) AS BIGINT)] AS DOUBLE) AS hi "
                f"FROM (SELECT vals, n, {rank} AS r FROM (SELECT vals, LEN(vals) AS n "

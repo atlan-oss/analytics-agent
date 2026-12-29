@@ -223,12 +223,37 @@ def _source_columns(model) -> dict[tuple[str, str], str]:
             and r["SourceColumn"].strip()}
 
 
+def _date_table_columns(model):
+    try:
+        tables = model.tmschema_tables
+        columns = model.tmschema_columns
+    except (AttributeError, KeyError):
+        return {}
+    if not {"Name", "DataCategory"} <= set(getattr(tables, "columns", ())):
+        return {}
+    marked = {}
+    for _, table in tables.iterrows():
+        name = table["Name"]
+        if str(table["DataCategory"]).lower() != "time":
+            marked[name] = None
+        elif {"TableName", "Name", "IsKey"} <= set(getattr(columns, "columns", ())):
+            keys = columns.loc[(columns["TableName"] == name) & (columns["IsKey"] == 1), "Name"]
+            if len(keys) == 1:
+                marked[name] = keys.iloc[0]
+    return marked
+
+
 def _tables(model) -> tuple[list[dict], list[str]]:
     params = _text_parameters(model)
     sources = _source_columns(model)
-    pq = {}
+    marks = _date_table_columns(model)
+    pq, parts = {}, {}
     if model.power_query is not None:
-        pq = {r["TableName"]: r["Expression"] for _, r in model.power_query.iterrows()}
+        for _, row in model.power_query.iterrows():
+            name, expression = row["TableName"], row["Expression"]
+            if isinstance(expression, str) and expression.strip():
+                parts[name] = parts.get(name, 0) + 1
+                pq.setdefault(name, expression)
 
     calc: dict[tuple[str, str], str] = {}
     if model.dax_columns is not None:
@@ -259,7 +284,10 @@ def _tables(model) -> tuple[list[dict], list[str]]:
                 col["formula_language"] = "dax"
             cols.append(col)
         entry: dict[str, Any] = {"name": tname, "columns": cols}
+        if tname in marks:
+            entry["date_table_column"] = marks[tname]
         if tname in pq:
+            entry["_partitions"] = parts[tname]
             # The SHARED miner, so a target this names from a .pbix is the same target it
             # names from the identical expression in a TMDL partition.
             entry["source_lineage"] = _resolve_object_param(

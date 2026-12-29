@@ -486,12 +486,12 @@ class FilterContext(unittest.TestCase):
         names = {p[1] for p in shop.PRODUCTS}
         self.assertEqual(set(got['names|products']), {(c,n,len(names)) for _, n,c,_ in shop.PRODUCTS if c == 'Gear'})
 
-    def test_selected_table_uses_its_own_selections(self):
-        f = 'CALCULATE(COUNTROWS(ALLSELECTED(Customers)),CROSSFILTER(Orders[Customer ID],Customers[Customer ID],BOTH))'
-        with patch.object(FormulaCompiler, 'compile_unit', in_context):
-            got = shop.Answers().answers({'size': (f, None)}, {'paid': (None, [('Orders','Status','in',['Paid'])])})
-        listed = {c[0] for c in shop.CUSTOMERS}
-        self.assertEqual(got['size|paid'], [(len(listed) + int(any(o.customer not in listed for o in shop.ORDERS)),)])
+    def test_allselected_with_a_selection_across_a_two_way_relationship(self):
+        for target in ("Customers", "Customers[Customer ID]"):
+            f = f'CALCULATE(COUNTROWS(ALLSELECTED({target})),CROSSFILTER(Orders[Customer ID],Customers[Customer ID],BOTH))'
+            with patch.object(FormulaCompiler, 'compile_unit', in_context):
+                got = shop.Answers().answers({'size': (f, None)}, {'paid': (None, [('Orders','Status','in',['Paid'])])})
+            self.assertIn("filters in both directions", got['size|paid'])
 
     def test_selected_table_and_table_variable_keep_page_filters(self):
         forms = {'selected': ('COUNTROWS(ALLSELECTED(Products))', None),

@@ -139,6 +139,23 @@ class _NativeModel:
         return self._cols
 
 
+def test_calendar_mark_is_known_only_when_the_file_records_it():
+    model = _NativeModel()
+    assert "date_table_column" not in pbix._tables(model)[0][0]
+    model.tmschema_tables = pd.DataFrame([{"Name": "orders", "DataCategory": "Time"}])
+    model._cols["IsKey"] = [1, 0]
+    assert pbix._tables(model)[0][0]["date_table_column"] == "Region"
+    model.tmschema_tables["DataCategory"] = None
+    assert pbix._tables(model)[0][0]["date_table_column"] is None
+
+
+def test_several_saved_partition_queries_are_refused():
+    model = _NativeModel()
+    model.power_query = pd.concat([model.power_query, model.power_query], ignore_index=True)
+    entry = pbix._tables(model)[0][0]
+    assert "several parts" in entry["source_lineage"]["refusal"]
+
+
 def test_a_column_renamed_in_the_model_is_read_by_its_source_column():
     """The outer query must name what the native query returns, not the model's caption."""
     (orders,) = mquery.attach_native_statements(pbix._tables(_NativeModel())[0])

@@ -352,6 +352,18 @@ assert cannot_reach({'measures': measures}, [unit]) == {('sales', 'M40'): {('Oth
             found[title] = {group: round(value, 6) for group, value in got} if len(got[0]) == 2 else round(got[0][0], 6)
         return found
 
+    def test_a_tile_says_how_the_dashboard_drew_it(self):
+        """So that a page can show it the same way again."""
+        for source, vendor, expected in (
+                (lambda folder: template(folder / 'report.pbit'), 'powerbi',
+                 {'Gross margin': 'card', 'Gross margin by job': 'clusteredBarChart', 'Rework cost by crew member': 'clusteredColumnChart'}),
+                (lambda folder: FIXTURES / 'tableau/box-office-pulse.twb', 'tableau', {'Gross Sales by Month': 'Line'})):
+            with self.subTest(vendor), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / 'in').mkdir()
+                read = self.read(Path(folder) / 'run', source(Path(folder) / 'in'), vendor)
+                drawn = {tile['title']: tile.get('visual') for tile in read['tiles']}
+                self.assertEqual(expected, {title: drawn[title] for title in expected})
+
     def test_a_power_bi_template(self):
         tables = {name: rows(name) for name in ('crew', 'material_orders', 'projects', 'work_logs')}
         with closing(database('site', tables)) as con:

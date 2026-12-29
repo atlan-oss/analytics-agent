@@ -128,14 +128,14 @@ def render(title, tiles, breakdown):
         bars, y = [], 0
         for r in rows:
             v = r['value'] if isinstance(r['value'], (int, float)) and not isinstance(r['value'], bool) else 0
-            # Coordinates are geometry only: the bar's length, never a number shown.
+            # Coordinates are geometry only: the bar's length, never a number shown. An amount is right of its bar, a loss too.
             width = abs(v) / top * (230 if neg else 460)
             x = (240 + (0 if v >= 0 else -width)) if neg else 0
             bars.append('<g transform="translate(0 %d)"><text class="lab" x="0" y="14">%s</text>'
                         '<rect class="%s" x="%.1f" y="2" width="%.1f" height="16" rx="3"/>'
                         '<text class="num" x="%.1f" y="14">%s</text></g>' % (
                             y, e(str(r['label'])), 'bar neg' if v < 0 else 'bar', 200 + x, width,
-                            200 + x + width + 6 if v >= 0 else 200 + x - 6, e(r['shown'])))
+                            200 + x + width + 6, e(r['shown'])))
             y += 24
         table = ''.join('<tr><td>%s</td><td class="r">%s</td></tr>' % (e(str(r['label'])), e(r['shown'])) for r in rows)
         section = ('<section><h2>%s</h2><svg viewBox="0 0 760 %d" role="img" aria-label="%s">%s</svg>'

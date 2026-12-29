@@ -3,6 +3,7 @@
 from the metric cards itself; every earlier Codex dashboard step did the same in /tmp or `.atlan-analytics/`. Now
 `PROJECT dashboard-page` runs each metric's statement, the one breakdown the request names, and writes the page."""
 import json
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -130,6 +131,15 @@ class DashboardPage(unittest.TestCase):
             self.assertIn(shown, page)
         self.assertNotIn('<script', page)   # self-contained: nothing loads or computes in the browser
         self.assertEqual(out['url'], (self.work / 'yard-dashboard.html').as_uri())
+
+    def test_an_amount_never_lies_on_its_bar(self):
+        # A loss was printed over its own red bar, in the demo's gross margin by job.
+        self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+        page = (self.work / 'yard-dashboard.html').read_text(encoding='utf-8')
+        rows = re.findall(r'<rect class="(bar(?: neg)?)" x="([\d.]+)" y="2" width="([\d.]+)".*?<text class="num" x="([\d.]+)"', page)
+        self.assertEqual(sorted(kind for kind, *_ in rows), ['bar', 'bar', 'bar neg'])
+        for kind, x, width, amount in rows:
+            self.assertGreaterEqual(float(amount), float(x) + float(width) + 5.9, kind)
 
     def test_the_page_goes_in_the_working_folder_never_the_run(self):
         out = self.build({'file': 'yard-dashboard.html'})

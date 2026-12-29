@@ -43,6 +43,8 @@ class WindowsPortabilityTests(unittest.TestCase):
     def test_tracked_text_io_names_its_encoding(self):
         engine = 'src'
         allowed = {
+            (f'{engine}/metrics_agent/bootstrap/runtime_check.py',
+             'package.read_text'): 'importlib.metadata always reads UTF-8',
             (f'{engine}/metrics_agent/plugs/readers/pbit.py',
              'archive.open(info)'): 'ZipFile reads a binary member',
             (f'{engine}/metrics_agent/plugs/readers/pbix.py',

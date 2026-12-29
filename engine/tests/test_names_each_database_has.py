@@ -53,7 +53,7 @@ HAS = {database: set(f"{EVERYWHERE} {WINDOWS} {own}".split()) for database, own 
         GETDATE GREATEST LEAST LEFT LEN LOG LOG10 MONTH NCHAR POWER REGEXP_LIKE REGEXP_REPLACE REGEXP_SUBSTR RIGHT SPACE STDEV STDEVP
         STRING_SPLIT SUBSTRING SYSDATETIME SYSDATETIMEOFFSET SYSUTCDATETIME TIMEFROMPARTS TRY_CONVERT VAR VARP YEAR""",
     # www.sqlite.org/lang_corefunc.html, lang_mathfunc, lang_datefunc, lang_aggfunc
-    "sqlite": "CEIL CHAR DATE DATETIME INSTR JULIANDAY LENGTH LN NTH_VALUE POWER PRINTF STRFTIME SUBSTR UNICODE",
+    "sqlite": "CEIL CHAR DATE DATETIME INSTR LENGTH LN NTH_VALUE POWER PRINTF STRFTIME SUBSTR UNICODE",
 }.items()}
 TYPES = {database: set(own.split()) for database, own in {
     "snowflake": "BIGINT DATE DECIMAL DOUBLE INTEGER TIME TIMESTAMP TIMESTAMP_NTZ VARCHAR",
@@ -296,7 +296,7 @@ class NamesEachDatabaseHas(unittest.TestCase):
                 ("SUM(LEN([txt]))", "tableau-calc", "tsql", "(LEN(t.txt + '.') - 1)"),
                 ("MAX(MID([txt], 2))", "tableau-calc", "tsql", "SUBSTRING(t.txt, 2, LEN(t.txt + '.'))"),
                 ("MAX([d] - 2)", "tableau-calc", "tsql", "DATEADD(DAY, -(2), t.d)"),
-                ("SUM([d] - [e])", "tableau-calc", "sqlite", "(JULIANDAY(t.d) - JULIANDAY(t.e))"),
+                ("SUM([d] - [e])", "tableau-calc", "sqlite", "((CAST(STRFTIME('%s', t.d) AS REAL) - CAST(STRFTIME('%s', t.e) AS REAL)) / 86400)"),
                 ("SUM(IF [d] > #2024-01-05# THEN [a] END)", "tableau-calc", "sqlite", "t.d > DATE('2024-01-05')")):
             with self.subTest(formula, database=dialect):
                 self.assertIn(expected, compiled(formula, language, dialect))

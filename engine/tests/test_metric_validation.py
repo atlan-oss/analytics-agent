@@ -85,7 +85,7 @@ class MetricValidation(unittest.TestCase):
             self.assertEqual(db.execute(f'SELECT {formula} FROM {source}').fetchall(), [(100,)])
             self.assertIsNone(checks.sum_over_output('SUM(missing)', 'SELECT sales FROM accounts', 'duckdb'))
 
-    def _x1(self, metric):
+    def _x1(self, *metrics):
         """Run X1's ingest on one answer over a statement whose derived table keeps a date
         window and a status filter, and return the refusal text, or '' when it is accepted."""
         from types import SimpleNamespace
@@ -126,7 +126,7 @@ class MetricValidation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'answer.json').write_text(json.dumps({'statements': [
-                {'vq_id': 'window', 'verdict': 'metrics', 'metrics': [{**base, **metric}]}]}))
+                {'vq_id': 'window', 'verdict': 'metrics', 'metrics': [{**base, **metric} for metric in metrics]}]}))
             try:
                 x1_propose.body(Context(root))
             except SystemExit as refused:
@@ -141,6 +141,12 @@ class MetricValidation(unittest.TestCase):
         self.assertIn('date literal', self._x1({'mandatory_filters': [status, window]}))
         self.assertIn('Put it in `optional_filters`', self._x1({'mandatory_filters': [status]}))
         self.assertIn('leaves out the source filter status', self._x1({'optional_filters': [window]}))
+
+    def test_x1_checks_every_metric_of_a_statement_the_same_way(self):
+        kept = {'mandatory_filters': ["status = 'complete'"], 'optional_filters': ["sales_month BETWEEN '2025-01-01' AND '2025-11-30'"]}
+        invented = {**kept, 'name': 'Another Rate', 'expression': 'AVG(profit)'}
+        self.assertIn("metric 1 expression 'AVG(profit)' does not appear", self._x1(kept, invented))
+        self.assertIn("metric 0 expression 'AVG(profit)' does not appear", self._x1(invented, kept))
 
     def test_source_aliases_are_visible_only_in_their_own_scope(self):
         bracketed = '(a acc JOIN b u ON acc.id = u.id)'

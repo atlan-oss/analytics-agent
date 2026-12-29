@@ -319,14 +319,14 @@ def _ingest(ctx: stage.Ctx) -> None:
                             f"expression calls no {head}(): {expr[:50]!r}. If the value was "
                             f"aggregated upstream, the aggregation is 'custom'.")
                 held = " ".join(str(x) for x in (m.get("mandatory_filters") or [])).lower()
-                offered = " ".join(str(x) for x in (m.get("optional_filters") or [])).lower()
+                optional = " ".join(str(x) for x in (m.get("optional_filters") or [])).lower()
                 for f in (known[vq].get("filters") or []):
                     col = str(f.get("column") or "")
                     if not f.get("in_source") or not col:
                         continue
                     named = rf"(?<![\w]){re.escape(col.lower())}(?![\w])"
                     if _card_sql.DATE_LITERAL.search(str(f.get("value") or "")):
-                        if not re.search(named, offered):
+                        if not re.search(named, optional):
                             problems.append(
                                 f"{path.name}: {vq} metric {i} leaves out the source date window "
                                 f"{col} {f.get('op')} {f.get('value')}: it limits the rows the "

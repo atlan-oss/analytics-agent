@@ -29,12 +29,18 @@ def _from(definition):
     return frm
 
 
+def _filters(definition):
+    """The metric's own conditions. One that holds an OR gets brackets, or the next AND would bind to half of it."""
+    found = [str(f).strip() for f in definition.get('mandatory_filters') or [] if str(f).strip()]
+    return ['(%s)' % f if re.search(r'\bOR\b', f, re.I) else f for f in found]
+
+
 def tile_sql(definition):
     formula = str(definition.get('formula') or '').strip()
     frm = _from(definition)
     if not formula or not frm:
         return ''
-    filters = [str(f).strip() for f in definition.get('mandatory_filters') or [] if str(f).strip()]
+    filters = _filters(definition)
     return 'SELECT %s AS "value"\nFROM %s' % (formula, frm) + ('\nWHERE ' + '\n  AND '.join(filters) if filters else '')
 
 
@@ -50,7 +56,7 @@ def breakdown_sql(definition, dimension, order):
                             'dimension.' % (dimension['name'], dimension['required_join']))
         if not re.search(r'\bJOIN\s+%s\b' % re.escape(found['to']), frm, re.I):
             join = '\nLEFT JOIN %s ON %s' % (found['to'], found['sql'])
-    filters = [str(f).strip() for f in definition.get('mandatory_filters') or [] if str(f).strip()]
+    filters = _filters(definition)
     return ('SELECT %s AS "label", %s AS "value"\nFROM %s%s' % (dimension['sql'], formula, frm, join)
             + ('\nWHERE ' + '\n  AND '.join(filters) if filters else '')
             + '\nGROUP BY 1\nORDER BY 2 %s' % ('ASC' if order == 'asc' else 'DESC'))

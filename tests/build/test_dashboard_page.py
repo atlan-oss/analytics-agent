@@ -77,6 +77,14 @@ class DashboardPage(unittest.TestCase):
         self.assertEqual(out['breakdown']['rows'][0]['label'], 'Shed')
         self.assertEqual(self.ran[-1].count('jobs j'), 1)
 
+    def test_a_filter_with_an_or_stays_one_condition(self):
+        either = json.loads(json.dumps(METRICS))
+        either[0]['definition']['mandatory_filters'] = ["l.entry = 'cost' OR l.entry = 'contract'", 'l.job_id = 1']
+        with mock.patch.dict(globals(), METRICS=either):
+            out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})
+        self.assertEqual(out['tiles'][0]['shown'], '£500')
+        self.assertEqual([(r['label'], r['shown']) for r in out['breakdown']['rows']], [('Shed', '£500')])
+
     def test_a_breakdown_adds_up_to_its_metric(self):
         self.db.execute("INSERT INTO ledger VALUES (9,'cost',-10)")
         out = self.build({'title': 'Yard', 'file': 'yard-dashboard.html', 'breakdown': {'metric': 'Margin', 'by': 'Job'}})

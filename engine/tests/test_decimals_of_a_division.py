@@ -100,6 +100,31 @@ class PowerBI(unittest.TestCase):
                             if of:
                                 self.assertTrue(close(value, formulas[name][1](of)), (value, formulas[name][1](of)))
 
+    def test_a_rounded_tie_goes_up(self):
+        """23 / 40 is 0.575, and just below it as a floating-point number. Power BI rounds the decimal: its recorded answers are 1.01 for ROUND(1.005, 2)
+        and 2.68 for ROUND(2.675, 2). Snowflake's page on ROUND says that a FLOAT may go the other way and a decimal doesn't (read 29 December 2026)."""
+        part = f"DIVIDE({self.DEFECTS},{self.PARTS})"
+        formulas = {"rounded": f"ROUND({part},2)", "average": "ROUND(AVERAGE(Orders[Quantity])/40,2)", "of a measure": "ROUND([part],2)", "part": part}
+        got = ways.translated(formulas, [(f"{name}|{beside}", [name, beside] if beside else name, None, []) for name in formulas for beside in ("", ways.SECOND)], "snowflake")
+        with shop.database(duckdb) as con:
+            for macro in MACROS:
+                con.execute(macro)
+            con.execute("DELETE FROM shop.sales.orders")
+            con.execute(f"INSERT INTO shop.sales.orders (order_id, {', '.join(COLUMNS)}) VALUES (1, 23, 40)")
+            for title, statement in got.items():
+                with self.subTest(title):
+                    self.assertIsInstance(statement, list, statement)
+                    names, rows = ways.ask(con, rounding(statement[0][1]))
+                    self.assertEqual(float(rows[0][names.index(title.split("|")[0].replace(" ", "_"))]), 0.575 if title.startswith("part") else 0.58)
+        for formula in ("ROUND(SUM([q]) / 40, 2)", "ROUND(SUM([q]) / SUM([p]), 2)", "ROUND(AVG([q]) / 40, 2)"):
+            made = bicompile.compile_unit({"unit_id": "u", "warehouse_tables": ["sales"], "group_by": [], "measures": [{"name": "answer", "formula": formula, "formula_language": "tableau-calc"}], "filters": [], "top_n": None, "join_graph": []},
+                                          RULES, "snowflake", columns={"sales": {"q", "p"}})
+            with self.subTest(formula), duckdb.connect() as con:
+                for macro in MACROS:
+                    con.execute(macro)
+                con.execute("CREATE TABLE sales AS SELECT 23 q, 40 p")
+                self.assertEqual(float(con.execute(rounding(made.sql)).fetchone()[0]), 0.58)
+
     def test_just_below_a_whole_number(self):
         """19,999,999 of 10,000,000 is one whole, not two."""
         part = f"DIVIDE({self.DEFECTS},{self.PARTS})"

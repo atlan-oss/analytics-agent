@@ -123,7 +123,7 @@ def test_a_measure_with_no_formula_is_a_named_refusal_not_invalid_sql(rules):
 def test_round_has_a_rule(rules):
     r = B.compile_unit(_unit(measures=[_m("Avg", "ROUND ( AVERAGE ( 'customer_activity'"
                                                "[Requests] ), 1 )")]), rules, "snowflake")
-    assert "ROUND(AVG(CAST(t.requests AS DOUBLE)), 1)" in r.sql
+    assert "ROUND(CAST(AVG(CAST(t.requests AS DOUBLE)) AS DECIMAL(38, 12)), 1)" in r.sql
 
 
 def test_a_physical_table_compiles_exactly_as_before(rules):

@@ -13,6 +13,8 @@ from kit.milestone import chip_marks, due_chip
 # Calls into build: the run's own files, read and written through its modules.
 from project import Project, ProjectError, mine, query_value  # noqa: E402  (mine: the contract a metric is checked against)
 from metric_preview import current_check  # noqa: E402
+from run_facts import RunFacts  # noqa: E402
+import dashboard_totals  # noqa: E402
 from context_state import digest, ordinary  # noqa: E402
 import layout  # noqa: E402
 
@@ -433,11 +435,17 @@ def edit_metric(run, request):
                 'next': f'Run `sql` with the warehouse\'s read-only tool, then send {again} with "result": '
                         'the rows it returned, or {"error": "<the tool\'s message>"}. The new rule counts, and its card '
                         'shows, only once it has run; a failure puts the old rule back.'}
+    computed = _computed(changes)
+    if metric:
+        dashboard_totals.after_edit(run, RunFacts(run.root).engine, 'metric:' + body['name'], prior, computed)
     _mirror_edit(run, kind, body, changes, kept, version)
-    computed = any(c['path'].split('.')[0] not in UNCOMPUTED for c in changes)
     return {**_edit_card(run, kind, body, request, old_text, was, computed), 'status': 'ok', 'name': body['name'],
             'version': version + 1, 'previous': str(kept), 'changed': [c['path'] for c in changes], 'next': DONE,
             'computed': computed, 'checked': [was, _checked(run, kind, body)]}
+
+
+def _computed(changes):
+    return any(c['path'].split('.')[0] not in UNCOMPUTED for c in changes)
 
 
 def fix_in_place(run_dir, name, changes):
@@ -497,6 +505,9 @@ def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
         waiting.unlink()
         why = '; '.join(str(e) for e in record.get('errors') or []) or 'it did not pass'
         raise ProjectError(f'The new rule failed its test on the warehouse, so the old rule stays: {why}')
+    if kind == 'metric':
+        dashboard_totals.after_edit(run, RunFacts(run.root).engine, 'metric:' + body['name'], pending.get('prior_check'),
+                                    _computed(pending['changes']))
     _mirror_edit(run, kind, body, pending['changes'], kept, pending['version'])
     waiting.unlink()
     return {**_edit_card(run, kind, body, pending.get('words') or {}, pending.get('old_text') or {}, pending.get('was')),

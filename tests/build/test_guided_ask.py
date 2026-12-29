@@ -300,6 +300,37 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         self.assertEqual('Sales chart', metrics['Filtered']['tile']['name'])
         self.assertNotIn('dashboard_reason', metrics['Filtered'])
 
+    def edit(self, run, name, formula, env):
+        request = self.root / 'edit.json'
+        self.write(request, {'name': name, 'changes': [{'path': 'formula', 'value': formula}]})
+        return self.cli(ROOT / 'skills/analytics-toolkit/scripts/toolkit.py', 'metrics', 'edit', '--run-dir', run, request, env=env)
+
+    def test_a_rule_changed_on_purpose_may_differ_from_the_dashboard(self):
+        run, _ = self.build()
+        env = self.dashboard(run)
+        args = (PROJECT, '--full', '--run-dir', run)
+        self.cli(*args, 'check-all', env=env)
+        self.assertEqual([3, 30], self.edit(run, 'Sales', 'SUM(amount) * 10', env)['checked'])
+        self.assertTrue(self.cli(*args, 'check-dashboard', '-', data={}, env=env)['done'])
+        checks = json.loads((run / 'context/candidate-checks.json').read_text())
+        self.assertEqual({'status': 'unpaired', 'reason': 'You changed its rule, so it no longer has to match the dashboard.'},
+                         checks['metric:Sales']['dashboard_total'])
+        found = {item['name']: item['check'] for item in self.find()['definitions']}
+        self.assertEqual('passed', found['Sales'])
+        # A second change, and running it again, stay the person's own.
+        self.edit(run, 'Sales', 'SUM(amount) * 100', env)
+        self.assertNotIn('Sales', [f['name'] for f in self.cli(*args, 'check-all', env=env)['failed']])
+
+    def test_a_correction_is_compared_with_the_dashboard_again(self):
+        run, _ = self.build()
+        env = self.dashboard(run)
+        args = (PROJECT, '--full', '--run-dir', run)
+        self.cli(*args, 'check-all', env=env)
+        for formula, status in (('SUM(amount) * 3', 'different'), ('SUM(amount)', 'same')):
+            self.edit(run, 'Changed', formula, env)
+            result = self.cli(*args, 'check-dashboard', '-', data={}, env=env)
+            self.assertEqual(status, result['dashboard_totals']['metric:Changed']['status'])
+
     def test_save_uses_both_dashboard_comparisons_and_keeps_finished_builds(self):
         run, _ = self.build()
         env = self.dashboard(run)

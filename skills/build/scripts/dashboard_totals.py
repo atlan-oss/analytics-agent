@@ -40,6 +40,7 @@ def engine_call(operation, data):
 
 PLAN = 'dashboard-total-plan.json'
 UNAVAILABLE = "Could not plan the dashboard formula check from this build's files."
+CHANGED = 'You changed its rule, so it no longer has to match the dashboard.'
 UNION = '\nUNION ALL\n'
 MOST_SHOWN = 18000   # characters of SQL in one reply: more, and an agent's shell cuts it
 
@@ -66,6 +67,22 @@ def keep(prior, check):
     """A metric that ran again keeps its comparison. One that differed is compared again: the data can be what was corrected."""
     if prior.get('dashboard_total') and not label(prior['dashboard_total']):
         check['dashboard_total'] = prior['dashboard_total']
+
+
+def after_edit(project, engine, key, prior, computed):
+    """A rule that the person changed no longer has to match the dashboard. One that was held back is being corrected, so it
+    is compared again. Without a change to the calculation, the comparison stays."""
+    total = (prior or {}).get('dashboard_total')
+    if not prior or prior.get('errors') or total == {'status': 'unpaired'} or not from_dashboard(engine):
+        return
+    with project.store.lock():
+        path = project.context / 'candidate-checks.json'
+        checks = project.read(path)
+        if computed:
+            checks[key]['dashboard_total'] = {'status': 'unpaired', 'reason': CHANGED}
+        elif total:
+            checks[key]['dashboard_total'] = total
+        project.write(path, checks)
 
 
 def revisions(checks):

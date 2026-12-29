@@ -12,7 +12,7 @@ from kit.job import (ENGINE, back_to_open, call, child_refusal, current_stage, g
 from kit.milestone import chip_marks, due_chip
 # Calls into build: the run's own files, read and written through its modules.
 from project import Project, ProjectError, mine, query_value  # noqa: E402  (mine: the contract a metric is checked against)
-from metric_preview import current_check  # noqa: E402
+import check_record  # noqa: E402
 from run_facts import RunFacts  # noqa: E402
 import dashboard_totals  # noqa: E402
 from context_state import digest, ordinary  # noqa: E402
@@ -402,7 +402,7 @@ def edit_metric(run, request):
     old = body['definition']
     was = _checked(run, kind, body)
     checks = run.context / 'candidate-checks.json'
-    prior = current_check((run.read(checks) if checks.exists() else {}).get(kind + ':' + body['name']), digest(old)) or None
+    prior = (run.read(checks) if checks.exists() else {}).get(kind + ':' + body['name'])
     old_text = {k: body.get(k) for k in ('description', 'display_name') if metric or k in body}
     version = int((old.get('version') if metric else
                    ((old.get('extensions') or {}).get('atlan_analytics') or {}).get('edit_version')) or 1)
@@ -417,9 +417,15 @@ def edit_metric(run, request):
     # find the old rule there.
     kept = _version_file(run, kind, body['name'], version)
     _keep(kept, {**old_text, 'definition': old})
+    computed = _computed(changes)
+    comparison = None
+    if metric:
+        current = check_record.current(prior, digest(old), run.execution_binding())
+        comparison = dashboard_totals.after_edit(RunFacts(run.root).engine, current, computed)
     run.write(path, bodies)
     try:
-        checked = (run.check_metric if metric else run.check_query)({'name': body['name']})
+        request_check = {'name': body['name']}
+        checked = run.check_metric(request_check, comparison=comparison) if metric else run.check_query(request_check)
     except ValueError as error:
         _restore_rule(body, old, old_text)
         run.write(path, bodies)
@@ -429,15 +435,13 @@ def edit_metric(run, request):
         # A warehouse check only names its statement: the change waits for its rows before it counts or shows a card.
         run.write(waiting, {'name': body['name'], 'was': was, 'kept': str(kept), 'old_text': old_text,
                             'version': version, 'changes': changes, 'prior_check': prior,
+                            'comparison': comparison,
                             'words': {k: request[k] for k in CARD_WORDS if request.get(k)}})
         again = "this metric's name again" if metric else '"name": ' + json.dumps('sql_query:' + body['name'])
         return {'status': 'run_on_warehouse', 'name': body['name'], 'version': version + 1, 'sql': checked.get('sql'),
                 'next': f'Run `sql` with the warehouse\'s read-only tool, then send {again} with "result": '
                         'the rows it returned, or {"error": "<the tool\'s message>"}. The new rule counts, and its card '
                         'shows, only once it has run; a failure puts the old rule back.'}
-    computed = _computed(changes)
-    if metric:
-        dashboard_totals.after_edit(run, RunFacts(run.root).engine, 'metric:' + body['name'], prior, computed)
     _mirror_edit(run, kind, body, changes, kept, version)
     return {**_edit_card(run, kind, body, request, old_text, was, computed), 'status': 'ok', 'name': body['name'],
             'version': version + 1, 'previous': str(kept), 'changed': [c['path'] for c in changes], 'next': DONE,
@@ -495,19 +499,25 @@ def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
     if pending.get('name') != body['name']:
         raise ProjectError('No rule change is waiting for its warehouse result: send the change first.')
     kept = _version_file(run, kind, body['name'], int(pending['version']))
-    checked = (run.check_metric if kind == 'metric' else run.check_query)({'name': body['name'], 'result': result})
-    if not (isinstance(checked, dict) and checked.get('passed')):
-        record = current_check(run.read(run.context / 'candidate-checks.json').get(kind + ':' + body['name']),
-                               digest(body['definition']))
+    request = {'name': body['name'], 'result': result}
+    if kind == 'metric':
+        comparison = pending.get('comparison')
+        if 'comparison' not in pending:
+            prior = check_record.current(pending.get('prior_check'), digest(run.read(kept)['definition']),
+                                         run.execution_binding())
+            comparison = dashboard_totals.after_edit(RunFacts(run.root).engine, prior, _computed(pending['changes']))
+        checked = run.check_metric(request, comparison=comparison)
+    else:
+        checked = run.check_query(request)
+    if not (isinstance(checked, dict) and checked.get('execution_passed', checked.get('passed'))):
+        record = check_record.current(run.read(run.context / 'candidate-checks.json').get(kind + ':' + body['name']),
+                                      digest(body['definition']), run.execution_binding())
         _restore_rule(body, run.read(kept)['definition'], pending.get('old_text') or {})
         run.write(path, bodies)
         _restore_check(run, kind + ':' + body['name'], pending.get('prior_check'))
         waiting.unlink()
         why = '; '.join(str(e) for e in record.get('errors') or []) or 'it did not pass'
         raise ProjectError(f'The new rule failed its test on the warehouse, so the old rule stays: {why}')
-    if kind == 'metric':
-        dashboard_totals.after_edit(run, RunFacts(run.root).engine, 'metric:' + body['name'], pending.get('prior_check'),
-                                    _computed(pending['changes']))
     _mirror_edit(run, kind, body, pending['changes'], kept, pending['version'])
     waiting.unlink()
     return {**_edit_card(run, kind, body, pending.get('words') or {}, pending.get('old_text') or {}, pending.get('was')),
@@ -526,9 +536,10 @@ def _checked(run, kind, body):
     """The checked number for the current definition. Recheck locally when an older check kept no value."""
     path = run.context / 'candidate-checks.json'
     name = body['name']
+    binding = run.execution_binding()
     for attempt in (0, 1):
-        check = current_check((run.read(path) if path.exists() else {}).get(kind + ':' + name),
-                              digest(body.get('definition') or {}))
+        check = check_record.current((run.read(path) if path.exists() else {}).get(kind + ':' + name),
+                                     digest(body.get('definition') or {}), binding)
         if kind == 'sql_query' and check.get('errors'):
             check = {}
         rows = (check.get('composition') or {}).get('rows') or []

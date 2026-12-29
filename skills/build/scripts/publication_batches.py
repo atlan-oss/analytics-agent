@@ -15,6 +15,7 @@ from modules.workflow import Authorization
 from modules.metrics.publication import publication_identity
 from modules.metrics.holds import enforce_context
 import context_contracts
+import check_record
 
 
 MAX_ITEMS = 25
@@ -55,7 +56,8 @@ def checked_documents(root):
         writes = {row['source_id'] for row in documents['plan']['metrics']
                   if row.get('ok') and row.get('action') in ('create', 'revise')}
         checks = context_contracts.load_json(root / 'candidate-checks.json', {})
-        if any(body['source_id'] in writes and not context_contracts.metric_executed(body, checks)
+        binding = check_record.execution_binding(state, context_contracts.load_json(root.parent / 'state.json', {}))
+        if any(body['source_id'] in writes and not context_contracts.metric_executed(body, checks, binding)
                for body in documents['metrics']):
             raise ValueError('Run the current metric before publishing it, then run CONTEXT check again.')
     return documents

@@ -81,8 +81,122 @@ class GuidedAsk(unittest.TestCase):
         answer = self.command(entry['next']['argv'], entry['next']['input'])
         self.assertEqual(checked['rows'], answer['rows'])
 
+    def test_built_answer_refuses_a_failed_composition(self):
+        run, _ = self.build()
+        entry, = self.find()['definitions']
+        path = run / 'context/candidate-checks.json'
+        checks = json.loads(path.read_text(encoding='utf-8'))
+        checks['metric:Sales']['composition']['status'] = 'failed'
+        self.write(path, checks)
+        self.assertEqual('held', self.find()['definitions'][0]['check'])
+        self.assertIn('Find it again from Ask.', self.command(entry['next']['argv'], entry['next']['input'], status=2))
+
+    def test_rebinding_hides_checks_until_the_same_source_returns(self):
+        run, _ = self.build()
+        entry, = self.find()['definitions']
+        other = self.root / 'other.sqlite'
+        with closing(sqlite3.connect(other)) as con, con:
+            con.execute('CREATE TABLE orders (amount INTEGER)')
+            con.execute('INSERT INTO orders VALUES (900)')
+        args = (PROJECT, '--run-dir', run)
+        self.cli(*args, 'bind', other, '--schema', 'site')
+        self.assertEqual('not run', self.find()['definitions'][0]['check'])
+        self.assertIn('Find it again from Ask.', self.command(entry['next']['argv'], entry['next']['input'], status=2))
+        plan = subprocess.run([sys.executable, str(PROJECT.with_name('context_contracts.py')), 'check',
+                               '--dir', str(run / 'context')], cwd=self.root, text=True, capture_output=True)
+        self.assertIn('Run the current metric before publishing', plan.stdout)
+        self.cli(*args, 'check')
+        self.cli(*args, 'bind', self.db, '--schema', 'site')
+        self.assertEqual([[3]], self.command(entry['next']['argv'], entry['next']['input'])['rows'])
+
+    def test_warehouse_checks_follow_the_tool_and_dialect(self):
+        run, _ = self.build()
+        args = (PROJECT, '--run-dir', run)
+        self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'read-one')
+        request = {'name': 'Sales'}
+        self.cli(*args, 'check-metric', '-', data=request)
+        self.cli(*args, 'check-metric', '-', data={**request, 'result': {'rows': [[3]]}})
+        self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'read-two')
+        self.assertEqual('not run', self.find()['definitions'][0]['check'])
+        state = run / 'run.json'
+        manifest = json.loads(state.read_text(encoding='utf-8'))
+        manifest.pop('execution')
+        self.write(state, manifest)
+        self.write(run / 'state.json', {'warehouse': {'kind': 'sqlite', 'tool': 'read-one', 'binds': 'none'}})
+        entry, = self.find()['definitions']
+        self.assertEqual('passed', entry['check'])
+        self.assertEqual('execute_in_host', self.command(entry['next']['argv'], entry['next']['input'])['status'])
+
+    def test_warehouse_reply_keeps_the_issued_reference(self):
+        run, _ = self.build()
+        args = (PROJECT, '--run-dir', run)
+        self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'read-sales')
+        request = {'name': 'Sales'}
+        reply = {**request, 'result': {'rows': [[3]]}}
+        path = run / 'context/candidate-checks.json'
+        before = path.read_bytes()
+        self.cli(*args, 'check-metric', '-', data={**request, 'expected_value': 100, 'expected_tolerance': 2})
+        message = self.cli(*args, 'check-metric', '-', data={**reply, 'expected_value': 3}, status=2)
+        self.assertIn('expected_value differs from the issued statement', message)
+        self.assertIn('expected_tolerance differs from the issued statement',
+                      self.cli(*args, 'check-metric', '-', data={**reply, 'expected_tolerance': 3}, status=2))
+        self.assertEqual(before, path.read_bytes())
+        self.assertFalse(self.cli(*args, 'check-metric', '-', data=reply)['passed'])
+        self.cli(*args, 'check-metric', '-', data={**request, 'expected_value': 4, 'expected_tolerance': 2})
+        self.assertTrue(self.cli(*args, 'check-metric', '-', data={**reply, 'expected_value': 4})['passed'])
+        self.cli(*args, 'check-metric', '-', data={**request, 'expected_value': None})
+        self.assertFalse(self.cli(*args, 'check-metric', '-', data={**reply, 'expected_value': 100})['passed'])
+
+    def test_an_unfinished_query_does_not_grade_as_empty(self):
+        result = self.root / 'statement.json'
+        empty = self.root / 'empty.json'
+        self.write(empty, [])
+        manifest = {'schema': {'columns': [{'name': 'sales'}]}}
+        for state in ('PENDING', 'RUNNING', 'SUCCEEDED', 'OTHER', ''):
+            with self.subTest(state=state):
+                self.write(result, {'status': {'state': state}, 'manifest': manifest})
+                grade = self.cli(PROJECT.with_name('analytics_eval.py'), 'grade', '--gold', result, '--agent', empty)
+                self.assertEqual(int(state == 'SUCCEEDED'), grade['grade']['pass'])
+                if state in ('PENDING', 'RUNNING'):
+                    self.assertIn('still running', grade['reason'])
+
+    def test_snowflake_statement_status_is_not_a_result(self):
+        result = self.root / 'statement.json'
+        empty = self.root / 'empty.json'
+        self.write(empty, [])
+        for response in (
+            {'statementStatusUrl': '/api/v2/statements/example'},
+            {'result_set': {'code': '333334', 'data': []}},
+            {'code': '333334', 'data': []},
+        ):
+            with self.subTest(response=response):
+                self.write(result, response)
+                grade = self.cli(PROJECT.with_name('analytics_eval.py'), 'grade', '--gold', empty, '--agent', result)
+                self.assertEqual(0, grade['grade']['exec_ok'])
+                self.assertIn('still running', grade['reason'])
+        self.write(result, {'resultSetMetaData': {'rowType': [{'name': 'sales'}], 'numRows': 0}})
+        grade = self.cli(PROJECT.with_name('analytics_eval.py'), 'grade', '--gold', empty, '--agent', result)
+        self.assertEqual(1, grade['grade']['pass'])
+
+    def test_opening_a_build_updates_only_the_old_readme_instruction(self):
+        run, _ = self.build()
+        readme = run / 'README.md'
+        old = b'load the `analytics-build` skill (in Claude Code, `/analytics-agent:analytics-build`)'
+        current = b'load the `build` skill (in Claude Code, `/analytics-agent:build`)'
+        original = b'Notes\r\n' + old + b'\r\nMore notes\r\n'
+        readme.write_bytes(original)
+        self.cli(PROJECT, '--run-dir', run, 'status')
+        self.assertEqual(original.replace(old, current), readme.read_bytes())
+        stamp = readme.stat().st_mtime_ns
+        self.cli(PROJECT, '--run-dir', run, 'status')
+        self.assertEqual(stamp, readme.stat().st_mtime_ns)
+
     def test_ask_finds_a_legacy_local_build_after_pause_resume_and_sharing(self):
         run, _ = self.build()
+        path = run / 'context/candidate-checks.json'
+        checks = json.loads(path.read_text(encoding='utf-8'))
+        checks['metric:Sales'].pop('source_id', None)
+        self.write(path, checks)
         self.write(run / 'interaction.json', {'version': 1, 'mode': 'local', 'focus': None})
         self.cli(PROJECT, '--run-dir', run, 'journey', 'pause')
         self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
@@ -328,8 +442,11 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         self.cli(*args, 'check-all', env=env)
         for formula, status in (('SUM(amount) * 3', 'different'), ('SUM(amount)', 'same')):
             self.edit(run, 'Changed', formula, env)
+            self.assertEqual('held', next(item['check'] for item in self.find()['definitions'] if item['name'] == 'Changed'))
             result = self.cli(*args, 'check-dashboard', '-', data={}, env=env)
             self.assertEqual(status, result['dashboard_totals']['metric:Changed']['status'])
+        check = json.loads((run / 'context/candidate-checks.json').read_text(encoding='utf-8'))['metric:Changed']
+        self.assertEqual(('example_executed', []), (check['status'], check['errors']))
 
     def test_save_uses_both_dashboard_comparisons_and_keeps_finished_builds(self):
         run, _ = self.build()
@@ -363,7 +480,16 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         path, request = run / 'context/candidate-checks.json', self.root / 'again.json'
         self.write(request, {'name': 'Changed'})
         self.cli(*args, 'check-metric', request, env=env)
-        self.assertNotIn('dashboard_total', json.loads(path.read_text())['metric:Changed'])
+        check = json.loads(path.read_text(encoding='utf-8'))['metric:Changed']
+        self.assertEqual({'status': 'again'}, check.get('dashboard_total'))
+        entry, = [item for item in self.cli(ASK, 'definitions', 'find', 'changed')['definitions'] if item['name'] == 'Changed']
+        self.assertEqual('held', entry['check'])
+        self.assertIn('Compare it again with PROJECT check-dashboard.', entry['reason'])
+        request = {'key': 'metric:Changed', 'definition_hash': check['definition_hash']}
+        self.assertIn('Find it again from Ask.', self.cli(*args, 'built-answer', '-', data=request, status=2, env=env))
+        plan = subprocess.run([sys.executable, str(PROJECT.with_name('context_contracts.py')), 'check',
+                               '--dir', str(run / 'context')], cwd=self.root, text=True, capture_output=True)
+        self.assertIn('Compare it again with PROJECT check-dashboard.', plan.stdout)
         self.assertIn('PROJECT check-dashboard -', self.cli(*args, 'question', 'save', status=2))
         self.cli(PROJECT, '--run-dir', run, 'check-dashboard', '-', data={}, env=env)
         again = json.loads(path.read_text())['metric:Changed']
@@ -458,6 +584,56 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         checks = json.loads((run / 'context/candidate-checks.json').read_text())
         self.assertEqual("can't be compared", checks['metric:Sales 10']['dashboard_total']['status'])
         self.assertEqual(29, sum(c.get('dashboard_total', {}).get('status') == 'same' for c in checks.values()))
+
+    def test_a_warehouse_dashboard_hold_survives_retries_and_unavailable_results(self):
+        run, _ = self.build()
+        env = self.dashboard(run)
+        args = (PROJECT, '--full', '--run-dir', run)
+        self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'test-query')
+        request = {'name': 'Changed'}
+
+        def run_check(value):
+            self.cli(*args, 'check-metric', '-', data=request, env=env)
+            return self.cli(*args, 'check-metric', '-', data={**request, 'result': {'rows': [[value]]}}, env=env)
+
+        def compare(data):
+            return self.cli(*args, 'check-dashboard', '-', data=data, env=env)
+
+        def reply(value):
+            plan = compare({})
+            self.assertEqual(plan['plan_id'], compare({})['plan_id'])
+            return compare({'plan_id': plan['plan_id'], 'results': {'1': value}})
+
+        def found():
+            return self.cli(ASK, 'definitions', 'find', 'changed')['definitions'][0]
+
+        run_check(6)
+        self.assertEqual('different', reply({'rows': [['m1', 6, 3]]})['dashboard_totals']['metric:Changed']['status'])
+        self.assertFalse(run_check(6)['passed'])
+        self.assertEqual('held', found()['check'])
+        reply({'error': 'Comparison query failed'})
+        self.assertIn('query failed', found()['reason'])
+        self.assertFalse(run_check(3)['passed'])
+        reply({'rows': [['m1', 3, 3]]})
+        self.assertEqual('passed', found()['check'])
+
+    def test_a_warehouse_retry_rejects_the_previous_comparison_plan(self):
+        run, _ = self.build()
+        env = self.dashboard(run)
+        args = (PROJECT, '--full', '--run-dir', run)
+        self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'test-query')
+        request = {'name': 'Changed'}
+        previous = None
+        for value, expected in ((6, 'different'), (3, 'same')):
+            self.cli(*args, 'check-metric', '-', data=request, env=env)
+            self.cli(*args, 'check-metric', '-', data={**request, 'result': {'rows': [[value]]}}, env=env)
+            plan = self.cli(*args, 'check-dashboard', '-', data={}, env=env)
+            if previous:
+                stale = self.cli(*args, 'check-dashboard', '-', data=previous, status=2, env=env)
+                self.assertIn('Use the current plan_id', stale)
+            previous = {'plan_id': plan['plan_id'], 'results': {'1': {'rows': [['m1', value, 3]]}}}
+            result = self.cli(*args, 'check-dashboard', '-', data=previous, env=env)
+            self.assertEqual(expected, result['dashboard_totals']['metric:Changed']['status'])
 
     def test_ask_skips_a_build_root_it_cannot_list(self):
         self.build(store='.atlan-metrics')

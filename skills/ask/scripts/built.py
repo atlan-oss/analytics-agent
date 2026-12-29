@@ -8,7 +8,6 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[3]
 PROJECT = PLUGIN / "skills/build/scripts/project.py"
-PASSED = {"executed", "example_executed"}
 
 
 def read(path, kind):
@@ -33,6 +32,14 @@ def card_statement():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.canonical_statement
+
+
+@lru_cache(maxsize=1)
+def check_records():
+    spec = importlib.util.spec_from_file_location("check_record", PROJECT.with_name("check_record.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def definitions(project, only_reads):
@@ -61,11 +68,13 @@ def definitions(project, only_reads):
                     stamp = (run / "run.json").stat().st_mtime_ns
                 except OSError:
                     continue
-                runs.append((stamp, run, local, saved))
-    for _, run, local, saved in sorted(runs, key=lambda row: row[:2], reverse=True):
+                runs.append((stamp, run, local, saved, record))
+    for _, run, local, saved, record in sorted(runs, key=lambda row: row[:2], reverse=True):
         context = run / "context"
         checks = read(context / "candidate-checks.json", dict)
         holds = read(context / "publication-holds.json", dict)
+        records = check_records()
+        binding = records.execution_binding(record, read(run / "state.json", dict))
         for kind, group in (("metric", "metrics"), ("sql_query", "queries")):
             entries = [entry for entry in read(context / (group + ".json"), list)
                        if isinstance(entry, dict) and isinstance(entry.get("name"), str)]
@@ -77,7 +86,6 @@ def definitions(project, only_reads):
                 definition = entry.get("definition")
                 if not isinstance(definition, dict):
                     continue
-                check = checks.get(key)
                 try:
                     digest = revision(definition)
                     sql = card_statement()(definition) if kind == "metric" else definition.get("sql", "")
@@ -86,11 +94,9 @@ def definitions(project, only_reads):
                 item = {"name": entry.get("display_name") or name, "kind": kind, "build": run.name,
                         "meaning": entry.get("description") or definition.get("question") or name}
                 issue = held.pop(name, None)
-                if not isinstance(check, dict) or check.get("definition_hash") != digest:
-                    check = {}
+                check = records.current(checks.get(key), digest, binding)
                 untested = not check or check.get("status") == "schema_checked" and not check.get("errors")
-                if not untested and (check.get("status") not in PASSED or check.get("errors")
-                      or (check.get("composition") or {}).get("status", "executed") != "executed"):
+                if not untested and not records.passed(check):
                     issue = issue or "; ".join(map(str, check.get("errors") or [])) or "The check did not pass."
                 if not local and (kind, name, digest) not in saved:
                     issue = issue or "This checked definition was not saved in this build's Trident workspace."

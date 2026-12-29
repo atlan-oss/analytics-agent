@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from urllib.parse import urlsplit
@@ -28,6 +29,34 @@ class Page(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.addCleanup(stop_pages, self.root)
+
+    def test_page_start_waits_for_the_shared_file_lock(self):
+        from dashboard_runtime.trident.core import _lock, _unlock
+
+        view = self.root / 'view'
+        view.mkdir()
+        held = view / '.page.lock.held'
+        held.touch()
+        trying, entered = threading.Event(), threading.Event()
+
+        def start():
+            trying.set()
+            with side_page._one_at_a_time(self.root):
+                entered.set()
+
+        with (view / '.page.lock').open('a', encoding='utf-8') as handle:
+            _lock(handle)
+            with mock.patch.object(side_page, 'fcntl', None, create=True), mock.patch.object(side_page.time, 'sleep'):
+                worker = threading.Thread(target=start, daemon=True)
+                worker.start()
+                try:
+                    self.assertTrue(trying.wait(2))
+                    self.assertFalse(entered.wait(0.2))
+                finally:
+                    _unlock(handle)
+                    worker.join(2)
+        self.assertTrue(entered.is_set())
+        self.assertTrue(held.is_file())
 
     def get(self, url, host=None):
         parts = urlsplit(url)

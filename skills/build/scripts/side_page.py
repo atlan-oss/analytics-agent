@@ -21,13 +21,11 @@ import tempfile
 import threading
 import time
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
 from urllib.parse import urlsplit
 import http.client
 
+import check_record
+from dashboard_runtime.trident.core import _lock, _unlock
 from run_facts import RunFacts, clip, count, first_question, number, read_json, sentence
 
 PAGE = Path(__file__).with_name('side_page.html')
@@ -152,8 +150,7 @@ def _verdicts(f):
     for key, entry in f.current_checks.items():
         if isinstance(entry, dict) and entry.get('status') != 'schema_checked':
             comp = entry.get('composition') if isinstance(entry.get('composition'), dict) else {}
-            ok = (not entry.get('errors') and entry.get('status') in ('executed', 'example_executed')
-                  and comp.get('status', 'executed') == 'executed')
+            ok = check_record.passed(entry)
             out[key] = {'ok': ok, 'dashboard_total': entry.get('dashboard_total') or {},
                         'rows': comp.get('rows') if isinstance(comp.get('rows'), list) else [],
                         'why': _cut((entry.get('errors') or [''])[0], 200)}
@@ -883,28 +880,12 @@ def _one_at_a_time(run):
     """One start of the run's page at a time, so two helper calls at once never start two servers."""
     lock = Path(run) / 'view' / '.page.lock'
     lock.parent.mkdir(parents=True, exist_ok=True)
-    if not fcntl:
-        # No file locks here: a lock file made exclusively, waited for, and taken over when it is stale.
-        for _ in range(200):
-            try:
-                os.close(os.open(str(lock) + '.held', os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-                break
-            except FileExistsError:
-                held = Path(str(lock) + '.held')
-                if held.is_file() and time.time() - held.stat().st_mtime > 30:
-                    held.unlink(missing_ok=True)
-                time.sleep(0.05)
-        try:
-            yield
-        finally:
-            Path(str(lock) + '.held').unlink(missing_ok=True)
-        return
     with open(lock, 'a', encoding='utf-8') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        _lock(handle)
         try:
             yield
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            _unlock(handle)
 
 
 def _spawn(args, key):

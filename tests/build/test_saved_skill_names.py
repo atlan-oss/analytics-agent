@@ -4,12 +4,43 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLKIT = ROOT / 'skills/analytics-toolkit/scripts/toolkit.py'
 
 
 class SavedSkillNames(unittest.TestCase):
+    def test_a_stale_demo_job_cannot_overwrite_progress(self):
+        with patch.object(sys, 'path', [str(TOOLKIT.parent), *sys.path]), tempfile.TemporaryDirectory() as folder:
+            from kit.job import FlowError, load_job, save_job
+
+            saved = Path(folder) / '.atlan-analytics/demo-job.json'
+            saved.parent.mkdir()
+            saved.write_text(json.dumps({'name': 'demo', 'flow': str(ROOT / 'skills/demo/flow.json'),
+                                         'picks': {}, 'answers': []}), encoding='utf-8')
+            first, stale = load_job(folder), load_job(folder)
+            first['answers'].append('First question')
+            save_job(folder, first)
+            first['answers'].append('Second question')
+            save_job(folder, first)
+            stale['answers'].append('Stale question')
+            with self.assertRaisesRegex(FlowError, 'This demo went on in another chat'):
+                save_job(folder, stale)
+            self.assertEqual(['First question', 'Second question'], load_job(folder)['answers'])
+
+    def test_a_demo_job_replaces_the_file_after_a_complete_write(self):
+        with patch.object(sys, 'path', [str(TOOLKIT.parent), *sys.path]), tempfile.TemporaryDirectory() as folder:
+            from kit.job import save_job
+
+            saved = Path(folder) / '.atlan-analytics/demo-job.json'
+            save_job(folder, {'name': 'demo', 'answers': ['First question']})
+            previous = saved.read_bytes()
+            with patch('os.replace', side_effect=OSError('interrupted replacement')):
+                with self.assertRaisesRegex(OSError, 'interrupted replacement'):
+                    save_job(folder, {'name': 'demo', 'revision': 1, 'answers': ['Second question']})
+            self.assertEqual(previous, saved.read_bytes())
+
     def test_a_saved_demo_opens_resumes_and_records_an_answer(self):
         for previous in ('checkout', 'retired-plugin'):
             with self.subTest(previous=previous), tempfile.TemporaryDirectory() as folder:

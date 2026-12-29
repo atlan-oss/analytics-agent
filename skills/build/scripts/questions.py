@@ -221,7 +221,7 @@ def save(run, widget=False, data=None, engine_dir=None):
         return _dashboard_save(run, f, widget, data, engine_dir)
     demo = _demo(run, data)
     c = f.context
-    _require_dashboard_check(f, c)
+    _require_dashboard_check(f)
     # A warehouse's checks run with its own tool, each verdict recorded as it returns: until every one is, the agent adds
     # the line of results it holds.
     by_tool = bool(c) and not f.checks_here and not f.checks_over
@@ -246,8 +246,8 @@ def save(run, widget=False, data=None, engine_dir=None):
             'shown': [] if widget else ['build', 'context'], 'results': by_tool}
 
 
-def _require_dashboard_check(f, c):
-    if c and c['metrics_checked'] + c['queries_checked'] == c['total'] and f.dashboard_check_due:
+def _require_dashboard_check(f):
+    if f.dashboard_check_due:
         raise ValueError('Run `PROJECT check-dashboard -` before asking where to save.')
 
 
@@ -257,7 +257,7 @@ def _dashboard_save(run, f, widget, data, engine_dir):
     import side_page
     c = f.context
     skipped = f.interaction.get('checks') == 'skip'
-    _require_dashboard_check(f, c)
+    _require_dashboard_check(f)
     by_tool = bool(c) and not f.checks_here and not f.checks_over
     if not (skipped or by_tool or f.checks_over):
         raise ValueError('Ask where the context lives once the checks have run, or once the person chose to skip them '

@@ -8,8 +8,8 @@ import sys
 sys.dont_write_bytecode = True
 
 from context_state import digest
+import check_record
 import local_data
-from metric_preview import current_check
 
 
 def engine_call(operation, data):
@@ -41,6 +41,7 @@ def engine_call(operation, data):
 PLAN = 'dashboard-total-plan.json'
 UNAVAILABLE = "Could not plan the dashboard formula check from this build's files."
 CHANGED = 'You changed its rule, so it no longer has to match the dashboard.'
+AGAIN = 'It gave another number than the dashboard. Compare it again with PROJECT check-dashboard.'
 UNION = '\nUNION ALL\n'
 MOST_SHOWN = 18000   # characters of SQL in one reply: more, and an agent's shell cuts it
 
@@ -52,41 +53,49 @@ class RequestError(ValueError):
 def label(result):
     if result.get('status') == 'different':
         return "Differs from the dashboard's own formula: %s here, %s there" % (result['metric'], result['dashboard'])
+    if result.get('status') == 'again':
+        return AGAIN
+    if result.get('status') == "can't be compared":
+        return result.get('reason', '')
     return ''
 
 
 def record(check, result):
+    run_status = check.pop('dashboard_run_status', None)
+    if run_status:
+        old_reason = label(check['dashboard_total'])
+        check['errors'] = [error for error in check['errors'] if error != old_reason]
+        if not check['errors']:
+            check['status'] = run_status
     check['dashboard_total'] = result
-    if error := label(result):
+    status = result['status']
+    if status in ('different', 'again') or run_status and status == "can't be compared":
+        error = label(result)
         if error not in check['errors']:
             check['errors'].append(error)
+        check['dashboard_run_status'] = check['status']
         check['status'] = 'held'
 
 
-def keep(prior, check):
-    """A metric that ran again keeps its comparison. One that differed is compared again: the data can be what was corrected."""
-    if prior.get('dashboard_total') and not label(prior['dashboard_total']):
-        check['dashboard_total'] = prior['dashboard_total']
+def retry_total(prior):
+    total = prior.get('dashboard_total') or {}
+    if total.get('status') in ('different', 'again') or prior.get('dashboard_run_status'):
+        return {'status': 'again'}
+    return total
 
 
-def after_edit(project, engine, key, prior, computed):
-    """A rule that the person changed no longer has to match the dashboard. One that was held back is being corrected, so it
-    is compared again. Without a change to the calculation, the comparison stays."""
-    total = (prior or {}).get('dashboard_total')
+def after_edit(engine, prior, computed):
+    total = retry_total(prior)
+    if total.get('status') == 'again':
+        return total
     if not prior or prior.get('errors') or total == {'status': 'unpaired'} or not from_dashboard(engine):
-        return
-    with project.store.lock():
-        path = project.context / 'candidate-checks.json'
-        checks = project.read(path)
-        if computed:
-            checks[key]['dashboard_total'] = {'status': 'unpaired', 'reason': CHANGED}
-        elif total:
-            checks[key]['dashboard_total'] = total
-        project.write(path, checks)
+        return None
+    return {'status': 'unpaired', 'reason': CHANGED} if computed else total
 
 
 def revisions(checks):
-    return {key: check.get('definition_hash') for key, check in checks.items()
+    return {key: [check.get('definition_hash'), check['query_id']] if check.get('query_id') else check.get('definition_hash')
+            for key, check in checks.items()
             if key.startswith('metric:') and isinstance(check, dict) and check.get('status') != 'schema_checked'}
 
 
@@ -103,8 +112,8 @@ def from_dashboard(engine):
 
 
 def waiting(check):
-    """Whether a metric ran and has no comparison yet, not even the reason why it can't have one."""
-    return check.get('status') in ('executed', 'example_executed') and not check.get('dashboard_total')
+    total = check.get('dashboard_total') or {}
+    return total.get('status') == 'again' or check_record.passed(check) and not total
 
 
 def pairs_for(items, engine, compose):
@@ -165,7 +174,7 @@ def warehouse_rows(result, group):
     return pairs if pairs.keys() == set(group) else {}
 
 
-def warehouse(project, request, plan, outcomes):
+def warehouse(project, request, plan, outcomes, binding):
     queries = plan['queries']
     plan_id = digest(plan)
     results = request.get('results', {})
@@ -197,7 +206,7 @@ def warehouse(project, request, plan, outcomes):
 
     for group in retry:
         try:
-            statement = project.warehouse_sql({'sql': UNION.join(queries[ident]['sql'] for ident in group)})
+            statement = project.warehouse_sql({'sql': UNION.join(queries[ident]['sql'] for ident in group)}, execution=binding)
         except ValueError:
             statement = {}
         if statement.get('status') == 'execute_in_host':
@@ -211,10 +220,11 @@ def warehouse(project, request, plan, outcomes):
     return {key: statement for key, (_, statement) in statements.items()}
 
 
-def compare(project, request, engine, compose, candidates):
+def compare(project, request, engine, compose, candidates, state):
     path, plan_path = (project.context / name for name in ('candidate-checks.json', PLAN))
-    items = {item['key']: item for item in candidates if from_dashboard(engine) and item['kind'] == 'metric' and waiting(item['check'])}
-    state = project.execution_binding()
+    dashboard = from_dashboard(engine)
+    items = {item['key']: item for item in candidates if item['kind'] == 'metric' and waiting(item['check'])
+             and (dashboard or (item['check'].get('dashboard_total') or {}).get('status') == 'again')}
     binding = digest(state)
     current = revisions({item['key']: item['check'] for item in candidates if item['check']})
     statements, outcomes = {}, {}
@@ -231,7 +241,7 @@ def compare(project, request, engine, compose, candidates):
                     queries[ident] = {'key': key, 'sql': sql}
                 plan = {'revisions': current, 'binding': binding, 'queries': queries,
                         'groups': group_sql({ident: query['sql'] for ident, query in queries.items()})}
-            statements = warehouse(project, request, plan, outcomes)
+            statements = warehouse(project, request, plan, outcomes, state)
             project.write(plan_path, plan)
         else:
             pairs, outcomes = pairs_for(items, engine, compose)
@@ -249,8 +259,11 @@ def compare(project, request, engine, compose, candidates):
     if outcomes:
         with project.store.lock():
             checks = project.read(path) if path.exists() else {}
+            latest = project.execution_binding()
             outcomes = {key: result for key, result in outcomes.items()
-                        if current_check(checks.get(key), items[key]['definition_hash'])}
+                        if check_record.source_id(latest) == check_record.source_id(state)
+                        and (check := check_record.current(checks.get(key), items[key]['definition_hash'], latest))
+                        and check.get('query_id') == items[key]['check'].get('query_id') and waiting(check)}
             for key, result in outcomes.items():
                 record(checks[key], result)
             if outcomes:

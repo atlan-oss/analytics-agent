@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 from kit.flow import FlowError, entry, holds, fill, load_flow
 
@@ -16,6 +17,7 @@ BUILD = SKILLS / 'build' / 'scripts'
 sys.path.insert(0, str(BUILD))
 sys.path.insert(0, str(SKILLS.parent))
 import locked_runtime  # noqa: E402
+from dashboard_runtime.trident.core import _lock, _unlock  # noqa: E402
 # A call into metrics-generation: its metrics engine, whose runtime the run is set up with.
 ENGINE = SKILLS / 'metrics-generation' / 'scripts' / 'analytics_agent.py'
 # The file in a sample's folder that names it: the job reads the picked sample's facts from it.
@@ -91,21 +93,44 @@ def job_path(folder, name):
 def save_job(folder, job):
     # The job names the command that runs this toolkit, so another skill's results in this folder can name it too: a
     # skill reaches another by name and command, never by its path (check's ACC and CHECK results carried none).
-    job['toolkit'] = TOOLKIT
     p = job_path(folder, job['name'])
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({k: v for k, v in job.items() if not k.startswith('_')}, indent=1), encoding='utf-8')
+    with p.with_suffix('.lock').open('a', encoding='utf-8') as lock:
+        _lock(lock)
+        try:
+            revision = (_read_job(p) or {}).get('revision', 0)
+            if job.get('revision', 0) != revision:
+                raise FlowError('This demo went on in another chat. Look at `job state` first.')
+            updated = {'toolkit': TOOLKIT, 'revision': revision + 1}
+            record = {**{k: v for k, v in job.items() if not k.startswith('_')}, **updated}
+            fd, name = tempfile.mkstemp(dir=p.parent, prefix='.pending-')
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as out:
+                    json.dump(record, out, indent=1)
+                os.replace(name, p)
+            finally:
+                Path(name).unlink(missing_ok=True)
+            job.update(updated)
+        finally:
+            _unlock(lock)
+
+
+def _read_job(path):
+    try:
+        return json.loads(path.read_bytes().decode('utf-8'))
+    except FileNotFoundError:
+        return None
 
 
 def load_job(folder):
     """The one job in this folder, its flow loaded."""
     found = sorted(jobs_dir(folder).glob('*-job.json')) if jobs_dir(folder).is_dir() else []
-    found = [p for p in found if 'flow' in json.loads(p.read_text(encoding='utf-8'))]
-    if not found:
+    jobs = {p.name: record for p in found if isinstance(record := _read_job(p), dict) and 'flow' in record}
+    if not jobs:
         raise FlowError("No job here yet. Start it with your skill's flow: job start --flow <skill-dir>/flow.json.")
-    if len(found) > 1:
-        raise FlowError(f'More than one job in this folder: {", ".join(p.name for p in found)}. Work in one folder per job.')
-    job = json.loads(found[0].read_text(encoding='utf-8'))
+    if len(jobs) > 1:
+        raise FlowError(f'More than one job in this folder: {", ".join(jobs)}. Work in one folder per job.')
+    job, = jobs.values()
     for key, name in (('flow', 'flow.json'), ('samples', 'assets')):
         path = job.get(key)
         if path and Path(path).parts[-3:] == ('skills', 'analytics-demo', name):
@@ -118,7 +143,7 @@ def load_job(folder):
 def start(folder, flow_path, samples=None):
     flow = load_flow(flow_path)
     p = job_path(folder, flow['job'])
-    job = json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
+    job = _read_job(p)
     if job is None:
         job = adopt(folder, flow) or {'picks': {}, 'answers': []}
     job.update(name=flow['job'], flow=str(Path(flow_path).expanduser().resolve()))

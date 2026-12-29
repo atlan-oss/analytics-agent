@@ -205,6 +205,14 @@ def normalize_result(obj) -> dict:
     return res
 
 
+QUERY_RUNNING = "The query is still running. Fetch its result first."
+
+
+def _snowflake_pending(result):
+    return not isinstance(result.get("resultSetMetaData"), dict) and (
+        bool(result.get("statementStatusUrl")) or str(result.get("code")) == "333334")
+
+
 def _normalize_result(obj) -> dict:
     if isinstance(obj, str):
         try:
@@ -217,8 +225,10 @@ def _normalize_result(obj) -> dict:
         if "result_file" in obj and "rows" not in obj:
             return {"error": "The result contains a file reference. Supply the query rows inline."}
         status = obj.get("status") if isinstance(obj.get("status"), dict) else {}
-        if status.get("state") in ("FAILED", "CANCELED", "CLOSED"):
-            return {"error": str(status.get("error") or status["state"])[:500]}
+        if "state" in status and status["state"] != "SUCCEEDED":
+            if status["state"] in ("PENDING", "RUNNING"):
+                return {"error": QUERY_RUNNING}
+            return {"error": str(status.get("error") or status["state"] or "The warehouse did not report a successful query.")[:500]}
         manifest = obj.get("manifest") if isinstance(obj.get("manifest"), dict) else None
         if manifest is not None:  # a Databricks SQL statement execution response
             schema = manifest.get("schema") or {}
@@ -232,6 +242,8 @@ def _normalize_result(obj) -> dict:
         # resultSetMetaData.rowType and rows as arrays under data (absent when no row came back),
         # inside result_set or at the top. More than one partition means more rows to fetch.
         sf = obj.get("result_set") if isinstance(obj.get("result_set"), dict) else obj
+        if _snowflake_pending(sf):
+            return {"error": QUERY_RUNNING}
         meta = sf.get("resultSetMetaData") if isinstance(sf.get("resultSetMetaData"), dict) else None
         if meta is not None and isinstance(meta.get("rowType"), list):
             data = sf.get("data") if isinstance(sf.get("data"), list) else []
@@ -471,6 +483,10 @@ def saved_query_result(data):
         status = data.get("status")
         if isinstance(status, dict) and status.get("state") in ("FAILED", "CANCELED", "CLOSED"):
             return {"error": f"The warehouse returned {status['state']}."}
+        if isinstance(status, dict) and "state" in status and status["state"] != "SUCCEEDED":
+            return normalize_result(data)
+        if _snowflake_pending(data):
+            return {"error": QUERY_RUNNING}
         if "message" in data:
             raise Blocked("The file must contain the query result itself.")
         if "columns" in data or "column_names" in data:

@@ -12,8 +12,8 @@ from pathlib import Path
 import re
 
 import context_contracts as contracts
+import check_record
 from context_state import digest
-from metric_preview import current_check
 from shown import agrees, as_number
 
 CURRENCY = {'GBP': '£', 'USD': '$', 'EUR': '€'}
@@ -292,14 +292,6 @@ def _verdict(entry):
     """Whether an item's check has given its verdict. The structural pass marks every item `schema_checked` before
     anything runs."""
     return isinstance(entry, dict) and entry.get('status') != 'schema_checked'
-
-
-def _passed(entry):
-    if not isinstance(entry, dict):
-        return False
-    comp = entry.get('composition') if isinstance(entry.get('composition'), dict) else {}
-    return (not entry.get('errors') and entry.get('status') in ('executed', 'example_executed')
-            and comp.get('status', 'executed') == 'executed')
 
 
 def _share_unit(unit, formula):
@@ -617,10 +609,11 @@ class RunFacts:
         checks = self.file('context', 'candidate-checks.json')
         current = {}
         if checks:
+            binding = check_record.execution_binding(self.file('run.json'), self.file('state.json'))
             for kind, file in (('metric', 'metrics.json'), ('sql_query', 'queries.json')):
                 for name, revision in self.definitions(file)[1].items():
                     key = kind + ':' + name
-                    if check := current_check(checks.get(key), revision):
+                    if check := check_record.current(checks.get(key), revision, binding):
                         current[key] = check
         return current
 
@@ -642,7 +635,7 @@ class RunFacts:
             values = comp.get('rows') if isinstance(comp.get('rows'), list) and comp.get('rows') else [[None]]
             values = [v if isinstance(v, list) else [v] for v in values]
             unit = self.unit_of(m)
-            ok = bool(entry) and _passed(entry)
+            ok = check_record.passed(entry)
             derived = (d.get('provenance') or {}).get('derived_from') if isinstance(d.get('provenance'), dict) else []
             rows.append({'name': sentence(m.get('display_name') or m['name']), 'ok': ok,
                          'origin': 'tile' if any(from_dashboard(x) for x in derived or []) else 'queries',
@@ -654,7 +647,7 @@ class RunFacts:
                 rows[-1]['tile'] = tile
         rows.sort(key=lambda r: r['origin'] != 'tile')
         metrics_ran = sum(r['ok'] for r in rows)
-        queries_ran = sum(_passed(checks.get('sql_query:' + q['name']) or {}) for q in queries)
+        queries_ran = sum(check_record.passed(checks.get('sql_query:' + q['name'])) for q in queries)
         metrics_checked = sum(_verdict(checks.get('metric:' + m['name'])) for m in metrics)
         queries_checked = sum(_verdict(checks.get('sql_query:' + q['name'])) for q in queries)
         # One check fact for every place that counts: what passed, and what needs a look (did not pass, for any reason),
@@ -672,10 +665,12 @@ class RunFacts:
     def dashboard_check_due(self):
         from dashboard_totals import from_dashboard, waiting
 
-        if self.past_checks or self.interaction.get('checks') == 'skip':
-            return False
-        return from_dashboard(self.engine) and any(
-            waiting(check) for key, check in self.current_checks.items() if key.startswith('metric:'))
+        pending = [check for key, check in self.current_checks.items() if key.startswith('metric:') and waiting(check)]
+        if any((check.get('dashboard_total') or {}).get('status') == 'again' for check in pending):
+            return True
+        c = self.context
+        return (bool(pending) and bool(c) and c['metrics_checked'] + c['queries_checked'] == c['total']
+                and not self.past_checks and self.interaction.get('checks') != 'skip' and from_dashboard(self.engine))
 
     @property
     def checks_over(self):

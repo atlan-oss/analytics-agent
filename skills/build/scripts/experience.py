@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 
+import check_record
 from context_state import digest, ordinary
 from analytics_eval import pii_reason
 
@@ -153,6 +154,7 @@ def _holds(reader):
 
 def _context_items(reader, state):
     checks = _dict(reader.read('context/candidate-checks.json', {}))
+    binding = check_record.execution_binding(state, reader.read('state.json', {}))
     coverage = _rows(_dict(reader.read('context/plan.json', {})).get('coverage', []))
     publication = _dict(state.get('publication'))
     receipts = {}
@@ -178,12 +180,12 @@ def _context_items(reader, state):
                 raise ValueError('Presentation requires uniquely named candidate definitions.')
             seen.add((kind, name))
             revision = digest(definition)
-            check = _dict(checks.get(kind + ':' + name))
+            check = check_record.current(checks.get(kind + ':' + name), revision, binding)
             status = 'draft'
-            if check.get('definition_hash') == revision and isinstance(check.get('status'), str) and check['status'] in LABELS:
+            if isinstance(check.get('status'), str) and check['status'] in LABELS:
                 # A local check is not a publication receipt.
                 status = check['status'] if check['status'] != 'released' else 'draft'
-            execution = status if status in ('executed', 'example_executed') else 'not_recorded'
+            execution = status if check_record.passed(check) else 'not_recorded'
             review = definition.get('review_status', 'not_recorded')
             if review not in ('verified', 'reviewed', 'needs_review', 'unreviewed', 'rejected'):
                 review = 'not_recorded'
@@ -192,7 +194,7 @@ def _context_items(reader, state):
                 status = 'released'
             held_reason = None
             if ((kind, name) in held_names or (kind, _text(body.get('source_id'))) in held_ids
-                    or (check.get('definition_hash') == revision and check.get('status') == 'held')):
+                    or check.get('status') == 'held'):
                 status = 'held'
                 held_reason = next((r['reason'] for r in holds if r['reason'] and (
                     (r['kind'], r['name']) == (kind, name) or (r['kind'], r['source_id']) == (kind, _text(body.get('source_id'))))), None) \

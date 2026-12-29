@@ -2,6 +2,7 @@
 import html
 import json
 import re
+import check_record
 from context_state import digest
 
 
@@ -39,14 +40,13 @@ STATUS_LABELS = {'draft': 'Draft', 'schema_checked': 'Schema checked; execution 
                  'held': 'Held', 'released': 'Released in Atlan'}
 
 
-def current_check(check, revision):
-    return check if isinstance(check, dict) and check.get('definition_hash') == revision else {}
-
-
-def candidates(run):
+def candidates(run, binding=None):
     checks_path = run.context / 'candidate-checks.json'
     checks = run.read(checks_path) if checks_path.exists() else {}
-    publication = run.manifest().get('publication', {}) if run.path.exists() else {}
+    manifest = run.manifest() if run.path.exists() else {}
+    publication = manifest.get('publication', {})
+    if binding is None and manifest:
+        binding = run.execution_binding(manifest)
     released = {(a['kind'], a['name'], a['definition_hash']) for a in publication.get('artifacts', [])}
     result = []
     for kind, file in (('metric', 'metrics.json'), ('sql_query', 'queries.json')):
@@ -58,7 +58,7 @@ def candidates(run):
             definition = body.get('definition', {})
             key = kind + ':' + body.get('name', '')
             revision = digest(definition)
-            check = current_check(checks.get(key), revision)
+            check = check_record.current(checks.get(key), revision, binding)
             status = check['status'] if check else 'draft'
             if (kind, body.get('name'), revision) in released:
                 status = 'released'

@@ -113,6 +113,8 @@ _TEXT_FN = re.compile(r"(?i)^(UPPER|LOWER|TRIM|LTRIM|RTRIM|REPLACE|SUBSTR|SUBSTR
 # Where one date without a time minus another keeps the plain SQL: a whole number of days, by the database's own
 # documentation. With a time on either side it is an interval, not a number. Databricks documents an interval for both.
 _WHOLE_DAYS = frozenset({"snowflake", "duckdb", "postgres", "redshift"})
+# Where a number of days can be added to a date without a time, by the database's own documentation.
+_DATE_PLUS_DAYS = frozenset({"snowflake", "duckdb", "postgres", "redshift", "bigquery"})
 
 
 def _balanced(s: str) -> bool:
@@ -590,16 +592,28 @@ class _Parser(_Dates):
             sql = form.format(a=left, b=right)
             self.kinds[sql] = "num"
             return sql
-        date, days, kind = (left, right, kinds[0]) if a else (right, left, kinds[1])
-        if a != b and (a or op == "+") and (self.dialect == "tsql" or self.dialect == "bigquery" and kind != "date"):
-            shift = (((self.rules.operator("relative_range", self.dialect) or {}).get("emit") or {}).get("shift") or {}).get(self.dialect)
-            if shift and (re.fullmatch(r"\d+", days) or self._row_number_type(days) in ("int64", "integer")):
-                sql = shift.replace("{p}", "DAY").replace("{n}", f"-({days})" if op == "-" else days).replace("{d}", date)
-                self.kinds[sql] = "date"
-                return sql
-        if self.dialect == "sqlite":
-            raise CompileError("SQLite has no form for a date with days added or taken off")
-        return None
+        if a == b or not (a or op == "+"):
+            if self.dialect == "sqlite":
+                raise CompileError("SQLite adds and subtracts dates as numbers")
+            return None
+        date, days, tokens = (left, right, sides[0][1]) if a else (right, left, sides[1][1])
+        kind = self._moment_kind(tokens)
+        if kind == "date" and self.dialect in _DATE_PLUS_DAYS and not re.fullmatch(r"\d*\.\d+", days):
+            return None
+        if not (re.fullmatch(r"\d+", days) or self._row_number_type(days) in ("int64", "integer")):
+            if kind != "date" and self.dialect == "tsql":
+                return None
+            raise CompileError("a number is added to a date or taken off, and it isn't known to be a whole "
+                               "number of days")
+        emit = (self.rules.function(self.language, "DATEADD", self.dialect) or {}).get("emit") or {}
+        form = (_part_template(emit, self.dialect, [[("str", "'day'")]], kind)
+                or (emit.get("dialect_templates") or {}).get(str(self.dialect).lower()) or emit.get("template"))
+        if not form:
+            return None
+        sql = _apply({"template": form, "extra_args_ok": True},
+                     ["'DAY'", f"-({days})" if op == "-" else days, date], "DATEADD")
+        self.kinds[sql] = "date"
+        return sql
 
     def _date_sum(self, terms: list[tuple[str, str]]) -> str:
         """Dates and days added and subtracted. DAX counts a date in days from 30 December 1899,
@@ -2696,6 +2710,14 @@ class _Parser(_Dates):
         return (f"({out} IN __LODSET{n}__ OR ({out} IS NULL AND "
                 f"(SELECT COUNT(*) FROM __LODSET{n}__ z WHERE z.k IS NULL) > 0))")
 
+    def _moment_kind(self, toks) -> str | None:
+        """`_branch_kind`, with a date cut to a day or more as one without a time: midnight is all it holds."""
+        kind = self._branch_kind(toks)
+        if kind and toks[0][0] == "func" and toks[0][1].upper() == "DATETRUNC" and _call_args(toks, 1)[0] == len(toks) - 1 \
+                and _part_literal(_split_top(toks[2:-1]), 0) not in ("hour", "minute", "second"):
+            return "date"
+        return kind
+
     def _branch_kind(self, toks, depth: int = 0) -> str | None:
         """`_value_kind` of a calculation that picks one of several values (IF, CASE, IIF, IFNULL): 'date' or
         'datetime' when each of them is one, 'datetime' when any has a time."""
@@ -2754,6 +2776,8 @@ class _Parser(_Dates):
                 return "date"
             if up in ("DATEADD", "MIN", "MAX", "ATTR", "IFNULL", "ZN"):
                 first = _split_top(toks[2:-1])
+                if up == "DATEADD" and _part_literal(first, 0) in ("hour", "minute", "second"):
+                    return "datetime"
                 return self._value_kind(first[-1] if up == "DATEADD" else first[0], depth + 1) \
                     if first else None
             return None
@@ -2838,9 +2862,11 @@ class _Parser(_Dates):
                 str(self.dialect or "").lower()) or "CAST({0} AS VARCHAR)"
             return as_text.replace("{0}", n)
         forms = ((rule.get("emit") or {}).get("parts") or {}).get(str(self.dialect or "").lower()) or {}
+        if part in ("hour", "minute", "second"):
+            raise CompileError(f"DATENAME('{part}'): Tableau's help doesn't say whether it writes 3 or 03")
         if part not in forms:
             raise CompileError(f"DATENAME('{part}') has no form for the {self.dialect or '?'} "
-                               f"dialect")
+                               f"dialect" + (", which has no names of months or weekdays" if forms else ""))
         self.used.append("engine.tableau_datename")
         return forms[part].replace("{d}", date)
 
@@ -3010,6 +3036,18 @@ class _Parser(_Dates):
             return self._week_number("monday" if part == "iso-week" else start, date)
         if self._tableau and up == "DATEDIFF" and nxt == "week":
             return self._datediff_week()
+        if self._tableau and up == "WEEK":
+            self._function_rule("WEEK")
+            _, args = _call_args(self.t, self.i)
+            start = args[1] if len(args) == 2 else []
+            self.i += 1
+            date = self.expr()
+            if start:
+                self.i += 2
+                if start[0][0] != "str":
+                    raise CompileError("a start of week is a literal")
+            self.expect("rparen")
+            return self._week_number(start[0][1][1:-1].lower() if start else None, date)
         if self._tableau and up == "DATENAME":
             return self._datename()
         if self._tableau and up == "STR":
@@ -3205,11 +3243,13 @@ class _Parser(_Dates):
         if self._dax and up == "DATE" and args:
             # A two-digit year is windowed as DAX's DATE windows it (`dax_year`).
             args = [dax_year_sql(args[0]), *args[1:]]
-        part_form = _part_template(emit, self.dialect, raw)
+        at = emit.get("kind_arg")
+        kind = self._moment_kind(raw[at]) if at is not None and at < len(raw) and self._tableau else None
+        part_form = _part_template(emit, self.dialect, raw, kind)
         if part_form:
             # The part is read to choose the form, so a form need not place it; every other
             # argument it must place.
-            placed = {int(i) for i in re.findall(r"\{(\d+)(?:!word)?\}", part_form)}
+            placed = {int(i) for i in re.findall(r"\{(\d+)(?:!word|!upper)?\}", part_form)}
             rest = set(range(len(args))) - {int(emit["part_arg"])}
             if not rest <= placed:
                 raise CompileError(f"the {self.dialect} form of {up} for this part places "
@@ -4511,6 +4551,7 @@ from .expressions import (  # noqa: E402
     _lod_refusal,
     _map_aggregates,
     _no_form_reason,
+    _part_literal,
     _part_template,
     _reads_rows,
     _scalar_list,

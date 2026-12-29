@@ -128,7 +128,7 @@ TABLEAU = {
     "tableau.makedate": "MAKEDATE(2024, 2, 29)",
     "tableau.maketime": "MAKETIME(13, 5, 9)",
     "tableau.makedatetime": "MAKEDATETIME([d], MAKETIME(13, 5, 9))",
-    "tableau.isdate": "ISDATE([txt])",
+    "tableau.isdate": "IIF(ISDATE([txt]), 1, 0)",
     "tableau.dateparse": "DATEPARSE('yyyy-MM-dd', [txt])",
     "tableau.split": "SPLIT([txt], '-', -2)",
     "tableau.regexp_match": "IIF(REGEXP_MATCH([txt], 'a\\d'), 1, 0)",

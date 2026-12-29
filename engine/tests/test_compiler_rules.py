@@ -32,9 +32,12 @@ def _pattern(template: str, args: list[str]) -> str:
     gate (`{gate}`) is empty and the gated argument (`{g0}`) is the argument itself."""
     template = template.replace("{gate}", "").replace("{g0}", "{0}")
     out, pos = [], 0
-    for m in re.finditer(r"\{(\d+)\}", template):
+    for m in re.finditer(r"\{(\d+)(!word|!upper)?\}", template):
         out.append(re.escape(template[pos:m.start()]))
-        out.append(re.escape(args[int(m.group(1))]) if args else r".+?")
+        arg = args and args[int(m.group(1))]
+        if arg and m.group(2):
+            arg = arg.strip("'").upper() if m.group(2) == "!upper" else arg.strip("'")
+        out.append(re.escape(arg) if args else r".+?")
         pos = m.end()
     out.append(re.escape(template[pos:]))
     return "".join(out)
@@ -110,6 +113,8 @@ _SPECIAL = {
 # Rows the engine applies in its own way (a part or a format read from a literal, an
 # operator, a dialect other than duckdb): the formula and a fragment of the SQL it gives.
 _ENGINE_ROWS = {
+    # A week counts from its first day, which the reader writes into the call.
+    "tableau.week": ("WEEK([d], 'sunday')", "duckdb", "DAYOFYEAR(t.d)"),
     "tableau.datename": ("DATENAME('month', [a])", "duckdb", "STRFTIME(t.a, '%B')"),
     "tableau.dateparse": ("DATEPARSE('yyyy-MM-dd', [a])", "duckdb", "TRY_STRPTIME(t.a, '%Y-%m-%d')"),
     "tableau.proper": ("PROPER([a])", "snowflake", "INITCAP(t.a)"),

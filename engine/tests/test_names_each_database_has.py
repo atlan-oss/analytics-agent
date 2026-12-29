@@ -51,9 +51,9 @@ HAS = {database: set(f"{EVERYWHERE} {WINDOWS} {own}".split()) for database, own 
     # learn.microsoft.com/en-us/sql/t-sql/functions/functions
     "tsql": """ASCII CEILING CHARINDEX CONVERT DATEADD DATEDIFF DATEDIFF_BIG DATEFROMPARTS DATENAME DATEPART DATETRUNC DAY EOMONTH GENERATE_SERIES
         GETDATE GREATEST LEAST LEFT LEN LOG LOG10 MONTH NCHAR POWER REGEXP_LIKE REGEXP_REPLACE REGEXP_SUBSTR RIGHT SPACE STDEV STDEVP
-        STRING_SPLIT SUBSTRING SYSDATETIME SYSDATETIMEOFFSET SYSUTCDATETIME TIMEFROMPARTS TRY_CONVERT VAR VARP YEAR""",
+        STRING_SPLIT SUBSTRING SYSDATETIME SYSDATETIMEOFFSET SYSUTCDATETIME TIMEFROMPARTS TRY_CAST TRY_CONVERT VAR VARP YEAR""",
     # www.sqlite.org/lang_corefunc.html, lang_mathfunc, lang_datefunc, lang_aggfunc
-    "sqlite": "CEIL CHAR DATE DATETIME INSTR LENGTH LN NTH_VALUE POWER PRINTF STRFTIME SUBSTR UNICODE",
+    "sqlite": "CEIL CHAR DATE DATETIME INSTR JULIANDAY LENGTH LN NTH_VALUE POWER PRINTF STRFTIME SUBSTR TIME UNICODE",
 }.items()}
 TYPES = {database: set(own.split()) for database, own in {
     "snowflake": "BIGINT DATE DECIMAL DOUBLE INTEGER TIME TIMESTAMP TIMESTAMP_NTZ VARCHAR",
@@ -203,7 +203,7 @@ def texts(value, dialect, at=()):
             if key in ("raises", "untranslatable", "zone_names") or dialect in (value.get(own.get(key)) or {}):
                 continue
             parts = (value.get("part_templates") or {}).get(dialect)
-            if key == "template" and parts and set(parts) >= {p for each in (value.get("literal_values") or value["keyword_values"]).values() for p in each}:
+            if key == "template" and parts and {p.split(" of a ")[0] for p in parts} >= {p for each in (value.get("literal_values") or value["keyword_values"]).values() for p in each}:
                 continue
             yield from texts(item, dialect, (*at, key))
 
@@ -300,12 +300,6 @@ class NamesEachDatabaseHas(unittest.TestCase):
                 ("SUM(IF [d] > #2024-01-05# THEN [a] END)", "tableau-calc", "sqlite", "t.d > DATE('2024-01-05')")):
             with self.subTest(formula, database=dialect):
                 self.assertIn(expected, compiled(formula, language, dialect))
-
-    def test_days_added_to_a_date_on_sqlite(self):
-        got = bicompile.compile_unit(unit({"formula": "MAX([d] + 1)", "formula_language": "tableau-calc"}), TABLE, "sqlite",
-                                     columns=COLUMNS, types=KINDS, table_of={"orders": "orders"})
-        self.assertFalse(got.sql)
-        self.assertIn("days added", got.reason)
 
     def test_no_form_is_refused_by_name(self):
         for measure in ({"formula": "STDEV([a])", "formula_language": "tableau-calc"},

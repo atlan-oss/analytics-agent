@@ -540,16 +540,22 @@ def _part_literal(raw: list[list[tuple[str, str]]], index: int) -> str | None:
     return str(value)[1:-1].lower() if kind == "str" else str(value).lower()
 
 
-def _part_template(emit: dict, dialect: str | None, raw: list[list[tuple[str, str]]]
-                   ) -> str | None:
+def _part_template(emit: dict, dialect: str | None, raw: list[list[tuple[str, str]]],
+                   kind: str | None = None) -> str | None:
     """The template a dialect spells per date part (`part_templates`: {dialect: {part:
     template}}, the part being argument `part_arg`): a dialect whose function takes no part
     argument writes each part its own way (Postgres has no DATEDIFF). None where the row
-    names no form per part for the dialect, or none for this part."""
+    names no form per part for the dialect, or none for this part. A form `hour of a date` holds for
+    a `kind` of date without a time only, and `hour of a datetime` for one with a time."""
     forms = (emit.get("part_templates") or {}).get(str(dialect or "").lower())
     if not forms or emit.get("part_arg") is None:
         return None
-    return forms.get(_part_literal(raw, int(emit["part_arg"])) or "")
+    part = _part_literal(raw, int(emit["part_arg"])) or ""
+    form = forms.get(f"{part} of a {kind}") or forms.get(part)
+    if not form and not kind and f"{part} of a date" in forms and f"{part} of a datetime" in forms:
+        raise CompileError(f"it isn't known whether the date has a time, and {dialect} writes a {part} "
+                           f"differently for the two")
+    return form
 
 
 def _scalar_list(items: list[str]) -> str:
@@ -574,7 +580,7 @@ def _apply(emit: dict, args: list[str], name: str) -> str:
     # A function whose meaning changes with its number of arguments (`MID(s, n)` is the rest
     # of the text, `MIN(a, b)` the lesser of two values) names a template per count.
     template = (emit.get("by_arity") or {}).get(str(len(args)), template)
-    need = len(set(re.findall(r"\{(\d+)(?:!word)?\}", template)))
+    need = len(set(re.findall(r"\{(\d+)(?:!word|!upper)?\}", template)))
     # An optional argument the call left out takes the row's declared default (`defaults`:
     # {argument index: SQL}), e.g. SELECTEDVALUE's alternate, which is BLANK when omitted.
     defaults = emit.get("defaults") or {}
@@ -591,15 +597,15 @@ def _apply(emit: dict, args: list[str], name: str) -> str:
                            f"{need}, and the rest would be silently dropped")
     out = template
     for idx, a in enumerate(args):
-        word = "{" + str(idx) + "!word}"
-        if word in out:
+        word, upper = ("{" + str(idx) + form + "}" for form in ("!word", "!upper"))
+        if word in out or upper in out:
             # A dialect that names a date part as a keyword (`DATEPART(year, d)`), not a
             # string: the argument's literal (`'year'`, checked by `literal_values`) unquoted.
             bare = re.fullmatch(r"'([A-Za-z_]+)'", a.strip())
             if not bare:
                 raise CompileError(f"{name.upper()} argument {idx + 1} is placed as a keyword "
                                    f"and must be a literal word, not {a}")
-            out = out.replace(word, bare.group(1))
+            out = out.replace(word, bare.group(1)).replace(upper, bare.group(1).upper())
         out = out.replace("{" + str(idx) + "}", a)
     return out
 

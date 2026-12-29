@@ -77,6 +77,11 @@ class Drawn(unittest.TestCase):
         self.assertNotIn('Nothing to show', html)
         self.assertNotIn('Exactly 118,681', html)
 
+    def test_the_exact_number_and_the_state_have_a_line_of_their_own(self):
+        html = page()
+        self.assertIn('.status{display:table;', html)
+        self.assertIn('.tile>small{display:block}', html)
+
     def test_a_page_with_nothing_on_it_is_an_error(self):
         for spec in ({'title': 'Yard'}, {'title': 'Yard', 'pages': [{'title': 'One'}]}):
             with self.assertRaisesRegex(ValueError, 'at least one tile or chart'):

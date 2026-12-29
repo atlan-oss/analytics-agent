@@ -14,7 +14,7 @@ from run_facts import RunFacts, agent_name, count, read_json, report_name, sente
 
 # `{folder}` is the working folder a chat opens in to find the run.
 SAVE_OPTIONS = (
-    ('Save to Atlan Trident (Recommended)', 'Colleagues with access get these same numbers when they ask their own AI tool. '
+    ('Save to Atlan Trident (Recommended)', 'Colleagues who can reach the same data get these same numbers from their own AI tool. '
      'You choose the workspace, see who can open it, and approve the definitions and SQL before sharing.'),
     ('Keep it on this machine', 'Ask from a chat opened in {folder}. No Atlan sign-in or upload. You can share later.'),
 )
@@ -587,5 +587,5 @@ def close(run, widget=False, data=None, engine_dir=None, score=None, scored=None
         lines.append('- %s. To ask it, %s and ask anything about %s%s' % (where, how, topic, like))
     lines.append('- When a question goes beyond its metrics, it says so, writes its own SQL and names what it assumed.')
     if local:
-        lines.append('- When your team should get the same numbers, open a chat in that folder and say "save my agent to Atlan Trident".')
+        lines.append('- When colleagues who can reach the same data should get these numbers, open a chat in that folder and say "save my agent to Atlan Trident".')
     return {'text': '\n'.join(lines)}

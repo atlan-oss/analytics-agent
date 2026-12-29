@@ -517,7 +517,7 @@ class Questions(unittest.TestCase):
         self.assertEqual(asked['header'], 'Save')
         self.assertEqual([o['label'] for o in asked['options']], ['Save to Atlan Trident (Recommended)', 'Keep it on this machine'])
         hosted, local = (option['description'] for option in asked['options'])
-        self.assertIn('get these same numbers when they ask their own AI tool', hosted)
+        self.assertIn('who can reach the same data get these same numbers from their own AI tool', hosted)
         self.assertIn('approve the definitions and SQL before sharing', hosted)
         self.assertIn('No Atlan sign-in or upload', local)
 

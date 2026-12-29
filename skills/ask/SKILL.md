@@ -210,4 +210,6 @@ On a yes, follow [Trident](references/shared-metrics.md): sign-in comes there, n
 don't bring it up again.
 
 Follow [Trident](references/shared-metrics.md) too when they ask to share something, or say they use it. When a rule whose `trident` is a
-metric's id changes, ask whether the team should get the new number too: "Your team still gets £33,800 for rework cost. Update it in Atlan Trident for them too?"
+metric's id changes, first read that metric there (step 5 of [Trident](references/shared-metrics.md)). When it still is the rule as it was before, ask with the number
+from before, `gave`: "Your team still gets £33,800 for rework cost. Update it in Atlan Trident for them too?" When you can't read it, or there was no number before, say
+no number: "This rule is in Atlan Trident too. Update it there?" When someone else changed it, show how it differs, and ask which one counts.

@@ -697,7 +697,7 @@
   "demo.rule.save_to_trident": {
    "header": "Save",
    "text": "{free_text}",
-   "question": "Your team still gets the old rule. Update the metric in Atlan Trident for them too?",
+   "question": "Should the metric in Atlan Trident get this change too?",
    "default": "save",
    "free_text": {
     "slot": "the edit card (or block) as plain lines, then the sentence comparing the new answer with the old",

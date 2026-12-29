@@ -7,6 +7,10 @@ import unittest
 from pathlib import Path
 
 TOOLKIT = Path(__file__).resolve().parents[2] / 'skills/analytics-toolkit/scripts/toolkit.py'
+sys.path.insert(0, str(TOOLKIT.parents[3]))
+import locked_runtime  # noqa: E402
+
+PYTHON = locked_runtime.python_launcher()   # `uv run ...` where there is no `python3`, as on Windows
 
 
 class ToolkitPathTest(unittest.TestCase):
@@ -16,7 +20,7 @@ class ToolkitPathTest(unittest.TestCase):
             out = subprocess.run([sys.executable, str(TOOLKIT), '--folder', folder, 'job', 'state'],
                                  capture_output=True, text=True, encoding='utf-8')
         result = json.loads(out.stdout)
-        self.assertEqual(result['toolkit'], f'python3 "{TOOLKIT.resolve()}"')
+        self.assertEqual(result['toolkit'], f'{PYTHON} "{TOOLKIT.resolve()}"')
 
     def test_folder_is_taken_before_the_noun_or_after_the_verb(self):
         # Desktop session, the earlier review (2026-12-04 19:48:09): `toolkit.py job state --folder .` failed
@@ -39,7 +43,7 @@ class ToolkitPathTest(unittest.TestCase):
             got = [json.loads(subprocess.run(argv, capture_output=True, text=True, encoding='utf-8').stdout) for argv in runs]
         self.assertEqual([g['status'] for g in got], ['blocked', 'error'])
         for g in got:
-            self.assertEqual(g['toolkit'], f'python3 "{TOOLKIT.resolve()}"')
+            self.assertEqual(g['toolkit'], f'{PYTHON} "{TOOLKIT.resolve()}"')
 
 
 class CheckResultsNameTheToolkit(unittest.TestCase):
@@ -57,7 +61,7 @@ class CheckResultsNameTheToolkit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             kit.job.save_job(folder, {'name': 'demo', 'flow': 'f.json'})
             job = json.loads(next((Path(folder) / '.atlan-analytics').glob('*-job.json')).read_text(encoding='utf-8'))
-        self.assertEqual(job['toolkit'], f'python3 "{TOOLKIT.resolve()}"')
+        self.assertEqual(job['toolkit'], f'{PYTHON} "{TOOLKIT.resolve()}"')
         for module, argv, func in ((accuracy, ['result', '--evals', 'ev'], 'cmd_result'),
                                    (accuracy, ['fixes', '--evals', 'ev', '--file', 'f'], 'cmd_fixes')):
             for found, named in ((job, True), (None, False)):
@@ -89,7 +93,7 @@ class ResultsNameTheirCommandWhole(unittest.TestCase):
         with mock.patch.object(scope, 'cmd_ready', return_value={'status': 'ok'}), contextlib.redirect_stdout(out):
             scope.main(['ready', '--set', 's.jsonl'])
         self.assertEqual(json.loads(out.getvalue())['scope'],
-                         f'python3 "{(scripts / "eval-generation" / "scripts" / "scope.py").resolve()}"')
+                         f'{PYTHON} "{(scripts / "eval-generation" / "scripts" / "scope.py").resolve()}"')
         out = io.StringIO()
         with mock.patch.object(accuracy, 'cmd_result', return_value={'status': 'ok'}), \
                 mock.patch.object(check, 'job_of', return_value=None), contextlib.redirect_stdout(out):

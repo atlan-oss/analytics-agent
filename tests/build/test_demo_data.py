@@ -517,7 +517,7 @@ class DemoFlow(unittest.TestCase):
         call = (f'"{sys.executable}" "{tool}" --folder "{self.folder}" question get demo.ask.after_answer --free-text - '
                 f"<<'EOF'\n{sentence}\nEOF\n")
         for shell in ('bash', 'zsh'):
-            if not shutil.which(shell):
+            if sys.platform == 'win32' or not shutil.which(shell):   # there `bash` is Linux in a box, which sees other paths
                 continue
             card = json.loads(subprocess.run([shell, '-c', call], capture_output=True, text=True, encoding='utf-8').stdout)
             self.assertIn(sentence, card['print'], shell)
@@ -775,7 +775,7 @@ class DemoFlow(unittest.TestCase):
         kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         keep = kit.questions.choose(self.folder, 'demo.check.score', typed='keep')
         say = keep['next']['say']
-        self.assertIn(f'--options {result}', say)
+        self.assertIn(f'--options {ev}/result.json', say)
         self.assertIn("--free-text - <<'EOF'", say)
         self.assertNotIn('--options -', say)
         needs = kit.questions.get_question(self.folder, 'demo.check.after_score')
@@ -804,7 +804,7 @@ class DemoFlow(unittest.TestCase):
         score = start()['next']
         self.assertEqual(score['run'], 'demo.check.score')
         self.assertIn(f'ACC result --evals {ev}', score['say'])
-        self.assertIn(f'question get demo.check.score --options {result}', score['say'])
+        self.assertIn(f'question get demo.check.score --options {ev}/result.json', score['say'])
         kit.questions.get_question(self.folder, 'demo.check.score', options=str(result))
         kit.questions.choose(self.folder, 'demo.check.score', typed='fix')
         (ev / 'fixes.json').write_text('[]', encoding='utf-8')

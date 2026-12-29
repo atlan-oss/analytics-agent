@@ -157,7 +157,7 @@ class OldPython(unittest.TestCase):
     def old(self):
         import shutil
         import subprocess
-        old = next((p for p in ('/usr/bin/python3', shutil.which('python3.10'), shutil.which('python3.9')) if p and
+        old = next((p for p in ('/usr/bin/python3', shutil.which('python3.10'), shutil.which('python3.9')) if p and Path(p).exists() and
                     subprocess.run([p, '-c', 'import sys; sys.exit(sys.version_info >= (3, 11))']).returncode == 0), None)
         if not old:
             self.skipTest('no Python older than 3.11 here')

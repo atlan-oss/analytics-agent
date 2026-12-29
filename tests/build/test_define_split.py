@@ -88,7 +88,7 @@ class Split(unittest.TestCase):
         answers = self.run / 'engine' / 'answers' / 'x3'
         for share in plan['shares']:
             brief = share['brief']
-            for needed in (share['share'], plan['roster'], str(answers), 'author-metric-card/GATE.md'):
+            for needed in (share['share'], plan['roster'], str(answers), str(Path('author-metric-card/GATE.md'))):
                 self.assertIn(needed, brief)
             for rule in ('as the roster names them', "the roster's output name", 'domain', 'Write only your own task numbers',
                          'Do not run the metrics engine'):

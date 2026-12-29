@@ -212,7 +212,7 @@ class WindowsPortabilityTests(unittest.TestCase):
             if command[0] == 'taskkill':
                 try:
                     os.kill(int(command[-1]), getattr(signal, 'SIGKILL', signal.SIGTERM))
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):   # it has ended: Windows says so in the second way
                     pass
                 return subprocess.CompletedProcess(command, 0)
             return real_run(command, *args, **kwargs)

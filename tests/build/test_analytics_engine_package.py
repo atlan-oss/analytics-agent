@@ -250,6 +250,8 @@ class PowerBILaunchTests(unittest.TestCase):
         self.enterContext(mock.patch.object(sys, 'path', list(sys.path)))
         self.enterContext(mock.patch.object(sys, 'argv', [str(self.script), *self.args]))
         self.enterContext(mock.patch.dict(os.environ, {}, clear=True))
+        # What setup prepared on this computer decides whether a command refreshes first.
+        self.enterContext(mock.patch.object(self.runtime, 'summary_path', return_value=Path('no setup here')))
         self.find_spec = self.enterContext(mock.patch.object(importlib.util, 'find_spec', return_value=None))
         self.run_module = self.enterContext(mock.patch.object(runpy, 'run_module'))
         self.call = self.enterContext(mock.patch.object(subprocess, 'call', return_value=7))

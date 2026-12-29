@@ -55,7 +55,7 @@ class OneFolder(unittest.TestCase):
         self.assertEqual(recorded['source_root'], str(new / 'demo/yard'))
         self.assertEqual(recorded['database'], str(new / 'demo/yard/data/site.sqlite'))
         self.assertEqual((new / 'run_1/engine/run.yml').read_text(encoding='utf-8'),
-                         f'history: {new}/run_1/context/querylog.clean.jsonl\n')
+                         f'history: {new / "run_1"}/context/querylog.clean.jsonl\n')
         self.assertEqual(layout.adopt(self.project), {'moved': [], 'kept': []})
 
     def test_a_taken_name_is_never_overwritten(self):

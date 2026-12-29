@@ -4,16 +4,8 @@
 from pathlib import Path
 import tempfile
 
-from sqlglot import exp
-from sqlglot.errors import OptimizeError
-
-from metrics_agent.lib.card_sql import canonical_statement
-from metrics_agent.lib.slugs import column_alias
-
-from .collect import without_notes
 from .questions import cannot_reach, filters_of, number_question
 from .stages import compile_questions, read, step, write
-from .total_filters import predicates, single_total
 
 
 PARAMETER = "The metric or the dashboard number uses a parameter."
@@ -111,6 +103,15 @@ def parameterized(candidate):
 
 
 def pair(card, keys, references, dialect):
+    from sqlglot import exp
+    from sqlglot.errors import OptimizeError
+
+    from metrics_agent.lib.card_sql import canonical_statement
+    from metrics_agent.lib.slugs import column_alias
+
+    from .collect import without_notes
+    from .total_filters import predicates, single_total
+
     metric_sql = canonical_statement(card, dialect)
     metric = single_total(metric_sql, dialect)
     if metric is None:

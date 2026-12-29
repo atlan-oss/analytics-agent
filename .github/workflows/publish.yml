@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.due.outputs.plugin }}
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/release.py publish "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -77,6 +77,21 @@ jobs:
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" python -m hatchling build -t wheel -t sdist
         working-directory: engine
       - run: python tools/release_engine.py check engine/dist
+      - name: Try the installed wheel
+        working-directory: engine
+        env:
+          DO_NOT_TRACK: '1'
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.9.7
+          uv export --frozen --no-config --no-dev --no-emit-project --output-file "$RUNNER_TEMP/engine-requirements.txt"
+          uv venv --no-project "$RUNNER_TEMP/engine-wheel"
+          wheel_python="$RUNNER_TEMP/engine-wheel/bin/python"
+          wheel="$(realpath dist/*.whl)"
+          uv pip install --python "$wheel_python" --require-hashes --no-deps -r "$RUNNER_TEMP/engine-requirements.txt"
+          uv pip install --offline --python "$wheel_python" --no-deps "$wheel"
+          uv pip check --python "$wheel_python"
+          cd "$RUNNER_TEMP"
+          ANALYTICS_ENGINE_WHEEL="$wheel" "$wheel_python" -I -m unittest discover -s "$GITHUB_WORKSPACE/tests" -p test_shared.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine

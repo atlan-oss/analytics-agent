@@ -45,6 +45,10 @@ def unit_of(number_format):
 def readings(text, mark=None, share=None):
     """What a shown number can mean, each with how far the real one can be from it, half of the last digit that is shown, and whether that
     reading is certain. 1.234 can be a thousand and more in Berlin, and a little over one in Boston."""
+    return _readings(text, mark, share)
+
+
+def _readings(text, mark, share, *, whole_percent=False):
     if type(text) is int:
         return [(text, 0.0, True)]
     if isinstance(text, float):
@@ -56,24 +60,25 @@ def readings(text, mark=None, share=None):
     decimals = [mark]
     if not mark and marks == ["."]:
         decimals = [".", None]
-    elif not mark and re.fullmatch(r"[+\-−]?\d{1,3},\d{3}", str(text).strip()):
+    elif not mark and re.fullmatch(r"\d{1,3},\d{3}", digits) and not re.search("[£$]", str(text)):   # nobody writes three decimals of a dollar
         decimals = [None, ","]
     scale = SCALES.get((found[4] or "").lower().rstrip("."), 1.0)
     result = []
-    for decimal in decimals:
+    for index, decimal in enumerate(decimals):
+        sure = index == 0
         whole, _, rest = digits.rpartition(decimal) if decimal and decimal in digits else (digits, "", "")
         whole = re.sub(r"[.,]", "", whole) or "0"
         value = int(whole) if scale == 1 and not rest.strip("0") else float(whole + "." + (rest or "0")) * scale
         near = 0.5 * scale / 10 ** len(rest)
         value = -value if found[1] or found[2] in ("-", "−") else value
         if found[5] != "%":
-            result.append((value, near, True))
+            result.append((value, near, sure))
             continue
         # A share of 63.4% is 0.634 in most data, and 63.4 where the formula multiplies by 100.
         if share is not False:
-            result.append((value / 100, near / 100, True))
+            result.append((value / 100, near / 100, sure))
         if not share:
-            result.append((float(value), near, share is False))
+            result.append((float(value), near, sure and (share is False or whole_percent)))
     return result
 
 
@@ -108,23 +113,26 @@ def agrees(ours, seen, mark=None, share=None, slack=1e-9):
     """True or False, or None when the two can't be compared."""
     if str(seen).strip().lower() in EMPTY:
         return ours is None or str(ours).strip().lower() in EMPTY
-    number, can_mean = as_number(ours), readings(seen, mark, share)
+    number = as_number(ours)
+    # Without a format, a match to the unscaled percent is certain only beyond the fraction range.
+    can_mean = _readings(seen, mark, share, whole_percent=number is not None and abs(number) > 1)
     if number is not None and not math.isfinite(number):
         return str(seen).strip().lower() in ("infinity", "∞")
     if number is None or not can_mean:
         return False if ours is None and can_mean else None
     same = [sure for value, near, sure in can_mean
             if within(ours, number, value, near * 1.0001 + left_out(ours) + max(abs(number), abs(value)) * slack)]
-    # 0.5 shown as 0.5% can be half a percent, or a half that was translated wrongly: the format says which, and there is none.
-    return bool(same) and (True if any(same) or abs(number) > 1 else None)
+    return bool(same) and (True if any(same) else None)
 
 
 def plainly(value, number_format=None):
     """A number as people write it: 113,412 and 37.4%, not 0.37444444444444447."""
+    share = is_share(number_format)
+    if type(value) is int:
+        return f"{value * 100:,}%" if share else f"{value:,}"
     number = as_number(value)
     if number is None or not math.isfinite(number):
         return "nothing" if value is None else str(value)
-    share = is_share(number_format)
     number = number * 100 if share else number
     decimals = 1 if share else 2 if abs(number) >= 1 or not number else 3 - math.floor(math.log10(abs(number)))
     text = f"{number:,.{decimals}f}"

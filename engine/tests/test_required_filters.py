@@ -85,6 +85,29 @@ class RequiredFilters(unittest.TestCase):
         self.assertEqual(self.check('SELECT SUM(amount) FROM demo.main.items WHERE member_key IS NULL', filters=[self.selection(None, op='is')]), {})
         self.assertIn('query-1', self.check('SELECT SUM(amount) FROM demo.main.items WHERE member_key = NULL', filters=[self.selection(None, op='is')]))
 
+    def test_exclusions_and_ranges_prove_only_the_captured_population(self):
+        cases = [
+            (self.selection(negated=True), "member_key <> 'member_a'", "member_key = 'member_a'"),
+            (self.selection(op='<>'), "NOT (member_key = 'member_a')", "member_key = 'member_a'"),
+            (self.selection(), "NOT (NOT ('member_a' = member_key))", "member_key <> 'member_a'"),
+            (self.selection(['member_a', 'member_b'], op='not_in'),
+             "member_key NOT IN ('member_b', 'member_a')", "member_key IN ('member_a', 'member_b')"),
+            (self.selection(['member_a', 'member_b'], op='in', negated=True),
+             "NOT (member_key IN ('member_a', 'member_b'))", "member_key IN ('member_a', 'member_b')"),
+            (self.selection(None, op='is', negated=True), 'member_key IS NOT NULL', 'member_key IS NULL'),
+            (self.selection({'min': 1, 'max': 4}, op='range'), 'member_key >= 1 AND 4 >= member_key',
+             'member_key NOT BETWEEN 1 AND 4'),
+            (self.selection([1, 4], op='between', negated=True), 'NOT (member_key BETWEEN 1 AND 4)',
+             'member_key BETWEEN 1 AND 4'),
+        ]
+        for selected, good, bad in cases:
+            with self.subTest(selected=selected):
+                prefix = 'SELECT SUM(amount) FROM demo.main.items WHERE '
+                self.assertEqual({}, self.check(prefix + good, filters=[selected]))
+                self.assertIn('query-1', self.check(prefix + bad, filters=[selected]))
+        self.assertIn('query-1', self.check(prefix + "NOT (member_key IN ('member_a', NULL))",
+                                          filters=[self.selection(['member_a', None], op='not_in')]))
+
     def test_a_per_member_variant_over_a_native_query_proves_its_member(self):
         native = 'SELECT account_name AS "Account Name", score FROM db.m.snapshot'
         unit = {'unit_id': 'drill::each', 'variant_of': 'drill', 'warehouse_tables': ['db.m.snapshot'],

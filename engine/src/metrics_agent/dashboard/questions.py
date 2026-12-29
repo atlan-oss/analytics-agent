@@ -2,6 +2,7 @@
 # Copyright 2026 Atlan Pte. Ltd.
 """Ask for each displayed formula without the tile's breakdown."""
 import copy
+from functools import cache
 import json
 import re
 
@@ -27,18 +28,29 @@ def shows_some(tile):
 
 
 def same(filters):
-    return json.dumps(sorted(json.dumps({key: each.get(key) for key in ("column", "op", "value", "negated")}, sort_keys=True) for each in filters))
+    return json.dumps(sorted(json.dumps({key: each.get(key) for key in ("table", "column", "op", "value", "negated")}, sort_keys=True) for each in filters))
 
 
 def cannot_reach(facts, units):
     """By tile and formula, the filters on a table that nothing links to the tile's own. A formula that reads such a table itself, for a
     choice that people make on the page, does go by them."""
-    formulas = {each["name"]: each for each in facts["measures"]}
+    formulas = {each["name"]: str(each.get("formula") or "") for each in facts["measures"]}
 
-    def reads(name, seen=()):
-        formula = str(formulas.get(name, {}).get("formula") or "")
-        return formula + "".join(reads(other, (*seen, name)) for other in re.findall(r"\[([^\]]+)\]", formula) if other in formulas and other not in (*seen, name))
-    return {(unit["unit_id"], name): {(each.get("table"), each.get("column")) for each in unit["disconnected_filters"] if str(each.get("table")).casefold() not in reads(name).casefold()}
+    @cache
+    def dependencies(name):
+        return set(re.findall(r"\[([^\]]+)\]", formulas.get(name, ""))) & formulas.keys()
+
+    @cache
+    def reads(name):
+        pending, seen = {name}, set()
+        while pending:
+            other = pending.pop()
+            seen.add(other)
+            pending.update(dependencies(other) - seen)
+        return [formulas.get(other, "").casefold() for other in seen]
+
+    return {(unit["unit_id"], name): {(each.get("table"), each.get("column")) for each in unit["disconnected_filters"]
+                                    if not any(str(each.get("table")).casefold() in formula for formula in reads(name))}
             for unit in units if unit.get("disconnected_filters") for name in (each["name"] for each in unit["measures"])}
 
 

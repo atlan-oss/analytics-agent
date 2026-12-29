@@ -540,7 +540,7 @@ class ScopeTest(unittest.TestCase):
             # Codex final round 5, the earlier review (2026-12-03), turn 10: run.md said to add `EVAL report`'s
             # compared_text on a test again, and the model wrote its own version above the card's lines ("Compared with
             # the first test, kept on this machine, questions 1, 2 and 6 now pass."). The result's text carries it.
-            said = "Compared with the first test (4 Dec 02:22 UTC), kept on this machine.\nSince the first test, questions now right: 1, 2, 6. Now wrong: none."
+            said = "Compared with the first test (4 Dec 02:22 UTC), kept on this machine.\nSince the first test, questions 1, 2 and 6 are now right. None is newly wrong."
             with mock.patch.object(acc, "report", return_value={"compared_text": said}):
                 self.assertEqual(acc.cmd_result(ns())["text"], "Accuracy: 100%.\nUp from 71% before the fix.\n" + said)
         # Codex final round 4, the earlier review (2026-12-03): with its card drawn, the before and after was said again
@@ -1164,7 +1164,7 @@ class ScopeTest(unittest.TestCase):
         self.assertIn("test 2 of 2", text)
         self.assertIn("Tests on these questions", text)
         self.assertIn("Compared with the first test (16 Nov 10:00 UTC), kept on this machine.", text)
-        self.assertIn("Since the first test, questions now right: 2. Now wrong: 3.", text)
+        self.assertIn("Since the first test, question 2 is now right. Question 3 is now wrong.", text)
         self.assertIn("Different filter (1)\n  3. Question c?\n     Tests Net Revenue. Expected June, 10. Got June, 12.\n     Why: It counted another month.", text)
         self.assertEqual((rep["misses"], rep["unexplained"]), ([3], []))
         first = self.harness("report", "--dir", str(ev), "--variant", "baseline")
@@ -1287,7 +1287,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.acc("result", "--evals", str(ev), "--released", "Net Revenue:3", "--workspace", "Finance")["text"],
                          "Accuracy: 67%.\nThe same as before the fix.\n"
                          "Compared with the first test (16 Nov 10:00 UTC), kept on this machine.\n"
-                         "Since the first test, questions now right: 2. Now wrong: 3.\n"
+                         "Since the first test, question 2 is now right. Question 3 is now wrong.\n"
                          "Net Revenue version 3 is released in Finance.\nBased on 3 questions. Add more for a sharper score.")
         self.assertEqual([c for c, _ in status(scored)][-1], "Test again")
 

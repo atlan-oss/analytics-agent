@@ -2194,8 +2194,12 @@ def cmd_report(a) -> dict:
         both = [i for i in scored(last) if i in scored(prev)]
         up = sorted(number[i] for i in both if ok(last, i) and not ok(prev, i))
         down = sorted(number[i] for i in both if not ok(last, i) and ok(prev, i))
-        say = lambda ns: ", ".join(str(n) for n in ns) if ns else "none"  # noqa: E731
-        compared.append(f"Since {_run_name(prev, runs)[1]}, questions now right: {say(up)}. Now wrong: {say(down)}.")
+
+        def named(numbers):   # "question 7": a bare "7" after "now right" read as seven questions
+            listed = ", ".join(map(str, numbers[:-1])) + " and " if len(numbers) > 1 else ""
+            return f"question{'s' if len(numbers) > 1 else ''} {listed}{numbers[-1]} {'are' if len(numbers) > 1 else 'is'} now"
+        better, worse = named(up) + " right" if up else "none is newly right", named(down) + " wrong" if down else "none is newly wrong"
+        compared.append(f"Since {_run_name(prev, runs)[1]}, {better}. {worse[0].upper()}{worse[1:]}.")
         lines += [""] + compared
 
     misses = sorted((i for i in scored(last) if not ok(last, i)), key=lambda i: number.get(i, 0))

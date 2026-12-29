@@ -21,6 +21,8 @@ def quotient(left, right, dialect, scaled=False):
 def aggregate(name, value, dialect):
     if name == "AVG" and dialect in ("tsql", "redshift", "trino", "presto"):
         value = f"CAST({value} AS {_FLOAT[dialect]})"
+    if dialect == "tsql":
+        name = {"STDDEV_SAMP": "STDEV", "STDDEV_POP": "STDEVP", "VAR_SAMP": "VAR", "VAR_POP": "VARP"}.get(name, name)
     return f"{name}({value})"
 
 

@@ -14,8 +14,7 @@ _DATE_TABLES = {"DATESBETWEEN", "DATESINPERIOD", "FIRSTDATE", "LASTDATE", "DATES
 
 def dax_unit(unit):
     measures = unit.get("measures") or []
-    visual = ((unit.get("bi_context") or {}).get("widget") or {}).get("visual_type")
-    return (not unit.get("max_values_grouped") and not unit.get("visual_matrix") and visual not in ("pivotTable", "matrix") and bool(measures)
+    return (not unit.get("max_values_grouped") and not unit.get("visual_matrix") and bool(measures)
             and all(m.get("formula_language") == "dax" and m.get("formula") for m in measures))
 
 
@@ -60,7 +59,8 @@ def selection_needs_context(unit, model):
     for m in unit["measures"]:
         tokens = _expanded_tokens(m["formula"], model["measures"])
         calls = {v.upper() for k, v in tokens if k == "func"}
-        if independent and calls & {"CALCULATE", "CALCULATETABLE"}:
+        if independent and any(v.upper() in ("CALCULATE", "CALCULATETABLE") and tokens[i+1:i+2] == [("lparen", "(")]
+                               and len(_call_args(tokens, i+1)[1]) > 1 for i, (k, v) in enumerate(tokens) if k == "func"):
             return True
         if "ALLSELECTED" not in calls:
             continue
@@ -83,18 +83,22 @@ def calendar_filter(unit, model):
         for i, end in enumerate(("from_table", "to_table")):
             if _card_ends(edge.get("cardinality"))[i] == "one":
                 keys.setdefault(edge[end], set()).update(p[i].lower() for p in _edge_pairs(edge))
-    dates = set()
+    dates, linked = set(), {}
+    shown = {model["table_of"].get(str(t).lower(), t) for t in [*(unit.get("group_by_tables") or []), *(f.get("table") for f in unit.get("filters") or [])] if t}
     for table in model.get("context_tables", []):
+        name = table["name"]
+        for col in table["columns"] if name in shown else []:
+            if (col.get("data_type") or "").lower().startswith("date") and (col.get("source_column") or col["name"]).lower() in keys.get(name, ()):
+                linked[(table.get("logical_name") or name).lower(), col["name"].lower()] = name
         if "date_table_column" not in table:
             continue
-        name = table["name"]
         for col in table["columns"]:
             if (col.get("data_type") or "").lower().startswith("date") and (
                     name in keys or col["name"] == table["date_table_column"]):
                 physical = (col.get("source_column") or col["name"]).lower()
                 if physical not in keys.get(name, set()):
                     dates.add(((table.get("logical_name") or name).lower(), col["name"].lower()))
-    if not dates:
+    if not dates and not linked:
         return False
     for m in unit["measures"]:
         tokens = _expanded_tokens(m["formula"], model["measures"])
@@ -109,8 +113,9 @@ def calendar_filter(unit, model):
                     source, selected = _call_head(_split_top(inside)[0])
                     if source == "ALL" and len(selected) == 1 and selected[0][0] in ("func", "str"):
                         continue
-                if any((_table_ref(v).lower(), _column_ref(v).lower()) in dates
-                       for k, v in arg if k in ("qualified", "quoted_qualified")):
+                read = {(_table_ref(v).lower(), _column_ref(v).lower()) for k, v in arg if k in ("qualified", "quoted_qualified")}
+                # A test for a blank day takes the other filters of the calendar off, as any filter on its day does.
+                if read & dates or read & linked.keys() and any(k == "func" and v.upper() in ("BLANK", "ISBLANK") for k, v in arg):
                     return True
     return False
 

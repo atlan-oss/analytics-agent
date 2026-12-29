@@ -1804,7 +1804,7 @@ class FormulaCompiler:
                     "direct": table.get("storage_mode") == "directquery"}
         group_roles = {u["unit_id"]: {str(t or "").lower() for t in u.get("column_tables") or []}
                        for u in facts.get("usage") or []}
-        return {"value_filter_behavior": facts.get("value_filter_behavior"),
+        return {"value_filter_behavior": facts.get("value_filter_behavior"), "lengths": {},
                 "context_tables": facts["tables"], "isolated_native": isolated, "group_roles": group_roles,
                 "next_due_context": _next_due_context(facts),
                 "count_domains": _native_count_domains(facts),
@@ -1842,6 +1842,9 @@ class FormulaCompiler:
         from .context_routing import calendar_filter, dax_unit, disconnected_reads, needs_filter_context, selection_needs_context
 
         options = dict(model=model, columns=columns, logical=logical, table_of=table_of, types=types)
+        for m in unit.get("measures") or [] if model else []:
+            if m.get("formula") and too_long(m["formula"], m.get("formula_language"), model["measures"], model["lengths"]):
+                return Compiled(reason=f"measure {m['name']!r}: the compiled expression is too large to run; split the formula into smaller measures")
         if not model or not dax_unit(unit):
             return self._pattern_unit(unit, rules, dialect, **options)
         if calendar_filter(unit, model) or selection_needs_context(unit, model):
@@ -2122,6 +2125,7 @@ from .units import (  # noqa: E402
 )
 from .joins import (  # noqa: E402
     _expanded_tokens,
+    too_long,
     _plan_filters,
     _bare,
 )

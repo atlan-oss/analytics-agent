@@ -76,12 +76,14 @@ class DatabasesWithoutTrueAndFalse(unittest.TestCase):
     def test_a_condition_as_a_value_is_found(self):
         for sql in ("SELECT TRUE AS x FROM t", "SELECT (a IS NULL) AS x FROM t", "SELECT COALESCE(a = 1, 0) AS x FROM t",
                     "SELECT 1 AS x FROM t WHERE a", "SELECT CASE WHEN a THEN 1 END AS x FROM t",
-                    "SELECT CASE WHEN a = 1 THEN b = 2 END AS x FROM t", "SELECT 1 AS x FROM t JOIN u ON t.a = (u.b IS NULL)"):
+                    "SELECT CASE WHEN a = 1 THEN b = 2 END AS x FROM t", "SELECT 1 AS x FROM t JOIN u ON t.a = (u.b IS NULL)",
+                    "SELECT REGEXP_LIKE(a, 'b') AS x FROM t"):
             with self.subTest(sql):
                 self.assertTrue(condition_gap(sql, "tsql"))
         for sql in ("SELECT CASE WHEN a = 1 OR NOT (b IS NULL) THEN 1 END AS x FROM t WHERE (a > 1) AND EXISTS (SELECT 1 FROM u)",
                     "SELECT CASE a WHEN 1 THEN 2 END AS x FROM t JOIN u ON (t.a = u.a OR (t.a IS NULL AND u.a IS NULL)) GROUP BY a HAVING COUNT(*) > 1",
-                    "SELECT 'TRUE' AS x FROM t WHERE (CASE WHEN a = 1 THEN 1 ELSE 0 END = 1) AND a IN (1, 0) AND b BETWEEN 1 AND 2 AND c LIKE 'a%'"):
+                    "SELECT 'TRUE' AS x FROM t WHERE (CASE WHEN a = 1 THEN 1 ELSE 0 END = 1) AND a IN (1, 0) AND b BETWEEN 1 AND 2 AND c LIKE 'a%'",
+                    "SELECT COUNT(CASE WHEN REGEXP_LIKE(a, 'b') THEN 1 END) AS x FROM t WHERE NOT (REGEXP_LIKE(a, 'c'))"):
             with self.subTest(sql):
                 self.assertFalse(condition_gap(sql, "tsql"))
 

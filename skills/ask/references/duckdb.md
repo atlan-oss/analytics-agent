@@ -1,7 +1,8 @@
 # A question about a DuckDB file
 
 Ask's own script doesn't read this kind of file. Build's helper does, read-only and in seconds, and one question needs no build. `HELPER` is
-`python3 "<build>/scripts/project.py"`, where `<build>` is the `build` skill's folder beside this one. Write it out in full in every command.
+`python3 "<build>/scripts/project.py"`, where `<build>` is the `build` skill's folder beside this one. Run each command as
+written, the whole command in the call itself, never kept in a shell variable.
 
 1. `HELPER location --workspace "<project folder>"` gives a `run_dir`. Add `--run-dir "<run_dir>"` right after `project.py` from here on.
 2. `HELPER survey "<project folder>"`, then `HELPER bind "<full path of the file>"`. It gives the tables with their columns and types.

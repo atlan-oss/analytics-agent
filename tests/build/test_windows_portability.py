@@ -84,6 +84,8 @@ class WindowsPortabilityTests(unittest.TestCase):
              "source.open('DataModel')"): 'ZipFile reads a binary member',
             (f'{scripts}/dashboard_runtime/scripts/inspect_powerbi.py',
              "target.open('DataModel', 'w', force_zip64=True)"): 'ZipFile writes a binary member',
+            (f'{scripts}/pbix_data.py', "source.open('DataModel')"): 'ZipFile reads a binary member',
+            (f'{scripts}/pbix_data.py', "target.open('DataModel', 'w', force_zip64=True)"): 'ZipFile writes a binary member',
             (f'{engine}/metrics_agent/plugs/readers/pbit.py',
              'archive.open(info)'): 'ZipFile reads a binary member',
             (f'{engine}/metrics_agent/plugs/readers/pbix.py',

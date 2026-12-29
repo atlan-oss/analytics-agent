@@ -55,7 +55,7 @@ Then:
   stored result are missing, not 0: say so, and don't give a total that rests on them. When a file is refused, pass on what
   to do about it.
 - **A DuckDB file**: this plugin reads it, in four short commands. Follow [DuckDB](references/duckdb.md) before you say that something is missing here.
-- **A Power BI file with its data inside (.pbix)**: run `python3 "<the build skill's folder>/scripts/pbix_data.py" "<file>" --project "<project folder>"`. It copies the file's tables
+- **A Power BI file with its data inside (.pbix)**: run `python3 "<build-dir>/scripts/pbix_data.py" "<file>" --project "<project folder>"`, where `<build-dir>` is the `build` skill beside this one. It copies the file's tables
   into a small database here and gives the report's own formulas. Open that database with `ASK open` and follow the formula of the same name as the rule. When it
   says that tools are missing, use the `setup` skill for Power BI files: it shows what it would download and asks. When it holds no data, pass on what it says.
 - **Another Power BI or a Tableau file**: it holds rules and no data. Load `build` with it.

@@ -46,7 +46,7 @@ usage events, so that we can see whether it works for people, and you can [turn 
 
 ## Guided builds
 
-Setup shows the packages a build needs, where they come from and their size. With your
+Setup shows the packages that a build needs, or a question about a DuckDB or Power BI file, where they come from and their size. With your
 approval it downloads them to the tool cache from PyPI and the Analytics Agent release on
 GitHub. If Python is needed and you agree, uv downloads Python 3.13 from GitHub.
 After an update, an approved tool can fetch its pinned version from the same sources.

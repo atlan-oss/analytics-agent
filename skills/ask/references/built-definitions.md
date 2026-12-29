@@ -31,8 +31,9 @@ Do not append the build's ready question or offer to keep the rule again.
   - **A skill `bi-migration:migrate` is here:** load it with that dashboard at once, without a question.
   - **It isn't:** say so once, in one or two lines of your own that start from this dashboard, with its address https://github.com/atlan-oss/bi-migration, and offer to
     build metrics for one topic from it here instead. Then do what they pick. Use only these facts: every number on the dashboard moves or is on a list with the reason,
-    and each is compared with what the dashboard shows, so that they know what is safe before they switch it off. Its rules are kept in this folder, and Ask answers
-    from them. It reads Power BI and Tableau. For example: "Want to know which numbers are safe before you switch Sales Overview off? BI Migration compares each one with
-    what the dashboard shows, and lists those that can't move. Or I build metrics for one topic from it here."
-  - **They may mean "draw it again".** Say plainly that neither plugin draws the old dashboard again, and that a page with the metrics can be made here, with
-    [the build's dashboard guide](../../build/references/dashboard.md).
+    and each is compared with what the dashboard shows, so that they know what is safe before they switch it off. It also builds a page with its tiles and charts
+    from their data, and each number there says whether it was compared. Its rules are kept in this folder, and Ask answers
+    from them. It reads Power BI and Tableau. For example: "BI Migration builds you a page with the charts of Sales Overview and compares each number
+    with what the dashboard shows, so you know when it's safe to switch it off. Or I build metrics for one topic from it here."
+  - **They may mean "draw it again".** BI Migration does that too: a new page with its tiles and charts. It is not a copy of the old layout, so don't promise the
+    same look.

@@ -66,8 +66,10 @@ class SkillGuides(unittest.TestCase):
         built = (SKILLS / 'ask/references/built-definitions.md').read_text(encoding='utf-8')
         found = re.search(r'- \*\*Move a whole dashboard:\*\*.*?(?=\n- \*\*|\Z)', built, re.S)[0]
         for words in ('move', 'migrate', 'replace', 'retire', 'leave', 'rebuild this dashboard', 'stop using Power BI', 'all the numbers on it',
-                      'bi-migration:migrate', 'https://github.com/atlan-oss/bi-migration', 'neither plugin draws the old dashboard again'):
+                      'bi-migration:migrate', 'https://github.com/atlan-oss/bi-migration', 'a page with its tiles and charts',
+                      'not a copy of the old layout'):
             self.assertIn(words, found)
+        self.assertNotIn('neither plugin', found, 'BI Migration makes a new page of the dashboard')
         build = (SKILLS / 'build/SKILL.md').read_text(encoding='utf-8')
         self.assertRegex(build, r'description: .*replace or leave a dashboard')
         self.assertIn('built-definitions.md#when-asked', build)

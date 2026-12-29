@@ -1275,7 +1275,13 @@ rules:
         tsql: "DATETRUNC({0!word}, {1})"
       # SQLite has no DATE_TRUNC: a date is its ISO text, cut by its date functions.
       part_arg: 0
+      kind_arg: 1
       part_templates:
+        # A date without a time can't be cut to an hour there.
+        tsql:
+          hour of a date: "DATETRUNC(hour, CAST({1} AS DATETIME2))"
+          minute of a date: "DATETRUNC(minute, CAST({1} AS DATETIME2))"
+          second of a date: "DATETRUNC(second, CAST({1} AS DATETIME2))"
         sqlite:
           year: "date({1}, 'start of year')"
           quarter: "date({1}, 'start of month', '-' || ((CAST(strftime('%m', {1}) AS INTEGER) - 1) % 3) || ' months')"
@@ -1286,6 +1292,7 @@ rules:
           second: "strftime('%Y-%m-%d %H:%M:%S', {1})"
       literal_values: {"0": [year, quarter, month, day, hour, minute, second]}
       days_back:
+        sqlite: "DATE({d}, (-({n})) || ' days')"
         snowflake: "DATEADD(day, -({n}), DATE_TRUNC('day', {d}))"
         duckdb: "(CAST(DATE_TRUNC('day', {d}) AS DATE) - CAST({n} AS INTEGER))"
         postgres: "(DATE_TRUNC('day', {d}) - ({n}) * INTERVAL '1 day')"
@@ -1302,13 +1309,14 @@ rules:
     emit:
       template: "WEEKISO({0})"
       dialect_templates:
+        sqlite: "((CAST(STRFTIME('%j', DATE({0}, '-3 days', 'weekday 4')) AS INTEGER) - 1) / 7 + 1)"
         duckdb: "WEEK({0})"
         postgres: "CAST(EXTRACT(WEEK FROM {0}) AS INTEGER)"
         redshift: "CAST(DATE_PART(week, {0}) AS INTEGER)"
         databricks: "WEEKOFYEAR({0})"
         bigquery: "EXTRACT(ISOWEEK FROM {0})"
         tsql: "DATEPART(iso_week, {0})"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
   - id: tableau.isoyear
@@ -1317,13 +1325,14 @@ rules:
       template: "YEAROFWEEKISO({0})"
       # The ISO year is the year of the week's Thursday.
       dialect_templates:
+        sqlite: "CAST(STRFTIME('%Y', DATE({0}, '-3 days', 'weekday 4')) AS INTEGER)"
         duckdb: "ISOYEAR({0})"
         postgres: "CAST(EXTRACT(ISOYEAR FROM {0}) AS INTEGER)"
         redshift: "CAST(EXTRACT(YEAR FROM DATEADD(day, 4 - (MOD(CAST(EXTRACT(DOW FROM {0}) AS INTEGER) + 6, 7) + 1), {0})) AS INTEGER)"
         databricks: "EXTRACT(YEAROFWEEK FROM {0})"
         bigquery: "EXTRACT(ISOYEAR FROM {0})"
         tsql: "YEAR(DATEADD(day, 26 - DATEPART(iso_week, {0}), {0}))"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
   - id: tableau.isoweekday
@@ -1331,6 +1340,7 @@ rules:
     emit:
       template: "DAYOFWEEKISO({0})"
       dialect_templates:
+        sqlite: "((CAST(STRFTIME('%w', {0}) AS INTEGER) + 6) % 7 + 1)"
         duckdb: "ISODOW({0})"
         postgres: "CAST(EXTRACT(ISODOW FROM {0}) AS INTEGER)"
         redshift: "(MOD(CAST(EXTRACT(DOW FROM {0}) AS INTEGER) + 6, 7) + 1)"
@@ -1338,7 +1348,7 @@ rules:
         bigquery: "(MOD(EXTRACT(DAYOFWEEK FROM {0}) + 5, 7) + 1)"
         # 1 January 1900 was a Monday; the day count does not read the session's DATEFIRST.
         tsql: "(((DATEDIFF(day, CAST('1900-01-01' AS DATE), {0}) % 7) + 7) % 7 + 1)"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
 
@@ -1382,30 +1392,58 @@ rules:
     tier: stable
     evidence: tableau-calc
 
-  # DATEADD by whole months: the shift a fiscal year's start makes (a fiscal year is read
-  # from the data source's Date Properties). Only the month part is listed; another part, or
-  # a dialect without a row here, is refused by name.
+  # DATEADD(part, n, d). A month, a quarter or a year that ends on a day the month lacks gives the month's
+  # last day (31 January and a month is 29 February in 2024). A key `hour of a date` holds for a date without
+  # a time only, `hour of a datetime` for one with a time (`kind_arg` is the argument that is read).
   - id: tableau.dateadd
     match: {language: tableau-calc, function: DATEADD}
     emit:
-      template: "DATEADD(month, {1}, {2})"
-      literal_values: {"0": [month]}
-      # The part is fixed to month by literal_values, so the template does not place it.
+      template: "DATEADD({0!word}, {1}, {2})"
+      literal_values: {"0": [year, quarter, month, week, day, hour, minute, second]}
       extra_args_ok: true
       dialect_templates:
-        duckdb: "({2} + CAST({1} AS INTEGER) * INTERVAL 1 MONTH)"
-        postgres: "({2} + CAST({1} AS INTEGER) * INTERVAL '1 month')"
-        redshift: "DATEADD(month, {1}, {2})"
-        databricks: "ADD_MONTHS({2}, {1})"
-        bigquery: "DATETIME_ADD(CAST({2} AS DATETIME), INTERVAL ({1}) MONTH)"
-        tsql: "DATEADD(month, {1}, {2})"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+        duckdb: "({2} + CAST({1} AS INTEGER) * INTERVAL 1 {0!upper})"
+        postgres: "({2} + CAST({1} AS INTEGER) * INTERVAL '1 {0!word}')"
+        databricks: "DATEADD({0!upper}, {1}, {2})"
+        bigquery: "DATETIME_ADD(CAST({2} AS DATETIME), INTERVAL ({1}) {0!upper})"
+      part_arg: 0
+      kind_arg: 2
+      part_templates:
+        postgres:
+          quarter: "({2} + CAST({1} AS INTEGER) * INTERVAL '3 months')"
+        # ADD_MONTHS and DATE_ADD give a date, without the time.
+        databricks:
+          year of a date: "ADD_MONTHS({2}, 12 * ({1}))"
+          quarter of a date: "ADD_MONTHS({2}, 3 * ({1}))"
+          month: "ADD_MONTHS({2}, {1})"
+          month of a datetime: "DATEADD(MONTH, {1}, {2})"
+          week of a date: "DATE_ADD({2}, 7 * ({1}))"
+          day of a date: "DATE_ADD({2}, {1})"
+        # A DATE takes no hours there.
+        tsql:
+          hour of a date: "DATEADD(hour, {1}, CAST({2} AS DATETIME2))"
+          minute of a date: "DATEADD(minute, {1}, CAST({2} AS DATETIME2))"
+          second of a date: "DATEADD(second, {1}, CAST({2} AS DATETIME2))"
+        # A date is its text there, so a date without a time stays without one. The months run over (31 January and a
+        # month is 2 March), and the day tells.
+        sqlite:
+          year of a date: "(CASE WHEN STRFTIME('%d', DATE({2}, (12 * ({1})) || ' months')) = STRFTIME('%d', {2}) THEN DATE({2}, (12 * ({1})) || ' months') ELSE DATE({2}, (12 * ({1})) || ' months', 'start of month', '-1 day') END)"
+          quarter of a date: "(CASE WHEN STRFTIME('%d', DATE({2}, (3 * ({1})) || ' months')) = STRFTIME('%d', {2}) THEN DATE({2}, (3 * ({1})) || ' months') ELSE DATE({2}, (3 * ({1})) || ' months', 'start of month', '-1 day') END)"
+          month of a date: "(CASE WHEN STRFTIME('%d', DATE({2}, ({1}) || ' months')) = STRFTIME('%d', {2}) THEN DATE({2}, ({1}) || ' months') ELSE DATE({2}, ({1}) || ' months', 'start of month', '-1 day') END)"
+          week of a date: "DATE({2}, (7 * ({1})) || ' days')"
+          day of a date: "DATE({2}, ({1}) || ' days')"
+          year of a datetime: "(CASE WHEN STRFTIME('%d', DATE({2}, (12 * ({1})) || ' months')) = STRFTIME('%d', {2}) THEN DATETIME({2}, (12 * ({1})) || ' months') ELSE DATE({2}, (12 * ({1})) || ' months', 'start of month', '-1 day') || ' ' || TIME({2}) END)"
+          quarter of a datetime: "(CASE WHEN STRFTIME('%d', DATE({2}, (3 * ({1})) || ' months')) = STRFTIME('%d', {2}) THEN DATETIME({2}, (3 * ({1})) || ' months') ELSE DATE({2}, (3 * ({1})) || ' months', 'start of month', '-1 day') || ' ' || TIME({2}) END)"
+          month of a datetime: "(CASE WHEN STRFTIME('%d', DATE({2}, ({1}) || ' months')) = STRFTIME('%d', {2}) THEN DATETIME({2}, ({1}) || ' months') ELSE DATE({2}, ({1}) || ' months', 'start of month', '-1 day') || ' ' || TIME({2}) END)"
+          week of a datetime: "DATETIME({2}, (7 * ({1})) || ' days')"
+          day of a datetime: "DATETIME({2}, ({1}) || ' days')"
+          hour: "DATETIME({2}, ({1}) || ' hours')"
+          minute: "DATETIME({2}, ({1}) || ' minutes')"
+          second: "DATETIME({2}, ({1}) || ' seconds')"
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
 
-  # A week of a FISCAL year: Tableau numbers it from the fiscal year's start, by a rule the
-  # compiler is not told. The reader names a week pill on a data source with a fiscal year
-  # start this way rather than compile the calendar week.
   - id: tableau.fiscal_week
     match: {language: tableau-calc, function: FISCAL_WEEK}
     emit: {untranslatable: "a week of a fiscal year (the data source's Date Properties start the year in another month), which Tableau numbers by a rule this compiler is not told"}
@@ -1426,13 +1464,33 @@ rules:
         tsql: "DATEPART({0!word}, {1})"
       # Postgres and Databricks name the day of the year `doy`.
       part_arg: 0
+      kind_arg: 1
       part_templates:
+        sqlite:
+          year: "CAST(STRFTIME('%Y', {1}) AS INTEGER)"
+          quarter: "((CAST(STRFTIME('%m', {1}) AS INTEGER) + 2) / 3)"
+          month: "CAST(STRFTIME('%m', {1}) AS INTEGER)"
+          dayofyear: "CAST(STRFTIME('%j', {1}) AS INTEGER)"
+          day: "CAST(STRFTIME('%d', {1}) AS INTEGER)"
+          hour: "CAST(STRFTIME('%H', {1}) AS INTEGER)"
+          minute: "CAST(STRFTIME('%M', {1}) AS INTEGER)"
+          second: "CAST(STRFTIME('%S', {1}) AS INTEGER)"
+        # A date without a time has no hour to read there.
+        tsql:
+          hour of a date: "DATEPART(hour, CAST({1} AS DATETIME2))"
+          minute of a date: "DATEPART(minute, CAST({1} AS DATETIME2))"
+          second of a date: "DATEPART(second, CAST({1} AS DATETIME2))"
+        bigquery:
+          hour of a date: "EXTRACT(hour FROM CAST({1} AS DATETIME))"
+          minute of a date: "EXTRACT(minute FROM CAST({1} AS DATETIME))"
+          second of a date: "EXTRACT(second FROM CAST({1} AS DATETIME))"
         postgres: {dayofyear: "CAST(DATE_PART('doy', {1}) AS INTEGER)"}
         databricks: {dayofyear: "DATE_PART('DOY', {1})"}
       literal_values: {"0": [year, quarter, month, dayofyear, day, hour, minute, second]}
       # The ISO day of week (Monday = 1 … Sunday = 7) in each dialect, for the engine's
       # weekday: Tableau's number is that day counted from the data source's start of week.
       weekday_iso:
+        sqlite: "((CAST(STRFTIME('%w', {0}) AS INTEGER) + 6) % 7 + 1)"
         snowflake: "DAYOFWEEKISO({0})"
         duckdb: "ISODOW({0})"
         postgres: "(MOD(CAST(EXTRACT(DOW FROM {0}) AS INTEGER) + 6, 7) + 1)"
@@ -1440,7 +1498,7 @@ rules:
         databricks: "(MOD(DAYOFWEEK({0}) + 5, 7) + 1)"
         bigquery: "(MOD(EXTRACT(DAYOFWEEK FROM {0}) + 5, 7) + 1)"
         tsql: "(((DATEDIFF(day, CAST('1900-01-01' AS DATE), {0}) % 7) + 7) % 7 + 1)"
-    dialects: [snowflake, postgres, redshift, databricks, duckdb, bigquery, tsql]
+    dialects: [snowflake, postgres, redshift, databricks, duckdb, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
 
@@ -1968,7 +2026,7 @@ rules:
     emit:
       template: "RIGHT({0}, {1})"
       dialect_templates:
-        sqlite: "SUBSTR({0}, MAX(LENGTH({0}) - {1}, 0) + 1)"
+        sqlite: "(CASE WHEN {1} >= LENGTH({0}) THEN {0} ELSE SUBSTR({0}, LENGTH({0}) - {1} + 1) END)"
     tier: stable
     evidence: tableau-calc
   - id: tableau.replace
@@ -2025,6 +2083,15 @@ rules:
       # Postgres has no DATEDIFF: the boundaries crossed, written per part.
       part_arg: 2
       part_templates:
+        # DATEDIFF with a unit counts the units that have passed there, not the starts of a part between.
+        databricks:
+          year: "(YEAR({1}) - YEAR({0}))"
+          quarter: "((YEAR({1}) - YEAR({0})) * 4 + QUARTER({1}) - QUARTER({0}))"
+          month: "((YEAR({1}) - YEAR({0})) * 12 + MONTH({1}) - MONTH({0}))"
+          day: "DATEDIFF(CAST({1} AS DATE), CAST({0} AS DATE))"
+          hour: "TIMESTAMPDIFF(HOUR, DATE_TRUNC('HOUR', {0}), DATE_TRUNC('HOUR', {1}))"
+          minute: "TIMESTAMPDIFF(MINUTE, DATE_TRUNC('MINUTE', {0}), DATE_TRUNC('MINUTE', {1}))"
+          second: "TIMESTAMPDIFF(SECOND, DATE_TRUNC('SECOND', {0}), DATE_TRUNC('SECOND', {1}))"
         postgres:
           year: "CAST((EXTRACT(YEAR FROM {1}) - EXTRACT(YEAR FROM {0})) AS INTEGER)"
           quarter: "CAST((EXTRACT(YEAR FROM {1}) - EXTRACT(YEAR FROM {0})) * 4 + EXTRACT(QUARTER FROM {1}) - EXTRACT(QUARTER FROM {0}) AS INTEGER)"
@@ -2045,8 +2112,26 @@ rules:
       dialect_templates:
         bigquery: "DATETIME_DIFF(CAST({2} AS DATETIME), CAST({1} AS DATETIME), {0!word})"
         tsql: "DATEDIFF({0!word}, {1}, {2})"
+        redshift: "DATEDIFF({0!word}, {1}, {2})"
       part_arg: 0
       part_templates:
+        # DATEDIFF with a unit counts the units that have passed there, not the starts of a part between.
+        databricks:
+          year: "(YEAR({2}) - YEAR({1}))"
+          quarter: "((YEAR({2}) - YEAR({1})) * 4 + QUARTER({2}) - QUARTER({1}))"
+          month: "((YEAR({2}) - YEAR({1})) * 12 + MONTH({2}) - MONTH({1}))"
+          day: "DATEDIFF(CAST({2} AS DATE), CAST({1} AS DATE))"
+          hour: "TIMESTAMPDIFF(HOUR, DATE_TRUNC('HOUR', {1}), DATE_TRUNC('HOUR', {2}))"
+          minute: "TIMESTAMPDIFF(MINUTE, DATE_TRUNC('MINUTE', {1}), DATE_TRUNC('MINUTE', {2}))"
+          second: "TIMESTAMPDIFF(SECOND, DATE_TRUNC('SECOND', {1}), DATE_TRUNC('SECOND', {2}))"
+        sqlite:
+          year: "(CAST(STRFTIME('%Y', {2}) AS INTEGER) - CAST(STRFTIME('%Y', {1}) AS INTEGER))"
+          quarter: "((CAST(STRFTIME('%Y', {2}) AS INTEGER) - CAST(STRFTIME('%Y', {1}) AS INTEGER)) * 4 + (CAST(STRFTIME('%m', {2}) AS INTEGER) + 2) / 3 - (CAST(STRFTIME('%m', {1}) AS INTEGER) + 2) / 3)"
+          month: "((CAST(STRFTIME('%Y', {2}) AS INTEGER) - CAST(STRFTIME('%Y', {1}) AS INTEGER)) * 12 + CAST(STRFTIME('%m', {2}) AS INTEGER) - CAST(STRFTIME('%m', {1}) AS INTEGER))"
+          day: "CAST(JULIANDAY(DATE({2})) - JULIANDAY(DATE({1})) AS INTEGER)"
+          hour: "((CAST(STRFTIME('%s', STRFTIME('%Y-%m-%d %H:00:00', {2})) AS INTEGER) - CAST(STRFTIME('%s', STRFTIME('%Y-%m-%d %H:00:00', {1})) AS INTEGER)) / 3600)"
+          minute: "((CAST(STRFTIME('%s', STRFTIME('%Y-%m-%d %H:%M:00', {2})) AS INTEGER) - CAST(STRFTIME('%s', STRFTIME('%Y-%m-%d %H:%M:00', {1})) AS INTEGER)) / 60)"
+          second: "(CAST(STRFTIME('%s', {2}) AS INTEGER) - CAST(STRFTIME('%s', {1}) AS INTEGER))"
         postgres:
           year: "CAST((EXTRACT(YEAR FROM {2}) - EXTRACT(YEAR FROM {1})) AS INTEGER)"
           quarter: "CAST((EXTRACT(YEAR FROM {2}) - EXTRACT(YEAR FROM {1})) * 4 + EXTRACT(QUARTER FROM {2}) - EXTRACT(QUARTER FROM {1}) AS INTEGER)"
@@ -2055,7 +2140,7 @@ rules:
           hour: "CAST(EXTRACT(EPOCH FROM (DATE_TRUNC('hour', CAST({2} AS TIMESTAMP)) - DATE_TRUNC('hour', CAST({1} AS TIMESTAMP)))) / 3600 AS INTEGER)"
           minute: "CAST(EXTRACT(EPOCH FROM (DATE_TRUNC('minute', CAST({2} AS TIMESTAMP)) - DATE_TRUNC('minute', CAST({1} AS TIMESTAMP)))) / 60 AS INTEGER)"
           second: "CAST(EXTRACT(EPOCH FROM (DATE_TRUNC('second', CAST({2} AS TIMESTAMP)) - DATE_TRUNC('second', CAST({1} AS TIMESTAMP)))) / 1 AS INTEGER)"
-    dialects: [snowflake, duckdb, redshift, databricks, postgres, bigquery, tsql]
+    dialects: [snowflake, duckdb, redshift, databricks, postgres, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
     note: Counts the part boundaries crossed, as the calc language does; a week counts from the data source's start of week and is refused.
@@ -2130,6 +2215,12 @@ rules:
     emit:
       template: "{0}"
       parts:
+        # No names of months or weekdays there.
+        sqlite:
+          year: "STRFTIME('%Y', {d})"
+          quarter: "CAST((CAST(STRFTIME('%m', {d}) AS INTEGER) + 2) / 3 AS VARCHAR)"
+          day: "STRFTIME('%d', {d})"
+          dayofyear: "CAST(CAST(STRFTIME('%j', {d}) AS INTEGER) AS VARCHAR)"
         snowflake:
           year: "TO_VARCHAR({d}, 'YYYY')"
           quarter: "TO_VARCHAR(QUARTER({d}))"
@@ -2186,7 +2277,7 @@ rules:
         databricks: "CAST({0} AS STRING)"
         bigquery: "CAST({0} AS STRING)"
         tsql: "CAST({0} AS VARCHAR(12))"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
 
@@ -2244,6 +2335,7 @@ rules:
     emit:
       template: "{0}"
       day_of_year:
+        sqlite: "CAST(STRFTIME('%j', {0}) AS INTEGER)"
         snowflake: "DAYOFYEAR({0})"
         duckdb: "DAYOFYEAR({0})"
         postgres: "CAST(EXTRACT(DOY FROM {0}) AS INTEGER)"
@@ -2252,6 +2344,7 @@ rules:
         bigquery: "EXTRACT(DAYOFYEAR FROM {0})"
         tsql: "DATEPART(dayofyear, {0})"
       year_start:
+        sqlite: "DATE({0}, 'start of year')"
         snowflake: "DATE_TRUNC('year', {0})"
         duckdb: "DATE_TRUNC('year', {0})"
         postgres: "DATE_TRUNC('year', {0})"
@@ -2259,7 +2352,7 @@ rules:
         databricks: "DATE_TRUNC('YEAR', {0})"
         bigquery: "DATE_TRUNC(DATE({0}), YEAR)"
         tsql: "DATEFROMPARTS(YEAR({0}), 1, 1)"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
   - id: tableau.makedate
@@ -2267,13 +2360,14 @@ rules:
     emit:
       template: "DATE_FROM_PARTS({0}, {1}, {2})"
       dialect_templates:
+        sqlite: "DATE(SUBSTR('000' || {0}, -4) || '-' || SUBSTR('0' || {1}, -2) || '-' || SUBSTR('0' || {2}, -2))"
         duckdb: "MAKE_DATE(CAST({0} AS BIGINT), CAST({1} AS BIGINT), CAST({2} AS BIGINT))"
         postgres: "MAKE_DATE({0}, {1}, {2})"
         redshift: "TO_DATE(LPAD(CAST({0} AS VARCHAR), 4, '0') || LPAD(CAST({1} AS VARCHAR), 2, '0') || LPAD(CAST({2} AS VARCHAR), 2, '0'), 'YYYYMMDD')"
         databricks: "MAKE_DATE({0}, {1}, {2})"
         bigquery: "DATE({0}, {1}, {2})"
         tsql: "DATEFROMPARTS({0}, {1}, {2})"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
   - id: tableau.maketime
@@ -2281,6 +2375,7 @@ rules:
     emit:
       template: "TIME_FROM_PARTS({0}, {1}, {2})"
       dialect_templates:
+        sqlite: "TIME(SUBSTR('0' || {0}, -2) || ':' || SUBSTR('0' || {1}, -2) || ':' || SUBSTR('0' || {2}, -2))"
         duckdb: "MAKE_TIME(CAST({0} AS BIGINT), CAST({1} AS BIGINT), CAST({2} AS DOUBLE))"
         postgres: "MAKE_TIME({0}, {1}, {2})"
         redshift: "CAST(LPAD(CAST({0} AS VARCHAR), 2, '0') || ':' || LPAD(CAST({1} AS VARCHAR), 2, '0') || ':' || CAST({2} AS VARCHAR) AS TIME)"
@@ -2288,7 +2383,7 @@ rules:
         databricks: "MAKE_TIMESTAMP(1899, 12, 30, {0}, {1}, {2})"
         bigquery: "TIME({0}, {1}, {2})"
         tsql: "TIMEFROMPARTS({0}, {1}, {2}, 0, 0)"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
   - id: tableau.makedatetime
@@ -2296,13 +2391,14 @@ rules:
     emit:
       template: "TIMESTAMP_NTZ_FROM_PARTS(CAST({0} AS DATE), CAST({1} AS TIME))"
       dialect_templates:
+        sqlite: "DATETIME(DATE({0}) || ' ' || TIME({1}))"
         duckdb: "(CAST({0} AS DATE) + CAST({1} AS TIME))"
         postgres: "(CAST({0} AS DATE) + CAST({1} AS TIME))"
         redshift: "(CAST({0} AS DATE) + CAST({1} AS TIME))"
         databricks: "MAKE_TIMESTAMP(YEAR({0}), MONTH({0}), DAY({0}), HOUR({1}), MINUTE({1}), SECOND({1}))"
         bigquery: "DATETIME(CAST({0} AS DATE), CAST({1} AS TIME))"
         tsql: "(CAST(CAST({0} AS DATE) AS DATETIME) + CAST(CAST({1} AS TIME) AS DATETIME))"
-    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql]
+    dialects: [snowflake, duckdb, postgres, redshift, databricks, bigquery, tsql, sqlite]
     tier: stable
     evidence: tableau-calc
   - id: tableau.date
@@ -2327,17 +2423,17 @@ rules:
     emit:
       template: "(CASE WHEN {0} IS NULL THEN NULL ELSE TRY_TO_DATE({0}) IS NOT NULL END)"
       dialect_templates:
+        # A test of a number, as there is no true/false value.
+        tsql: "(CASE WHEN {0} IS NULL THEN NULL WHEN TRY_CAST({0} AS DATE) IS NULL THEN 0 ELSE 1 END = 1)"
         duckdb: "(CASE WHEN {0} IS NULL THEN NULL ELSE TRY_CAST({0} AS DATE) IS NOT NULL END)"
         databricks: "(CASE WHEN {0} IS NULL THEN NULL ELSE TRY_CAST({0} AS DATE) IS NOT NULL END)"
         bigquery: "(CASE WHEN {0} IS NULL THEN NULL ELSE SAFE_CAST({0} AS DATE) IS NOT NULL END)"
         # pg_input_is_valid: PostgreSQL 16 and later.
         postgres: "(CASE WHEN {0} IS NULL THEN NULL ELSE pg_input_is_valid({0}, 'date') END)"
-    dialects: [snowflake, duckdb, databricks, bigquery, postgres]
+    dialects: [snowflake, duckdb, databricks, bigquery, postgres, tsql]
     no_form:
       redshift: no cast of text to a date that gives NULL rather than an error
-      tsql: >-
-        the test is a value that is TRUE, FALSE or NULL, and T-SQL has no boolean value
-        (ISDATE is a number, and a CASE cannot return a test)
+      sqlite: no check of a text as a date (its DATE takes 30 February and a plain number)
     tier: stable
     evidence: tableau-calc
   # DATEPARSE(format, text): the format is Tableau's (ICU) pattern, a literal; the engine
@@ -2366,6 +2462,7 @@ rules:
         bigquery: {yyyy: "%Y", yy: "%y", MMMM: "%B", MMM: "%b", MM: "%m", dd: "%d", HH: "%H", hh: "%I", mm: "%M", "ss.SSS": "%E3S", ss: "%S", a: "%p"}
     dialects: [snowflake, duckdb, databricks, bigquery, tsql]
     no_form:
+      sqlite: no parse of text by a format
       postgres: >-
         no parse of text by a format that gives NULL where the text does not parse
         (TO_TIMESTAMP raises an error there)

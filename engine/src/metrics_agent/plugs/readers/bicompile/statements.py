@@ -1394,7 +1394,9 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
         own_blank = {}
         for m in unit.get("measures", []):
             name = _measure_alias(m["name"])
-            if ("func", "SELECTEDVALUE") in [(k, str(v).upper()) for k, v in _expanded_tokens(m.get("formula") or "", measures)] \
+            # context.py takes over, except on Trino, which has no comparison for blank members.
+            if rules.operator("null_safe_eq", dialect) and ("func", "SELECTEDVALUE") in [
+                    (k, str(v).upper()) for k, v in _expanded_tokens(m.get("formula") or "", measures)] \
                     and _blank_member_test(source, list(model_graph or graph or [])):
                 res.coverage = REFUSED
                 res.reason = f"measure {m['name']!r}: SELECTEDVALUE on the row of the members that nobody listed is not compiled in this form"

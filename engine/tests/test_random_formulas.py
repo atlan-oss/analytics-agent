@@ -134,6 +134,14 @@ class WhatTheyFound(unittest.TestCase):
                     got = division.made(measure, dialect, by=())
                     self.assertEqual((got.coverage, zeros in got.sql), ("translated", exact))
 
+    def test_no_answer_is_given_up_where_nothing_else_takes_over(self):
+        """The second route adds the row of the members that nobody listed. Trino has none for a table by a column, and keeps its answer without that row."""
+        formulas = {"brand": "SELECTEDVALUE(Products[Category])", "or": 'SELECTEDVALUE(Products[Category],"many")', "is": 'IF(SELECTEDVALUE(Products[Category])="Bikes",1,0)'}
+        for dialect in ("trino", "duckdb", "snowflake"):
+            for title, got in ways.translated(formulas, [(name, name, CATEGORY, [], "tableEx") for name in formulas], dialect).items():
+                with self.subTest(title, dialect=dialect):
+                    self.assertIsInstance(got, list, got)
+
     def test_each(self):
         for cause, nodes in FOUND.items():
             for dialect in ("duckdb", "sqlite"):

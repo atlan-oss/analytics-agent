@@ -1494,7 +1494,10 @@ class _Parser(_Dates):
             raise errors[0]
         outer = [each for group in self.calculate_filters for _sql, columns in group for each in columns or [("", None)]]
         calendar = _bare(self.date_set.column[1]) if self.date_set is not None else None
-        for _head, gone in removal:
+        for head, gone in removal:
+            if head == "ALLSELECTED":
+                continue            # it keeps what an outer CALCULATE filters by (seen live)
+
             def taken(column, table):
                 return (column, table) not in gone["except"] and (gone["all"] or table in gone["tables"] or (column, table) in gone["columns"])
             if any(not column or taken(column, table) for column, table in outer) or calendar and (

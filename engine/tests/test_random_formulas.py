@@ -92,7 +92,7 @@ YTD = dax.calc(REVENUE, dax.change_table(dax.year_so_far()))
 FOUND = {
     "an outer filter that an inner ALL takes away": [dax.calc(dax.two("/", REVENUE, dax.calc(REVENUE, inner)), outer) for inner, outer in (
         (dax.change_gone("Date"), IN_2024), (dax.change_gone(YEAR), IN_2024), (dax.change_gone("Customers"), NORTH), (dax.change_gone("Orders"), IN_2024), (dax.change_except("Customers", REGION), NORTH),
-        (dax.change_selected("Customers"), NORTH), (dax.change_table(dax.all_of(YEAR)), IN_2024), (dax.change_gone("Customers"), IN_2024), (dax.change_test(YEAR, "=", 2025), IN_2024))],
+        (dax.change_table(dax.all_of(YEAR)), IN_2024), (dax.change_gone("Customers"), IN_2024), (dax.change_test(YEAR, "=", 2025), IN_2024))],
     "an outer period that an inner ALL takes away": [dax.calc(dax.two("/", REVENUE, dax.calc(REVENUE, inner)), dax.change_table(dax.shifted("SAMEPERIODLASTYEAR('Date'[Date])", -12)))
                                                     for inner in (dax.change_gone("Date"), dax.change_gone("Orders"), dax.change_gone(YEAR), dax.change_gone("Customers"))],
     "a number of a wider context joined to a text": [dax.beside("n: ", dax.calc(REVENUE, IN_2024)), dax.beside("n: ", dax.calc(REVENUE, dax.change_gone("Products")))],

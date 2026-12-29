@@ -531,7 +531,9 @@ class SetupBoundary(unittest.TestCase):
             if module == "psycopg":
                 raise ImportError("private path: libpq library not found")
 
+        # The check runs in its own environment. Here it would judge the packages of whoever runs the tests, pip included.
         with mock.patch.object(runtime_check.importlib, "import_module", side_effect=load), \
+                mock.patch.object(runtime_check, "damaged", return_value=None), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(runtime_check.main(["postgres"], verify=True), 1)
         self.assertEqual(output.getvalue(), "libpq\n")

@@ -239,6 +239,8 @@ rules:
   - id: dax.divide
     match: {language: dax, function: DIVIDE}
     emit:
+      # Two whole numbers divide to a fraction. A database that would cut it gets its own form (numeric_sql.quotient).
+      fractional: true
       template: "{0} / NULLIF({1}, 0)"
       by_arity:
         "3": "CASE WHEN COALESCE({1}, 0) = 0 THEN {2} ELSE {0} / {1} END"
@@ -466,6 +468,7 @@ rules:
   - id: dax.divide_operator
     match: {language: dax, function: "/"}
     emit:
+      fractional: true
       template: >-
         (CASE WHEN {0} IS NULL THEN NULL WHEN COALESCE({1}, 0) = 0 THEN CAST(CASE WHEN {0} > 0
         THEN 'Infinity' WHEN {0} < 0 THEN '-Infinity' ELSE 'NaN' END AS DOUBLE) ELSE {0} / {1} END)
@@ -1810,6 +1813,7 @@ rules:
   - id: tableau.divide_operator
     match: {language: tableau-calc, function: "/"}
     emit:
+      fractional: true
       template: "({0} / NULLIF({1}, 0))"
       # SQLite divides two integers as integers (5 / 6 is 0); the calc divides as decimals.
       dialect_templates: {sqlite: "(CAST({0} AS REAL) / NULLIF({1}, 0))"}
@@ -2610,12 +2614,17 @@ rules:
 
   # Numbers: DIV truncates toward zero; SQUARE and `^` are powers; MIN / MAX of two values
   # are NULL when either is (a single argument is the aggregate).
+  # The whole part of a division of whole numbers. A database whose `/` makes a floating-point number of them loses the
+  # last units of a number above 9,007,199,254,740,992, so it divides with its own whole-number form.
   - id: tableau.div
     match: {language: tableau-calc, function: DIV}
     emit:
       template: "CAST(TRUNC({0} / NULLIF({1}, 0)) AS BIGINT)"
       dialect_templates:
-        databricks: "CAST({0} / NULLIF({1}, 0) AS BIGINT)"
+        duckdb: "CAST(TRUNC({0} // NULLIF({1}, 0)) AS BIGINT)"
+        bigquery: "CAST(DIV(CAST({0} AS BIGNUMERIC), NULLIF(CAST({1} AS BIGNUMERIC), 0)) AS BIGINT)"
+        databricks: "CAST({0} DIV NULLIF({1}, 0) AS BIGINT)"
+        postgres: "CAST(DIV(CAST({0} AS NUMERIC), NULLIF(CAST({1} AS NUMERIC), 0)) AS BIGINT)"
         tsql: "CAST({0} / NULLIF({1}, 0) AS BIGINT)"
         sqlite: "CAST({0} / NULLIF({1}, 0) AS INTEGER)"
     tier: stable

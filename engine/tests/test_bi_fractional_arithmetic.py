@@ -56,6 +56,24 @@ class FractionalArithmetic(unittest.TestCase):
                             db.execute("INSERT INTO orders VALUES (1, 2)")
                             self.assertEqual(db.execute(sql).fetchone(), (0.5,))
 
+    def test_div_keeps_every_unit_of_a_whole_number(self):
+        """Tableau's DIV is a division of whole numbers. Through a floating-point number, 9,007,199,254,740,993 comes back one less."""
+        numbers = [(9007199254740993, 1), (-9007199254740993, 2), (11, 2), (-11, 2), (7, 0), (None, 3)]
+        import duckdb
+        for dialect in ("sqlite", "duckdb"):
+            with sqlite3.connect(":memory:") if dialect == "sqlite" else duckdb.connect() as db:
+                db.execute("CREATE TABLE orders(a BIGINT, b BIGINT)")
+                for a, b in numbers:
+                    db.execute("DELETE FROM orders")
+                    db.execute("INSERT INTO orders VALUES (?, ?)", (a, b))
+                    for formula in ("DIV([a], [b])", "DIV(SUM([a]), SUM([b]))"):
+                        with self.subTest(formula, dialect=dialect, a=a, b=b):
+                            wanted = None if a is None or not b else abs(a) // b * (1 if a > 0 else -1)
+                            sql = statement(formula if "SUM" in formula else f"MAX({formula})", "tableau-calc", dialect)
+                            self.assertEqual(db.execute(sql).fetchone(), (wanted,))
+        for dialect in TYPED:
+            self.assertNotRegex(statement("MAX(DIV([a], [b]))", "tableau-calc", dialect), r"1\.0|REAL|FLOAT|DOUBLE")
+
     def test_calculated_column_divides_each_whole_value(self):
         unit = {"unit_id": "tile", "warehouse_tables": ["orders"], "group_by": ["part"],
                 "group_by_tables": ["orders"], "filters": [], "join_graph": [],

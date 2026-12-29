@@ -102,6 +102,9 @@ FOUND = {
     "a blank counts as 0 behind a function": [dax.when(dax.test("=", dax.if_error(dax.two("/", AVERAGE, dax.of_column("MAX", dax.AMOUNT)), dax.fixed(0)), dax.over("MAX", dax.values_of(REGION), AVERAGE)), dax.fixed(1), dax.fixed(2)),
                                              dax.when(dax.test("<=", dax.switch([(dax.test(">", ORDERS, REVENUE), ORDERS)], None), dax.over("MIN", dax.values_of(CATEGORY), REVENUE)), dax.fixed(1), dax.fixed(2))],
     "the visual's own column under the warehouse's name": [dax.by_sign(REVENUE, dax.when(dax.test("=", dax.selected_value(column), dax.fixed(value)), ORDERS, AVERAGE)) for column, value in ((REGION, "North"), (CATEGORY, "Bikes"))],
+    "one value of a column that the CALCULATE around it filters": [dax.calc(inner, dax.change_test(*test)) for inner, test in (
+        (dax.when(dax.has_one(YEAR), REVENUE), (YEAR, "=", 2025)), (dax.when(dax.has_one(YEAR), REVENUE, ORDERS), (YEAR, "=", 2025, True)), (dax.when(dax.has_one(CATEGORY), REVENUE, ORDERS), (PRODUCT, "=", "Road Bike")),
+        (dax.when(dax.has_one(YEAR), REVENUE, ORDERS), (CATEGORY, "=", "Bikes")), (dax.when(dax.test("=", dax.selected_value(REGION), dax.fixed("North")), REVENUE, ORDERS), (REGION, "=", "North")))],
     "the members that nobody listed are one value": [dax.when(dax.has_one(column), dax.fixed("one"), dax.fixed("more")) for column in (CATEGORY, PRODUCT, REGION, STATUS)]}
 
 
@@ -137,8 +140,11 @@ class WhatTheyFound(unittest.TestCase):
     def test_no_answer_is_given_up_where_nothing_else_takes_over(self):
         """The second route adds the row of the members that nobody listed. Trino has none for a table by a column, and keeps its answer without that row."""
         formulas = {"brand": "SELECTEDVALUE(Products[Category])", "or": 'SELECTEDVALUE(Products[Category],"many")', "is": 'IF(SELECTEDVALUE(Products[Category])="Bikes",1,0)'}
+        beside = {"another table": 'CALCULATE(IF(HASONEVALUE(\'Date\'[Year]),SUM(Orders[Amount]),0),Products[Category]="Bikes")',
+                  "its own rows": 'CALCULATE(IF(SELECTEDVALUE(Products[Category])="Bikes",SUM(Orders[Amount]),0),Orders[Amount]>10)'}
+        asked = [(name, name, CATEGORY, [], "tableEx") for name in formulas] + [(name, name, STATUS, [], "tableEx") for name in beside]
         for dialect in ("trino", "duckdb", "snowflake"):
-            for title, got in ways.translated(formulas, [(name, name, CATEGORY, [], "tableEx") for name in formulas], dialect).items():
+            for title, got in ways.translated({**formulas, **beside}, asked, dialect).items():
                 with self.subTest(title, dialect=dialect):
                     self.assertIsInstance(got, list, got)
 

@@ -4342,6 +4342,11 @@ class _Parser(_Dates):
     def _not_beside_its_group(self, up: str, table: str) -> None:
         if any(_bare(t or self.ctx.source) == _bare(table) for _, t, _ in self.ctx.groups):
             raise CompileError(f"{up} of a column of {table}, by another column of the same table, is not compiled in this form")
+        # A CALCULATE's own filter on the table, or on one that filters it, leaves fewer values than the table's rows show.
+        reach = self.ctx.filtered_by(table)
+        own = {self.alias} if self.ctx.source in reach else set()
+        if self.row_filter and own.union(a for (_, t), a in self.ctx.plan.measure_at.items() if t in reach).intersection(re.findall(r"\b(\w+)\.", self.row_filter)):
+            raise CompileError(f"{up} of a column of {table} that a CALCULATE around it filters is not compiled in this form")
 
     def _dimension_filters(self, up: str, table: str) -> list[str]:
         """The visual's filters on `table`'s columns as predicates over its rows (alias `h`):

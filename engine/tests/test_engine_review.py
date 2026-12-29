@@ -3,6 +3,8 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -11,7 +13,7 @@ from unittest.mock import patch
 from metrics_agent.dashboard import translate
 from metrics_agent.dashboard.collect import dates_of, looks_around, without_notes
 from metrics_agent.dashboard.stages import Stopped
-from metrics_agent.lib import declared, dimensions, manifest
+from metrics_agent.lib import card_sql, declared, dimensions, manifest
 from metrics_agent.lib.card_sql import canonical_statement
 from metrics_agent.stages import x3_emit
 
@@ -128,15 +130,22 @@ class CanonicalFilters(unittest.TestCase):
             self.assertEqual(20, db.execute(sql).fetchone()[0])
         self.assertEqual('SELECT SUM(amount) AS "Sales"\nFROM   sales\n'
                          "WHERE  (region='A' OR region='B')\n  AND  paid=1", sql)
-        for unchanged in ("region='OR'", "(region='A' OR region='B')",
-                          "(region='A' OR region='B') AND paid=1",
-                          'paid IN (SELECT paid FROM rates WHERE a=1 OR b=2)'):
-            with self.subTest(filter=unchanged):
-                card['mandatory_filters'][0] = unchanged
-                self.assertTrue(canonical_statement(card, 'sqlite').endswith(
-                    f'WHERE  {unchanged}\n  AND  paid=1'))
-        card['mandatory_filters'][0] = 'region= OR'
-        self.assertIn('WHERE  (region= OR)', canonical_statement(card, 'sqlite'))
+        for bracketed in ("(region='A' OR region='B') AND paid=1", "region='this or that'", 'region= OR'):
+            with self.subTest(filter=bracketed):
+                card['mandatory_filters'][0] = bracketed
+                self.assertTrue(canonical_statement(card, 'sqlite').endswith(f'WHERE  ({bracketed})\n  AND  paid=1'))
+        card['mandatory_filters'][0] = "region='ORDER'"
+        self.assertTrue(canonical_statement(card, 'sqlite').endswith("WHERE  region='ORDER'\n  AND  paid=1"))
+
+    def test_the_statement_needs_no_packages(self):
+        """Ask composes a built metric's statement with the person's own Python."""
+        code = ("import importlib.util, sys\nspec = importlib.util.spec_from_file_location('card_sql', sys.argv[1])\n"
+                "module = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\n"
+                "print(module.canonical_statement({'name': 'Sales', 'entity': 'sales', 'formula': 'SUM(amount)', "
+                "'mandatory_filters': ['a = 1 OR b = 1', 'c = 2']}))")
+        run = subprocess.run([sys.executable, '-I', '-S', '-c', code, card_sql.__file__], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual('', run.stderr)
+        self.assertTrue(run.stdout.rstrip().endswith('WHERE  (a = 1 OR b = 1)\n  AND  c = 2'), run.stdout)
 
 
 class DashboardRead(unittest.TestCase):

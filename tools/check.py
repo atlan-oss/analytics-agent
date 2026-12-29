@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+import shared
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf'}
 MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', '.claude-plugin/plugin.json')
@@ -39,6 +41,7 @@ def files():
 
 
 def errors():
+    yield from shared.compare(ROOT)[1]
     tracked = files()
     folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}
     given = [path for path in (*tracked, *(ROOT / folder for folder in folders)) if path.relative_to(ROOT).parts[:1] != ('engine',)]

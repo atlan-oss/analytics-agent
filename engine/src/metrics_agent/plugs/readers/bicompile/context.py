@@ -15,7 +15,7 @@ from .context_values import SCALAR_VALUES, blank_as_lowest, direction, lookup_va
 from .units import _date_set_range, _date_step, _kept_rows, without_booleans
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
 from .joins import _NO_BOOLEAN, _bare, _card_ends, _edge_pairs, _expanded_tokens, _join_day, _test_pred, _typed_filter
-from .parser import _Parser, _column_ref, _table_ref, _zero, is_qualified_measure, tokenize
+from .parser import _Parser, _balanced, _column_ref, _table_ref, _zero, is_qualified_measure, tokenize
 from .windows import exact_numbers
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
@@ -721,8 +721,16 @@ class Scalar(_Parser):
     def typed(self, value, kind):
         if kind:
             self.kinds[value] = kind
-            self.kinds[value[1:-1].strip() if value.startswith("(") and value.endswith(")") else value] = kind
+            bare = value
+            while bare.startswith("(") and bare.endswith(")") and _balanced(bare[1:-1]):     # `_blank_kind` looks under all of them
+                bare = bare[1:-1].strip()
+                self.kinds[bare] = kind
         return value
+
+    def _dax_unary(self):
+        signed = self.peek() == ("op", "-")
+        sql = super()._dax_unary()
+        return self.typed(sql, "num") if signed else sql
 
     def _row_number_type(self, sql):
         return self.number_types.get(sql) or self.plan.variable_types.get(sql) or super()._row_number_type(sql)
@@ -765,6 +773,7 @@ class Scalar(_Parser):
         sql = super()._switch()
         (first, by_zero), *rest = self.parts
         self.parts = held
+        self.typed(sql, next((kind for value, _ in [*rest[1::2], *rest[len(rest) // 2 * 2:]] if (kind := self._blank_kind(value))), None))
         self.divides_by_zero(by_zero)
         if any(by_zero for _, by_zero in rest):
             # A condition counts where none before it is met, and a result where its own is the first.
@@ -1436,8 +1445,10 @@ class Scalar(_Parser):
             out = super().call(name)
             if up in ("EOMONTH", "DATE", "EDATE"):
                 self.kinds[out] = "date"
-            elif up in ("DATEDIFF", "QUARTER", "ABS", "TRUNC", "LN", "LOG", "LOG10", "DIVIDE", "DAY", "YEAR", "MONTH", "WEEKDAY"):
+            elif up in ("DATEDIFF", "QUARTER", "ABS", "TRUNC", "LN", "LOG", "LOG10", "DIVIDE", "DAY", "YEAR", "MONTH", "WEEKDAY", "ROUND", "SQRT"):
                 self.kinds[out] = "num"
+            elif up == "IFERROR":
+                out = self.typed(out, self._blank_kind(self.placed[0]) or self._blank_kind(self.placed[1]))
             if up in ("ISERROR", "ISBLANK", "CONTAINSSTRING"):
                 self.kinds[out] = "bool"
             if up in ("DATEDIFF", "DAY", "YEAR", "MONTH", "WEEKDAY", "QUARTER"):

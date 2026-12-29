@@ -3270,6 +3270,7 @@ class _Parser(_Dates):
                 raise CompileError(f"the {self.dialect} form of {up} for this part places "
                                    f"{len(placed)} of its {len(args)} arguments")
             emit = {**emit, "template": part_form, "extra_args_ok": True}
+        self.placed = args
         return self._round(emit, args) if up == "ROUND" else _apply(emit, args, name)
 
     def _round(self, emit: dict, args: list[str]) -> str:

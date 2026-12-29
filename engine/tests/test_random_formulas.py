@@ -68,8 +68,8 @@ def differences(nodes, dialect, tiles=TILES):
 
 
 class Everyday(unittest.TestCase):
-    def check(self, dialect, seed):
-        writer = dax.Everyday(seed)
+    def check(self, dialect, seed, writer=dax.Everyday):
+        writer = writer(seed)
         nodes = {node.dax: node for node in (writer.formula() for _ in range(FORMULAS)) if len(node.dax) < 500}
         wrong, tally = differences(list(nodes.values()), dialect)
         self.assertEqual(wrong, {})
@@ -85,10 +85,14 @@ class Everyday(unittest.TestCase):
     def test_on_sqlite(self):
         self.check("sqlite", SEED + 2)
 
+    def test_a_table_as_the_filter(self):
+        self.check("duckdb", SEED + 3, dax.AroundATable)
+
 
 REVENUE, ORDERS, AVERAGE = (dax.measure(name, dax.MEASURES[name]) for name in ("Revenue", "Order Count", "Average Order"))
 IN_2024, NORTH = dax.change_test(YEAR, "=", 2024), dax.change_test(REGION, "=", "North")
 YTD = dax.calc(REVENUE, dax.change_table(dax.year_so_far()))
+BIG = dax.filtered(dax.bare("Orders"), dax.test(">", dax.cell(dax.AMOUNT), dax.fixed(20)))
 FOUND = {
     "an outer filter that an inner ALL takes away": [dax.calc(dax.two("/", REVENUE, dax.calc(REVENUE, inner)), outer) for inner, outer in (
         (dax.change_gone("Date"), IN_2024), (dax.change_gone(YEAR), IN_2024), (dax.change_gone("Customers"), NORTH), (dax.change_gone("Orders"), IN_2024), (dax.change_except("Customers", REGION), NORTH),
@@ -102,6 +106,8 @@ FOUND = {
     "a blank counts as 0 behind a function": [dax.when(dax.test("=", dax.if_error(dax.two("/", AVERAGE, dax.of_column("MAX", dax.AMOUNT)), dax.fixed(0)), dax.over("MAX", dax.values_of(REGION), AVERAGE)), dax.fixed(1), dax.fixed(2)),
                                              dax.when(dax.test("<=", dax.switch([(dax.test(">", ORDERS, REVENUE), ORDERS)], None), dax.over("MIN", dax.values_of(CATEGORY), REVENUE)), dax.fixed(1), dax.fixed(2))],
     "the visual's own column under the warehouse's name": [dax.by_sign(REVENUE, dax.when(dax.test("=", dax.selected_value(column), dax.fixed(value)), ORDERS, AVERAGE)) for column, value in ((REGION, "North"), (CATEGORY, "Bikes"))],
+    "a table's rows around a measure that replaces a filter": [dax.calc(inner, dax.change_table(rows)) for rows in (BIG, dax.filtered(dax.all_table("Orders"), dax.test(">", dax.cell(dax.QUANTITY), dax.fixed(1)))) for inner in (
+        dax.calc(REVENUE, dax.change_test(STATUS, "=", "Paid")), dax.calc(REVENUE, dax.change_test(CATEGORY, "=", "Bikes")), dax.two("/", dax.calc(REVENUE, NORTH), REVENUE))],
     "one value of a column that the CALCULATE around it filters": [dax.calc(inner, dax.change_test(*test)) for inner, test in (
         (dax.when(dax.has_one(YEAR), REVENUE), (YEAR, "=", 2025)), (dax.when(dax.has_one(YEAR), REVENUE, ORDERS), (YEAR, "=", 2025, True)), (dax.when(dax.has_one(CATEGORY), REVENUE, ORDERS), (PRODUCT, "=", "Road Bike")),
         (dax.when(dax.has_one(YEAR), REVENUE, ORDERS), (CATEGORY, "=", "Bikes")), (dax.when(dax.test("=", dax.selected_value(REGION), dax.fixed("North")), REVENUE, ORDERS), (REGION, "=", "North")))],
@@ -184,6 +190,13 @@ class SeveralFilters(unittest.TestCase):
             found = {title: con.execute(statements[0][1]).fetchone()[0] for title, statements in got.items()}
         self.assertIsNotNone(found["year|2024"])
         self.assertEqual(found, {"year|2024": found["year|2024"], "year|2025": found["year|2024"], "both|2024": found["year|2024"], "both|2025": None})
+
+    def test_a_value_that_the_page_has_picked_already(self):
+        """All the rows that the measure asks for are among the picked ones, so nothing is lost with the replaced filter."""
+        paid, north, everything = dax.calc(REVENUE, PAID), dax.calc(REVENUE, dax.change_test(REGION, "=", "north")), dax.filtered(dax.all_table("Orders"), dax.test(">", dax.cell(dax.QUANTITY), dax.fixed(1)))
+        nodes = [dax.calc(paid, dax.change_table(BIG)), dax.calc(dax.two("/", north, REVENUE), dax.change_table(BIG)), dax.calc(paid, dax.change_table(everything))]
+        picked = [(STATUS, "in", ["Open", "Paid"]), PAGE]
+        self.assertEqual(differences(nodes, "duckdb", {"by year": ([YEAR], picked), "card": ([], picked)}), ({}, {"right": 6}))
 
     def test_a_table_that_holds_the_replaced_column(self):
         """The open orders, and a measure that asks for the paid ones: what is left of the table without its status isn't known. Only their buyers is another matter."""

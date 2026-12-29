@@ -177,6 +177,9 @@ def needs_filter_context(unit, model):
                 table, name = physical(_table_ref(value)), _column_ref(value).lower()
                 yield table, model["renames"].get((_bare(table), name), name).lower()
 
+    picked = {(physical(f.get("table")), str(f.get("column")).lower()): {str(v).lower() for v in (f["value"] if isinstance(f.get("value"), list) else [f.get("value")])}
+              for f in unit.get("filters") or [] if f.get("stage") == "dimension" and f.get("op") in ("in", "=", "eq")}
+
     def projects_selection(col):
         return col in external and any(t == col[0] and c != col[1] for t, c in external | groups)
 
@@ -195,6 +198,29 @@ def needs_filter_context(unit, model):
         elif op:
             return False
         return bool(set(columns(arg)) & selected)
+
+    def replaces(tokens, rows):
+        """Whether a CALCULATE in there takes a filter from outside away. For picked `rows` it doesn't matter where the page has picked
+        the very value that is asked for: its rows are all there."""
+        def lost(arg):
+            if _call_head(arg)[0] == "KEEPFILTERS":
+                return False
+            col = next(columns(arg), None)
+            return not (rows and len(arg) == 3 and arg[1] == ("op", "=") and col not in groups and arg[2][1].strip('"').lower() in picked.get(col, ()))
+        return any(k == "func" and v.upper() == "CALCULATE" and tokens[i+1:i+2] == [("lparen", "(")]
+                   and any(lost(arg) for arg in _call_args(tokens, i+1)[1][1:]) for i, (k, v) in enumerate(tokens))
+
+    def picks_rows(arg, inner):
+        """A FILTER over a table's rows, or over a column's values, as the filter of a CALCULATE. The known shapes read a filter that the
+        measure replaces off the picked rows, add the measure up once for each value, and leave out the values that no table lists."""
+        op, over = _call_head(arg)
+        parts = _split_top(over) if op == "FILTER" and over else []
+        if len(parts) != 2:
+            return False
+        head = _call_head(parts[0])[0]
+        if head in ("VALUES", "DISTINCT"):
+            return not any(k in ("func", "col") for k, _ in parts[1]) or replaces(inner, False)
+        return not head and len(parts[0]) == 1 and replaces(inner, True)
 
     def inspect(tokens, parents=(), direct=False):
         i = 0
@@ -241,6 +267,8 @@ def needs_filter_context(unit, model):
                 if direct and set(changes) - {"ALLSELECTED"} and any(p in ("SUMX", "MAXX", "MINX", "AVERAGEX") for p in parents):
                     return True
                 if "FILTER" in changes and (len(changes) > 1 or any(p.endswith("X") for p in parents)):
+                    return True
+                if any(picks_rows(arg, args[0]) for arg in args[1:]):
                     return True
                 if head == "CALCULATE" and set(changes) & _DATE_TABLES:
                     return True

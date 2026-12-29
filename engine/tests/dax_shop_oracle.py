@@ -714,6 +714,25 @@ class Everyday(Writer):
 
 
 # ── the visual
+class AroundATable(Everyday):
+    """A table as the filter of a CALCULATE, around a measure with or without a filter of its own."""
+
+    def table(self):
+        r, column, measured = self.r, self.r.choice([STATUS, CATEGORY, PRODUCT, REGION, CUSTOMER, YEAR, ORDER_CUSTOMER]), self.measure()
+        return r.choice([lambda: filtered(bare('Orders'), test(r.choice(['>', '<>']), cell(r.choice([AMOUNT, QUANTITY])), fixed(r.choice([1, 20])))),
+                         lambda: filtered(all_table('Orders'), test('>', cell(QUANTITY), fixed(1))), lambda: filtered(bare('Products'), test('>', cell(COST), fixed(5))),
+                         lambda: filtered(values_of(column), test('>', measured, fixed(r.choice([1, 3, 40])))), lambda: filtered(all_of(column), test('>', measured, fixed(3))),
+                         lambda: filtered(values_of(STATUS), test('<>', cell(STATUS), fixed('Cancelled'))), lambda: filtered(values_of(CATEGORY), test('<>', cell(CATEGORY), fixed('Gear'))),
+                         lambda: values_of(column)])()
+
+    def formula(self):
+        r, measured = self.r, self.measure()
+        change = r.choice([lambda: change_test(STATUS, '=', 'Paid', r.random() < .3), lambda: change_test(CATEGORY, '=', 'Bikes'), lambda: change_test(REGION, '=', 'North'), lambda: change_test(YEAR, '=', 2024),
+                           lambda: change_gone(r.choice(['Products', 'Customers', 'Orders', STATUS, CATEGORY, PRODUCT, REGION, YEAR]))])()
+        inner = r.choice([lambda: measured, lambda: calc(measured, change), lambda: calc(measured, change), lambda: two('/', measured, calc(measured, change)), lambda: two('-', calc(measured, change), measured)])()
+        return calc(inner, change_table(self.table()))
+
+
 def column_values(column, env):
     return [row[column] for row in distinct(rows_of(column[0], env, blank=True), [column])]
 

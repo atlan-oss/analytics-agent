@@ -53,7 +53,7 @@ def released(tag, run):
 
 def built(dist, root):
     """The wheel and the source archive, by the only names they may have."""
-    names = [f'atlan_analytics_engine-{version(root)}{ending}' for ending in ('-py3-none-any.whl', '.tar.gz')]
+    names = [f'analytics_engine-{version(root)}{ending}' for ending in ('-py3-none-any.whl', '.tar.gz')]
     if sorted(path.name for path in Path(dist).iterdir() if path.name != 'SHA256SUMS') != sorted(names):
         raise Refused(f'{dist} must hold {" and ".join(names)}, and nothing else.')
     return [Path(dist) / name for name in names]
@@ -152,7 +152,7 @@ def publish(dist, sha, root='.', run=gh):
         if found:   # an earlier run stopped before anyone could see it
             run('release', 'delete', tag, '--yes')
         sums.write_bytes(receipt)
-        run('release', 'create', tag, *map(str, [*files, sums]), '--draft', '--latest=false', '--target', sha, '--title', f'Analytics engine {number}',
+        run('release', 'create', tag, *map(str, [*files, sums]), '--draft', '--latest=false', '--target', sha, '--title', f'Analytics Engine {number}',
             '--notes', "The code that Atlan's analytics plugins share. They download it themselves, so there is nothing to install here.")
     with tempfile.TemporaryDirectory() as folder:
         run('release', 'download', tag, '--dir', folder, *(word for path in (*files, sums) for word in ('--pattern', path.name)))

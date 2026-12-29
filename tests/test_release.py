@@ -194,14 +194,14 @@ class CheckingAPullRequest(Repo):
     def test_a_change_to_the_engine_needs_a_version_that_is_not_out(self):
         """A plugin pins the engine it was tested with, so a version that is out never changes."""
         self.publish()
-        self.write('engine/pyproject.toml', '[project]\nname = "atlan-analytics-engine"\nversion = "1.1.0"\n')
+        self.write('engine/pyproject.toml', '[project]\nname = "analytics-engine"\nversion = "1.1.0"\n')
         self.write('engine/src/metrics_agent/core.py', 'one')
         self.assertIn('publishes engine 1.1.0', self.check())
         self.git('tag', 'engine-v1.1.0')
         before = self.git('rev-parse', 'HEAD')
         self.write('engine/src/metrics_agent/core.py', 'two')
         self.refused('Raise the version in engine/pyproject.toml', base=before)
-        self.write('engine/pyproject.toml', '[project]\nname = "atlan-analytics-engine"\nversion = "1.2.0"\n')
+        self.write('engine/pyproject.toml', '[project]\nname = "analytics-engine"\nversion = "1.2.0"\n')
         self.assertIn('publishes engine 1.2.0', self.check(base=before))
 
     def test_the_engine_s_tests_need_no_version(self):

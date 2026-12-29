@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = 'atlan-analytics-engine'
+ENGINE = 'analytics-engine'
 BOOTSTRAP = Path('metrics_agent/bootstrap')
 MISSING_ENGINE = 3
 RULES = ('metric.py', 'trident.py')

@@ -82,12 +82,12 @@ class Shared(unittest.TestCase):
             for name in ('metric.py', 'trident.py'):
                 (source / name).write_bytes(b'pass\n')
                 (scripts / name).write_bytes(b'pass\n')
-            (root / 'plugin/uv.lock').write_text('[[package]]\nname = "atlan-analytics-engine"\nversion = "8.8.8"\n',
+            (root / 'plugin/uv.lock').write_text('[[package]]\nname = "analytics-engine"\nversion = "8.8.8"\n',
                                                  encoding='utf-8')
             project = checkout / 'pyproject.toml'
 
             def check(version):
-                project.write_text(f'[project]\nname = "atlan-analytics-engine"\nversion = "{version}"\n', encoding='utf-8')
+                project.write_text(f'[project]\nname = "analytics-engine"\nversion = "{version}"\n', encoding='utf-8')
                 return subprocess.run([sys.executable, '-S', str(tool), 'check'], capture_output=True, text=True,
                                       env={**os.environ, 'PYTHONPATH': str(checkout / 'src')})
 
@@ -115,7 +115,7 @@ class Shared(unittest.TestCase):
             shutil.copyfile(ROOT / 'tools/shared.py', tool)
             scripts = root / 'skills/migrate/scripts'
             scripts.mkdir(parents=True)
-            (root / 'uv.lock').write_text(f'[[package]]\nname = "atlan-analytics-engine"\nversion = "{version}"\n',
+            (root / 'uv.lock').write_text(f'[[package]]\nname = "analytics-engine"\nversion = "{version}"\n',
                                           encoding='utf-8')
 
             def run(*args, path=site):
@@ -132,11 +132,11 @@ class Shared(unittest.TestCase):
             different = run('check')
             self.assertEqual(different.returncode, 1)
             self.assertIn('skills/migrate/scripts/prepare.py', different.stdout)
-            (root / 'uv.lock').write_text(f'[[package]]\nname = "atlan-analytics-engine"\nversion = "{wrong_version}"\n',
+            (root / 'uv.lock').write_text(f'[[package]]\nname = "analytics-engine"\nversion = "{wrong_version}"\n',
                                           encoding='utf-8')
             wrong = run('check')
             self.assertEqual((wrong.returncode, wrong.stdout, wrong.stderr),
-                             (3, f'atlan-analytics-engine {wrong_version} is not installed.\n', ''))
+                             (3, f'analytics-engine {wrong_version} is not installed.\n', ''))
 
     @unittest.skipUnless(os.environ.get('ANALYTICS_ENGINE_WHEEL'), 'set ANALYTICS_ENGINE_WHEEL to a local engine wheel')
     def test_the_installed_wheel_can_judge_and_read(self):
@@ -147,7 +147,7 @@ class Shared(unittest.TestCase):
 
             installed = subprocess.check_output(
                 [sys.executable, '-I', '-c',
-                 'from importlib.metadata import version; print(version("atlan-analytics-engine"))'],
+                 'from importlib.metadata import version; print(version("analytics-engine"))'],
                 cwd=root, text=True).strip()
             self.assertEqual(wheel_version(), installed)
 

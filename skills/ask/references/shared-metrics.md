@@ -100,7 +100,8 @@ For one rule, which the person confirmed and which is saved in the project. When
    Atlan."
 7. **Remember it.** Run `ASK definitions trident "<the rule's name>" <the metric's id>`, so a later change updates the same metric.
 8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. For a rule about a file, say that they can look up
-   how it's calculated, and need the same file to get the number. No ids. When the project has no `.atlan/share.json`, offer to remember the
+   how it's calculated, and need the same file to get the number. No ids. Then give one sentence that a colleague can use as it is, because an AI tool may
+   work the number out in its own way unless it's asked for the team's: "What is our refund rate? Use the metric my team has in Atlan Trident." When the project has no `.atlan/share.json`, offer to remember the
    workspace as [After a save](saved.md) says.
 
 To give it to another workspace later, share it again from step 1.

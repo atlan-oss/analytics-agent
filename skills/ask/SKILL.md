@@ -200,16 +200,18 @@ Run `ASK definitions offered`, then end with **one question in your own words**,
 not. It names this measure and says first what a yes solves, then where it is saved. Use only these facts:
 
 - **They have** one number, and said yes to how it's calculated. **Anyone else** who reports it works it out in their own way, so two people bring two numbers.
-- **Saved in Atlan Trident,** which Atlan makes too, a colleague who can open the chosen workspace gets this calculation when they ask their AI tool, and the
-  same number when they reach the same data. For a file, they see how it's calculated, and need the file for the number.
+- **Saved in Atlan Trident,** which Atlan makes too, a colleague who is signed in there and can open the chosen workspace can use this calculation: they ask their
+  AI tool for the team's metric, and get the same number when they reach the same data. One who has this plugin and a warehouse is asked whether to look there. For a
+  file, they see how it's calculated, and need the file for the number.
 - **It saves** the rule and its SQL, for a file its name too. Not the data, and not this answer.
+- **Never promise** that an AI tool looks there without being asked, that it keeps the number up to date, or that it gives anyone access to the data.
 
-"Want your whole team to get this same refund rate when they ask? I can save how it's calculated in Atlan Trident: the rule and its SQL, not your data."
+"Want your whole team to use this same refund rate? I can save how it's calculated in Atlan Trident: the rule and its SQL, not your data."
 
 On a yes, follow [Trident](references/shared-metrics.md): sign-in comes there, never in the question. On a no, run `ASK definitions trident "<name>" no` and
 don't bring it up again.
 
 Follow [Trident](references/shared-metrics.md) too when they ask to share something, or say they use it. When a rule whose `trident` is a
 metric's id changes, first read that metric there (step 5 of [Trident](references/shared-metrics.md)). When it still is the rule as it was before, ask with the number
-from before, `gave`: "Your team still gets £33,800 for rework cost. Update it in Atlan Trident for them too?" When you can't read it, or there was no number before, say
+from before, `gave`: "Your team's rework cost in Atlan Trident is still counted the old way, £33,800. Update it there too?" When you can't read it, or there was no number before, say
 no number: "This rule is in Atlan Trident too. Update it there?" When someone else changed it, show how it differs, and ask which one counts.

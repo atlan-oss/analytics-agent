@@ -22,7 +22,8 @@ Do not append the build's ready question or offer to keep the rule again.
 
 ## When asked
 
-- **Make a dashboard from these answers.** Follow [the build's dashboard guide](../../build/references/dashboard.md) with the definitions and results used.
+- **Make a dashboard from these answers.** With a build here, follow [the build's dashboard guide](../../build/references/dashboard.md) with the definitions and results used.
+  Without one, follow [a dashboard page](dashboard-page.md).
 - **Fix this built metric.** Use [Edit](../../metrics-generation/SKILL.md) to change its rule, check it again, and answer from the corrected definition once the check passes.
 - **Fix a Trident metric someone else owns.** Follow [Propose](../../metrics-generation/references/propose.md). Nothing changes until its owners accept it.
 - **Move a whole dashboard:** move, migrate, replace, retire or leave it, "rebuild this dashboard", "we want to stop using Power BI", or "all the numbers on it". That is what

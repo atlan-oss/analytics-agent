@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Answer a question about data and show how the number is calculated. Use when asked how much, how many, which, a rate or trend. Load it first, before you query a warehouse or open a CSV, Excel or SQLite file, even with a query tool. Not for changes."
+description: "Answer a question about data or make a dashboard of it, with how each number is counted. Use when asked how much, how many, a rate, trend or dashboard. Load it first, before you query a warehouse or open a CSV, Excel or SQLite file. Not for changes."
 ---
 
 # Ask your data
@@ -20,6 +20,11 @@ in a shell variable, it fails. It opens files, and needs nothing but Python 3.9 
 
 Run it from the person's project folder, by its full path. Never change into the skill's folder: opened
 data and confirmed rules are kept in the folder it runs from, and an update would delete them there.
+
+## A dashboard
+
+When they ask for a dashboard or a page of their data, follow [a dashboard page](references/dashboard-page.md): the rules first, every number from a query, and the page
+in the same turn. The rest of this file says how to open the data, find the rules and keep them.
 
 ## Questions from a guided build
 

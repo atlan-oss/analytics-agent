@@ -868,8 +868,8 @@ def next_options(gaps: dict, questions: int) -> list:
                        "description": "Questions your team asks, each with its known answer, so the score covers "
                                       "them too."})
     tail = ([{"key": "save", "label": "Review sharing in Atlan Trident",
-              "description": "Review who can see questions, answers, generated SQL and scores for every run. "
-                             "Nothing is sent yet."}] if questions >= SMALL_SET else []) \
+              "description": "Your team sees how often it's right and which answers were wrong. First you see who can "
+                             "read the questions, answers, SQL and scores. Nothing is sent yet."}] if questions >= SMALL_SET else []) \
         + [{"key": "done", "label": "I'm done", "description": "Stop here. Your agent stays ready to ask."}]
     return gaps_first[:4 - len(tail)] + tail
 

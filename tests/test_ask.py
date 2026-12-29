@@ -14,7 +14,6 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 
 os.environ["ATLAN_PLUGIN_TELEMETRY"] = "off"   # The scripts that these tests start send nothing.
@@ -1026,20 +1025,17 @@ class DefinitionsTest(AskCase):
         self.good("definitions", "save", "--replace", send=self.ACTIVE)   # after a no, a changed rule is a new question
         self.assertNotIn("trident", self.good("definitions", "list")["definitions"][0])
 
-    def test_a_no_for_one_rule_is_quiet_about_the_others_for_a_month(self):
-        self.good("definitions", "save", send=self.ACTIVE)
-        self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])
+    def test_a_no_is_quiet_in_this_project_from_then_on(self):
+        self.assertIs(True, self.good("definitions", "save", send=self.ACTIVE)["offer_to_share"], "the first rule they keep")
         self.good("definitions", "trident", "Active customers", "no")
         self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
         self.assertIs(False, self.good("definitions", "save", send={**self.ACTIVE, "name": "Other"})["offer_to_share"])
 
-    def test_trident_is_mentioned_once_for_each_project(self):
+    def test_who_kept_a_rule_before_and_never_heard_the_offer_gets_it_with_the_next_answer(self):
         self.good("definitions", "save", send=self.ACTIVE)
-        self.assertIs(False, self.good("definitions", "find", "active")["trident_mentioned"])
-        self.good("definitions", "mention-trident")
-        self.assertIs(True, self.good("definitions", "find", "active")["trident_mentioned"])
-        self.assertIn("already", self.bad("definitions", "mention-trident")["error"])
-        self.assertEqual(1, len(self.good("definitions", "list")["definitions"]))
+        self.assertIs(True, self.good("definitions", "find", "active")["offer_to_share"])
+        (self.state / "trident-mentioned").write_text("2026-12-28\n", encoding="utf-8")   # what an earlier version wrote with its one line
+        self.assertIs(False, self.good("definitions", "find", "active")["offer_to_share"])
 
     def test_find(self):
         self.good("definitions", "save", send=self.ACTIVE)
@@ -1066,7 +1062,7 @@ class DefinitionsTest(AskCase):
         kept, = self.good("definitions", "list")["definitions"]
         self.assertEqual(("Changed", "metric_01abc"), (kept["meaning"], kept["trident"]))
 
-    def test_sharing_is_offered_once_a_month_whatever_the_person_said(self):
+    def test_sharing_is_offered_once_in_a_project_whatever_the_person_said(self):
         def offered(name):
             return self.good("definitions", "save", send={**self.ACTIVE, "name": name})["offer_to_share"]
         self.assertTrue(offered("one"))
@@ -1074,13 +1070,9 @@ class DefinitionsTest(AskCase):
         self.assertFalse(offered("two"))
         self.assertFalse(self.good("definitions", "find", "customers")["offer_to_share"])
         kept = self.state / "offers.json"
-        for field in ("offered", "share_declined"):   # share_declined is what an earlier version wrote after a no
-            for days, again in ((0, False), (29, False), (30, False), (31, True)):
-                kept.write_text(json.dumps({field: (date.today() - timedelta(days=days)).isoformat()}), encoding="utf-8")
-                self.assertIs(again, offered(f"{field} {days}"), f"{field} {days}")
-        for text in ("not json", "[]", '{"offered": 5}'):
+        for text in ('{"offered": "2020-01-01"}', '{"share_declined": "2020-01-01"}', "not json"):   # an earlier version asked again after a month
             kept.write_text(text, encoding="utf-8")
-            self.assertTrue(self.good("definitions", "find", "customers")["offer_to_share"], "a broken note is no reason to fail")
+            self.assertFalse(self.good("definitions", "find", "customers")["offer_to_share"], text)
         self.assertIn("declined", self.bad("definitions", "declined")["error"])
 
     def test_only_a_rule_that_can_be_shared_is_offered(self):

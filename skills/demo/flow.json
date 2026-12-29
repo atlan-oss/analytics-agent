@@ -594,7 +594,7 @@
     {
      "id": "save_score",
      "label": "Review sharing in Atlan Trident",
-     "description": "Needs 5 questions or more. Review who can see questions, answers, generated SQL and scores for every run. Nothing is sent yet.",
+     "description": "Needs 5 questions or more. Your team sees how often it's right and which answers were wrong. First you see who can read the questions, answers, SQL and scores. Nothing is sent yet.",
      "leads_to": {
       "kind": "question",
       "run": "demo.check.score_workspace"
@@ -697,7 +697,7 @@
   "demo.rule.save_to_trident": {
    "header": "Save",
    "text": "{free_text}",
-   "question": "Save this change to the metric in Atlan Trident too?",
+   "question": "Your team still gets the old rule. Update the metric in Atlan Trident for them too?",
    "default": "save",
    "free_text": {
     "slot": "the edit card (or block) as plain lines, then the sentence comparing the new answer with the old",

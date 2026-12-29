@@ -24,7 +24,7 @@ import time
 import unicodedata
 from collections import Counter
 from contextlib import closing, contextmanager, suppress
-from datetime import date, timedelta
+from datetime import date
 from itertools import islice, zip_longest
 from pathlib import Path
 
@@ -1116,13 +1116,9 @@ def check_definition(given):
 
 
 def may_offer_to_share(project):
-    """Whether to offer sharing a kept rule. It is offered once a month, whatever the person said."""
-    try:
-        noted = json.loads(state_file(project, "offers.json").read_text(encoding="utf-8"))
-        day = noted.get("offered") or noted["share_declined"]   # what an earlier version wrote after a no
-        return date.today() - date.fromisoformat(day) > timedelta(days=30)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return True
+    """Whether to offer sharing a kept rule. It is offered once in each project, whatever the person said. An earlier version noted its
+    one line about Atlan Trident in a file of its own."""
+    return not any(state_file(project, name).exists() for name in ("offers.json", "trident-mentioned"))
 
 
 def can_be_shared(rule):
@@ -1342,20 +1338,8 @@ def make_metric(project, rule):
     return compare_here(project, rule, parts, made, queries) if on_file else compare_there(rule, parts, made, queries)
 
 
-def mentioned_file(project):
-    return state_file(project, "trident-mentioned")
-
-
-def mention_trident(project):
-    """Note that the person was told about Atlan Trident, so that it happens once for each project."""
-    if mentioned_file(project).exists():
-        raise AskError("Atlan Trident was already mentioned in this project. Say nothing about it.")
-    mentioned_file(project).write_text(date.today().isoformat() + "\n", encoding="utf-8")
-    return {"ok": True}
-
-
 def note_the_offer(project):
-    """Sharing was offered today, so it isn't again for a month."""
+    """Sharing was offered, so it isn't again in this project."""
     write_json(state_file(project, "offers.json"), {"offered": date.today().isoformat()})
     return {"ok": True, "offer_to_share": False}
 
@@ -1415,7 +1399,7 @@ def list_definitions(project, items, words=None):
         found.pop()
     offer = any(map(can_be_shared, found)) and may_offer_to_share(project)
     return {"ok": True, "definitions": found,
-            "all_names": [item["name"] for item in items], "offer_to_share": offer, "trident_mentioned": mentioned_file(project).exists()}
+            "all_names": [item["name"] for item in items], "offer_to_share": offer}
 
 
 def command_definitions(project, options):
@@ -1423,8 +1407,8 @@ def command_definitions(project, options):
         return save_definition(project, options.replace)
     if options.action == "offered":
         return note_the_offer(project)
-    if options.action == "mention-trident":
-        return mention_trident(project)
+    if options.action == "mention-trident":   # only counted: the link to request access was shown
+        return {"ok": True}
     items = read_definitions(project)
     if options.action in ("list", "find"):
         return list_definitions(project, items, " ".join(options.words) if options.action == "find" else None)

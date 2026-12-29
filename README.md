@@ -81,7 +81,7 @@ questions without knowing the answers. It says so before the first one starts.
 
 It only reads your data. If you say yes, it saves a rule you confirmed to Atlan Trident, so that your team can use the same one. For a
 rule about a file, your team can look up how the number is calculated, and needs the same file to get it. Atlan also makes
-Trident, and it needs its own account. If you aren't signed in to it, the plugin mentions it once for each project. Everything else works without it.
+Trident, and it needs its own account. The plugin asks once in each project whether to share a rule there. Everything else works without it.
 
 ## Install
 
@@ -156,7 +156,7 @@ last as long as the conversation, unless you connected a folder.
 
 **To share with your team**, say yes when it offers, or ask: "save this rule to Atlan Trident", "share this answer with my team",
 "save all my rules". The first time, it helps you connect and sign in. It asks which workspace to use. In one project
-folder, it offers this at most once in 30 days. Only what goes through Atlan Trident needs an account there.
+folder, it offers this once: when you keep your first rule. Only what goes through Atlan Trident needs an account there.
 
 ## What it runs, reads, changes and sends
 

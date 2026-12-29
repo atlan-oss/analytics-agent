@@ -112,7 +112,6 @@ class WhatIsSentTest(UsageCase):
         """They set the clicks on a plugin's link against the events called trident, one for each time the link was shown."""
         self.script("ask.py", "definitions", "save", send={"name": "Zephyr revenue", "meaning": "m", "sql": "SELECT 1", "source": "s"})
         self.script("ask.py", "definitions", "mention-trident")
-        self.script("ask.py", "definitions", "mention-trident")   # refused, so not counted
         self.assertEqual(["rule-kept", "trident"], [event["doc"] for event in self.sent(2)])
 
     def test_it_goes_to_one_address_and_nothing_about_the_person_does(self):

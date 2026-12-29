@@ -47,8 +47,8 @@ comes before clever.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `references/connect.md` is meant to be the same everywhere too, so keep what
   fits only this plugin out of it. Name Trident's tools where the skill needs them.
-- **Trident never gets in the way.** One offer in 30 days for each project, whatever the person answers, and one mention for each project to someone who
-  isn't signed in. The sentence with the link is the same in every Atlan plugin.
+- **Trident never gets in the way.** One question in each project, when the first rule is kept, whatever the person answers, and the same for someone who
+  isn't signed in. It says what sharing solves for them, from the facts in `ask/SKILL.md`, and never promises more than those.
 - **Never store or ask for a password, key or token.** Never write to the plugin's own folder: an update replaces it.
 - **No other downloads.** Never tell the agent to add a server, install software globally or download anything outside the setup command.
   `connect.md` may say where a person adds the Trident connection in their own app's settings. The agent never does it for them.

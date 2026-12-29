@@ -15,10 +15,12 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
 
-- **They only said that they use Trident:** help them connect, and then ask the question under **Share it** in the skill. A yes to connecting is not a yes
+- **They only said that they use Trident:** help them connect, and then ask the question under **Share it** in the skill, also when it was asked before. A yes to connecting is not a yes
   to saving.
 - **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Without an account,
-  they can [request access](https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/no-account): print that address exactly.
+  say before they click that Atlan Trident is opening to a few companies first, and that they can
+  [request access](https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/no-account): that puts them on a waitlist, and the Atlan team
+  gets in touch. Print that address exactly, never open it, and run `ASK definitions mention-trident`, which counts that it was shown.
 - **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
   `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
@@ -44,7 +46,7 @@ If nothing measures the question, carry on with past queries.
 ## Share a rule with the team
 
 For one rule, which the person confirmed and which is saved in the project. When they asked for it without your offer, first run
-`ASK definitions offered`: however this ends, the next conversations then don't offer it for 30 days.
+`ASK definitions offered`: however this ends, it isn't offered again in this project.
 
 1. **Where.** Choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
    hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing from it

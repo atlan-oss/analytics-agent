@@ -517,7 +517,7 @@ class Questions(unittest.TestCase):
         self.assertEqual(asked['header'], 'Save')
         self.assertEqual([o['label'] for o in asked['options']], ['Save to Atlan Trident (Recommended)', 'Keep it on this machine'])
         hosted, local = (option['description'] for option in asked['options'])
-        self.assertIn('Connect to Atlan and choose a workspace', hosted)
+        self.assertIn('get these same numbers when they ask their own AI tool', hosted)
         self.assertIn('approve the definitions and SQL before sharing', hosted)
         self.assertIn('No Atlan sign-in or upload', local)
 
@@ -912,13 +912,13 @@ class Questions(unittest.TestCase):
         text = local['text']
         self.assertTrue(text.startswith('Your agent for Job margin is built and ready.'))
         self.assertIn("It's stored on this machine, in this folder.", text)
-        self.assertIn('save it to Atlan Trident', text, 'a local run is told how to share it')
+        self.assertIn('save my agent to Atlan Trident', text, 'a local run is told how to share it')
         self.assertNotIn('Accuracy', text, 'no score when the check never ran')
         scored = questions.close(make_run(self.root / 'scored', local=True), score=80, scored=10)['text']
         self.assertIn('- Accuracy: 80% on 10 test questions.', scored)
         atlan = questions.close(make_run(self.root / 'atlan'))['text']
         self.assertIn('Saved to Atlan Trident, in Test workspace.', atlan)
-        self.assertNotIn('save it to Atlan Trident', atlan)
+        self.assertNotIn('save my agent to Atlan Trident', atlan)
         self.assertNotIn('Accuracy', atlan)
         one = questions.close(make_run(self.root / 'one'), score=100, scored=1)['text']
         self.assertIn('- Accuracy: 100% on its test question.', one)

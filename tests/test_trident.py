@@ -61,14 +61,24 @@ class TridentTest(unittest.TestCase):
         self.assertIn("https://api.atlan.com" + LINK, (self.folder / "args").read_text(encoding='utf-8'))
         self.assertEqual([], list((self.folder / "temp").rglob("*.json")), "nothing is left behind")
 
-    def test_the_secret_shows_nowhere(self):
+    def test_the_key_is_stored_and_shown_nowhere(self):
+        """Trident takes only the announced file with it, so it can be worked out from that file when it's needed."""
         ready, printed = self.run_it("prepare", self.items(), TEAM)
+        waiting = [file for file in (self.folder / "temp").rglob("*") if file.is_file()]
+        self.assertEqual(["body.json"], [file.name for file in waiting])
+        body = waiting[0].read_bytes()
         sent, also = self.run_it("send", ready["upload"], LINK)
-        secret = (self.folder / "config").read_text(encoding='utf-8').split("upload-token: ")[1].split('"')[0]
-        self.assertRegex(secret, "^[0-9a-f]{64}$")
-        self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(secret.encode()).hexdigest())
-        for text in (printed, also, (self.folder / "args").read_text(encoding='utf-8')):
-            self.assertNotIn(secret, text)
+        key = (self.folder / "config").read_text(encoding="utf-8").split("upload-token: ")[1].split('"')[0]
+        self.assertRegex(key, "^[0-9a-f]{64}$")
+        self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(key.encode()).hexdigest())
+        self.assertNotIn(key.encode(), body)
+        for text in (printed, also, (self.folder / "args").read_text(encoding="utf-8")):
+            self.assertNotIn(key, text)
+
+    def test_the_same_items_get_another_key_each_time(self):
+        first, second = (self.run_it("prepare", self.items(), TEAM)[0]["request"] for _ in range(2))
+        self.assertEqual(first["sha256"], second["sha256"])
+        self.assertNotEqual(first["upload_token_sha256"], second["upload_token_sha256"])
 
     def test_an_upload_that_was_never_sent_is_removed_later(self):
         temp, hours_ago = self.folder / "temp", time.time() - 2 * 3600

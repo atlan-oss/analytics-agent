@@ -6,14 +6,14 @@
     trident.py send UPLOAD LINK                        send it to the link that Trident gave, once
     trident.py link COMPANY OUTPUT_ID WORKSPACE_ID TITLE   print the link that opens a saved answer in the Atlan app
 
-Trident gives a place for one file, and only to someone who knows a secret made here. The secret stays in a private
-temporary folder: Trident is told its fingerprint, and curl gets it on stdin, so it is in no reply and no command.
+Trident gives a place for one file, and only to someone who knows a key made here. The key is worked out from that file and
+its folder's random name, so it is stored nowhere. Trident is told its fingerprint, and takes only this very file with it.
+curl gets the key on stdin, so it is in no reply and no command.
 Standard library and curl only.
 """
 import hashlib
 import json
 import re
-import secrets
 import shutil
 import subprocess
 import sys
@@ -80,6 +80,10 @@ def remove_unsent():
                 shutil.rmtree(folder)
 
 
+def key_for(folder):
+    return hashlib.sha256(folder.name.encode("utf-8") + b"\n" + (folder / "body.json").read_bytes()).hexdigest()
+
+
 def prepare(name, workspace):
     items = read_items(name)
     for number, item in enumerate(items, 1):
@@ -90,21 +94,20 @@ def prepare(name, workspace):
             raise Refused(f"Item {number} names another workspace. One file goes to one workspace.")
     if len({item["source_id"] for item in items}) < len(items):
         raise Refused("Two items have the same source_id, so one would replace the other.")
-    body, secret = json.dumps({"items": items}, ensure_ascii=False).encode("utf-8"), secrets.token_hex(32)
+    body = json.dumps({"items": items}, ensure_ascii=False).encode("utf-8")
     if len(body) > MOST_BYTES:
         raise Refused("The file is over 8 MB. Split it.")
     remove_unsent()
     folder = Path(tempfile.mkdtemp(prefix=START))   # only this person can open it
     (folder / "body.json").write_bytes(body)
-    (folder / "secret").write_text(secret, encoding="ascii")
     return {"ok": True, "upload": folder.name, "items": len(items), "request": {
         "workspace_id": workspace, "size_bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(),
-        "upload_token_sha256": hashlib.sha256(secret.encode("ascii")).hexdigest()}}
+        "upload_token_sha256": hashlib.sha256(key_for(folder).encode("ascii")).hexdigest()}}
 
 
 def send(upload, link):
     folder = Path(tempfile.gettempdir()) / upload
-    if not re.fullmatch(START + r"\w+", upload) or folder.is_symlink() or not (folder / "secret").is_file():
+    if not re.fullmatch(START + r"\w+", upload) or folder.is_symlink() or not (folder / "body.json").is_file():
         raise Refused("There is no such upload here. Run prepare again.")
     if not LINK.fullmatch(link):
         raise Refused("Give the token_upload_url exactly as Trident returned it.")
@@ -117,7 +120,7 @@ def send(upload, link):
         [curl, "-q", "-sS", "-m", "120", "--max-redirs", "0", "--proto", "=https", "-X", "PUT", "-H",
          "Content-Type: application/octet-stream", "--data-binary", f"@{folder / 'body.json'}", "-o", "-", "-w", "\n%{http_code}",
          "-K", "-", ORIGIN + link],
-        input=f'header = "upload-token: {(folder / "secret").read_text(encoding="ascii")}"\n'.encode("ascii"), capture_output=True)
+        input=f'header = "upload-token: {key_for(folder)}"\n'.encode("ascii"), capture_output=True)
     shutil.rmtree(folder, ignore_errors=True)   # the link works once
     status = ran.stdout.decode("utf-8", "replace").strip().splitlines()[-1:] or ["0"]
     status = int(status[0]) if status[0].isdigit() else 0

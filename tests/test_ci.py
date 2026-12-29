@@ -199,6 +199,29 @@ class TheVerdict(unittest.TestCase):
                 self.assertEqual(code, done.returncode, done.stdout + done.stderr)
 
 
+class TheWorkflow(unittest.TestCase):
+    """ci.yml and tools/ci.py each say which jobs there are. Read as text, because Python has no YAML of its own."""
+    def setUp(self):
+        text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8').partition('\njobs:\n')[2]
+        found = re.split(r'^  ([\w-]+):\n', text, flags=re.M)
+        self.jobs = dict(zip(found[1::2], found[2::2]))
+
+    def test_the_last_job_waits_for_all_that_are_known_and_always_runs(self):
+        waits = re.search(r'^    needs: \[(.+)\]$', self.jobs['test'], re.M)[1].split(', ')
+        self.assertEqual({'scope', *ci.JOBS}, set(waits))
+        self.assertEqual({'scope', 'check', 'test', *ci.JOBS}, set(self.jobs))
+        self.assertRegex(self.jobs['test'], r'(?m)^    if: always\(\)$')
+        self.assertIn('NEEDS: ${{ toJSON(needs) }}', self.jobs['test'])
+
+    def test_each_job_is_left_out_for_the_reason_that_the_verdict_knows(self):
+        for name, why in ci.JOBS.items():
+            with self.subTest(name):
+                self.assertEqual([f"needs.scope.outputs.{why} == 'yes'"] if why else [], re.findall(r'^    if: (.+)$', self.jobs[name], re.M))
+        for name in ('scope', 'check'):
+            self.assertNotRegex(self.jobs[name], r'(?m)^    if: ')
+        self.assertNotIn('continue-on-error', ''.join(self.jobs.values()))
+
+
 class Parts(unittest.TestCase):
     def test_every_test_file_is_in_exactly_one_part(self):
         for folder in (ROOT / 'tests', ROOT / 'engine/tests'):

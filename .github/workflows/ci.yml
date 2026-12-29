@@ -4,16 +4,42 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '41 3 * * 1'   # everything once a week: Python and GitHub's machines change without us
+  workflow_dispatch:   # and by a button
 
 permissions:
   contents: read
 
 concurrency:
   # A newer push replaces a pull request's run. On main every commit is checked, so that a release never waits in vain.
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: true
 
 jobs:
+  # What the change can affect. A file that nobody thought of means everything. On main it compares with the last commit that passed.
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      engine: ${{ steps.scope.outputs.engine }}
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        run: python3 tools/ci.py scope | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -39,20 +65,19 @@ jobs:
         shell: bash
       # Pinned: the validator's rules move with Claude Code. Raise it on purpose.
       - run: npm install --global @anthropic-ai/claude-code@2.1.330
-      - run: make validate
+      - run: make directory   # the tests that `make validate` runs as well are the jobs below
       - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --only-verified
 
-  # The scripts run on people's own computers, on whatever Python is there.
+  # The scripts run on people's own computers, on whatever Python is there. Always runs, and holds the tests of the texts.
   tests:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]   # the newest Linux image has no Python 3.9
-        python: ['3.9', '3.13']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       # No .gitattributes does this, because the directory may refuse one.
       - name: Keep line endings as they are
@@ -63,11 +88,28 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.9'
       - run: python -m unittest discover -s tests
+
+  # Every test must also be right where the build's packages are missing. The other systems run them all with the packages, in "build".
+  without-packages:
+    needs: scope
+    if: needs.scope.outputs.build == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python tools/ci.py run tests 2
 
   # The engine runs on the Python versions that its packages support.
   engine:
+    needs: scope
+    if: needs.scope.outputs.engine == 'yes'
     strategy:
       fail-fast: false
       matrix:
@@ -91,10 +133,12 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install uv==0.9.7
       - run: uv sync --frozen --no-config --all-extras
-      - run: uv run --frozen --no-config --all-extras python -m unittest discover -s tests
+      - run: uv run --frozen --no-config --all-extras python ../tools/ci.py run tests 2
 
   # Building, checking and the demo, with the packages that they need. In the job "tests", which has none, those tests are left out.
   build:
+    needs: scope
+    if: needs.scope.outputs.build == 'yes'
     strategy:
       fail-fast: false
       matrix:
@@ -114,15 +158,18 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install uv==0.9.7
       # Isolated: with an environment inside the project, tests that search the project would find other people's code.
-      - run: uv run --isolated --project engine --frozen --no-config --all-extras python -m unittest discover -s tests -p "test_*.py"
+      - run: uv run --isolated --project engine --frozen --no-config --all-extras python tools/ci.py run tests 2
 
-  # One name to require before merging, whatever the lists above hold.
+  # One name to require before merging, whatever the lists above hold. A job that was skipped counts only when "scope" said that it isn't needed.
   test:
-    needs: [tests, build, engine]
+    needs: [scope, tests, without-packages, build, engine]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: test "$RESULTS" = "success success success"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tools/ci.py verdict
         env:
-          RESULTS: ${{ needs.tests.result }} ${{ needs.build.result }} ${{ needs.engine.result }}
+          NEEDS: ${{ toJSON(needs) }}

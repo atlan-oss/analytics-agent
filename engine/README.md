@@ -1,4 +1,4 @@
-# Analytics engine
+# Analytics Engine
 
 The Python code that Atlan's analytics plugins share. It reads a Power BI or Tableau dashboard, turns its formulas into SQL,
 builds metrics from tables and past queries, and checks numbers.
@@ -25,7 +25,7 @@ version you ship and include any engine extras your plugin needs in that pin.
 name = "dashboard-example"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-dependencies = ["atlan-analytics-engine==1.0.0"]
+dependencies = ["analytics-engine==1.0.0"]
 ```
 
 From the plugin root, run `uv lock --no-config` and ship the resulting `uv.lock` with the project.
@@ -59,7 +59,7 @@ STDLIB_FEATURES = set()  # Features that need no extra packages.
 DEFAULT_FEATURE = None  # Extra to select by default.
 ALLOW_ALL = False  # Whether setup offers all extras at once.
 IMPORTS = {"core": ("metrics_agent.dashboard",)}  # Imports to verify by feature.
-REPAIR = {"core": ("atlan-analytics-engine", "sqlglot", "pyyaml", "jsonschema")}  # Packages to clear from the cache when a feature can't load.
+REPAIR = {"core": ("analytics-engine", "sqlglot", "pyyaml", "jsonschema")}  # Packages to clear from the cache when a feature can't load.
 TRACK_HOST = False  # Whether the launched script needs the caller's path and directory.
 SETUP = "python3 skills/read-dashboard/scripts/prepare.py"  # How to invoke setup.
 SETUP_ACTION = "Run setup again."  # What to do after a setup problem.

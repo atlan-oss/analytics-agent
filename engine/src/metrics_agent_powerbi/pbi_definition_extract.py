@@ -1158,7 +1158,7 @@ def parse_target(raw: str, default_workspace: Optional[str]) -> Target:
     if not text:
         raise ValueError("empty target")
 
-    if "://" in text or "app.powerbi.com" in text or "/groups/" in text:
+    if "://" in text or text.lower().startswith("app.powerbi.com/") or "/groups/" in text:
         ws_match = URL_WS_RE.search(text)
         item_match = URL_ITEM_RE.search(text)
         workspace = ws_match.group(1) if ws_match else default_workspace

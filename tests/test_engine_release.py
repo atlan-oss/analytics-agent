@@ -17,7 +17,7 @@ import release_engine as engine  # noqa: E402
 VERSION = '1.1.0'
 SOURCE = {'src/metrics_agent/__init__.py': 'x = 1\n', 'src/metrics_agent/data/rules.json': '{}\n', 'LICENSE': 'Apache\n', 'README.md': 'Engine\n',
           'pyproject.toml': f'''[project]
-name = "atlan-analytics-engine"
+name = "analytics-engine"
 version = "{VERSION}"
 requires-python = ">=3.11,<3.14"
 dependencies = ["PyYAML==6.0.3"]
@@ -26,7 +26,7 @@ dependencies = ["PyYAML==6.0.3"]
 example = ["package[bar,foo]==1.0"]
 '''}
 METADATA = f'''Metadata-Version: 2.4
-Name: atlan-analytics-engine
+Name: analytics-engine
 Version: {VERSION}
 Requires-Python: <3.14,>=3.11
 Requires-Dist: pyyaml==6.0.3
@@ -48,8 +48,8 @@ class Release(unittest.TestCase):
             subprocess.run(['git', *command], cwd=self.root, check=True)
         self.dist = self.root / 'dist'
         self.dist.mkdir()
-        self.wheel = self.dist / f'atlan_analytics_engine-{VERSION}-py3-none-any.whl'
-        self.sdist = self.dist / f'atlan_analytics_engine-{VERSION}.tar.gz'
+        self.wheel = self.dist / f'analytics_engine-{VERSION}-py3-none-any.whl'
+        self.sdist = self.dist / f'analytics_engine-{VERSION}.tar.gz'
         self.build()
         self.online, self.calls, self.download = {}, [], lambda whole: whole
 
@@ -61,7 +61,7 @@ class Release(unittest.TestCase):
     def build(self, extra=None, metadata=METADATA, link=None):
         """What hatchling makes of the source, with something else in it if a test says so."""
         files = {**SOURCE, **(extra or {})}
-        info = f'atlan_analytics_engine-{VERSION}.dist-info/'
+        info = f'analytics_engine-{VERSION}.dist-info/'
         with zipfile.ZipFile(self.wheel, 'w') as made:
             for name, text in files.items():
                 if name.startswith('src/'):
@@ -79,11 +79,11 @@ class Release(unittest.TestCase):
                 made.writestr(license_name, files['LICENSE'])
         with tarfile.open(self.sdist, 'w:gz') as made:
             for name, text in {**files, 'PKG-INFO': 'x', '.gitignore': '*.pyc\n'}.items():
-                member = tarfile.TarInfo(f'atlan_analytics_engine-{VERSION}/{name}')
+                member = tarfile.TarInfo(f'analytics_engine-{VERSION}/{name}')
                 member.size = len(text.encode())
                 made.addfile(member, io.BytesIO(text.encode()))
             if link == 'sdist':
-                member = tarfile.TarInfo(f'atlan_analytics_engine-{VERSION}/link')
+                member = tarfile.TarInfo(f'analytics_engine-{VERSION}/link')
                 member.type, member.linkname = tarfile.SYMTYPE, 'pyproject.toml'
                 made.addfile(member)
 
@@ -133,12 +133,12 @@ class CheckingTheBuild(Release):
         self.refused('added.py', self.check)
 
     def test_another_version_is_refused(self):
-        self.wheel.rename(self.dist / 'atlan_analytics_engine-9.9.9-py3-none-any.whl')
+        self.wheel.rename(self.dist / 'analytics_engine-9.9.9-py3-none-any.whl')
         self.refused(VERSION, self.check)
 
     def test_metadata_must_describe_the_project(self):
         for header, value, changed in (
-                ('Name', 'atlan-analytics-engine', 'another-project'),
+                ('Name', 'analytics-engine', 'another-project'),
                 ('Version', VERSION, '9.9.9'),
                 ('Requires-Python', '<3.14,>=3.11', '>=3.9'),
                 ('Requires-Dist', 'pyyaml==6.0.3', 'pyyaml==6.0.2'),
@@ -208,12 +208,12 @@ class Publishing(Release):
 @unittest.skipUnless((ROOT / 'engine').is_dir(), 'the engine is only on main')
 class ThisEngine(unittest.TestCase):
     def test_its_lock_names_the_version_it_releases(self):
-        self.assertIn(f'name = "atlan-analytics-engine"\nversion = "{engine.version(ROOT)}"', (ROOT / 'engine/uv.lock').read_text(encoding='utf-8'))
+        self.assertIn(f'name = "analytics-engine"\nversion = "{engine.version(ROOT)}"', (ROOT / 'engine/uv.lock').read_text(encoding='utf-8'))
 
     def test_its_lock_describes_the_project_dependencies(self):
         project = (ROOT / engine.PROJECT).read_text(encoding='utf-8')
         lock = (ROOT / 'engine/uv.lock').read_text(encoding='utf-8')
-        package, = [part for part in lock.split('[[package]]\n') if part.startswith('name = "atlan-analytics-engine"\n')]
+        package, = [part for part in lock.split('[[package]]\n') if part.startswith('name = "analytics-engine"\n')]
         metadata, = re.findall(r'^\[package.metadata\]\nrequires-dist = \[\n(.*?)^\]', package, re.M | re.S)
         requirements = []
         for line in metadata.splitlines():

@@ -87,6 +87,14 @@ class ExtractionScope(unittest.TestCase):
         self.chain.assert_called_once()
         self.scan.assert_not_called()
 
+    def test_a_link_is_read_with_and_without_https(self):
+        for link in (CANONICAL, CANONICAL.removeprefix('https://'), CANONICAL.removeprefix('https://').replace('app', 'App', 1)):
+            with self.subTest(link):
+                target = self.x.parse_target(link, None)
+                self.assertEqual((WS.lower(), self.x.KIND_REPORT, REPORT), (target.workspace.lower(), target.kind, target.item))
+        target = self.x.parse_target(f'app.powerbi.com/reports/{REPORT}', WS)
+        self.assertEqual((WS, self.x.KIND_REPORT, REPORT), (target.workspace, target.kind, target.item))
+
     def test_invalid_item_cannot_expand_to_a_workspace(self):
         for args in ((CANONICAL, '--admin-scan'), (CANONICAL.replace(REPORT, 'missing'),),
                      ('--workspace', CANONICAL), (CANONICAL, '--follow-upstream')):

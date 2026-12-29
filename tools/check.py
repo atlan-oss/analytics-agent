@@ -14,7 +14,7 @@ IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '
 MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', '.claude-plugin/plugin.json')
 # The root project and lock pin the build tools. Other package files are refused or held.
 PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.npmrc', 'uv.toml', 'package.json'}
-ENGINE_WHEEL = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/atlan_analytics_engine-\1-py3-none-any\.whl')
+ENGINE_WHEEL = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/analytics_engine-\1-py3-none-any\.whl')
 SETUP = Path('skills/setup/SKILL.md')
 APPLY = re.compile(r"""prepare\.py["']?\s+--apply\b""")
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'

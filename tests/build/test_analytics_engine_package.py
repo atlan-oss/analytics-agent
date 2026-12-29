@@ -85,7 +85,7 @@ class WheelTests(unittest.TestCase):
                 files = archive.namelist()
             self.assertEqual(len(files), len(set(files)))
             dist_info, = {Path(name).parts[0] for name in files if '.dist-info/' in name}
-            self.assertRegex(dist_info, r'^atlan_analytics_engine-.+\.dist-info$')
+            self.assertRegex(dist_info, r'^analytics_engine-.+\.dist-info$')
             self.assertEqual(set(files), expected | {f'{dist_info}/{name}'
                              for name in ('METADATA', 'RECORD', 'WHEEL', 'licenses/LICENSE')})
             for name in files:
@@ -192,12 +192,12 @@ class IdentityTests(unittest.TestCase):
     def test_worker_checks_the_installed_distribution_and_every_packaged_file(self):
         with mock.patch.object(sys, 'path', [str(MODULE), *sys.path]):
             import worker
-        message = ("The metric tools on this machine were changed. Run `uv cache clean atlan-analytics-engine`, then "
+        message = ("The metric tools on this machine were changed. Run `uv cache clean analytics-engine`, then "
                "use the setup skill of Analytics Agent, which asks before it downloads them again.")
         for change in ('valid', 'windows', 'edited', 'edited data', 'missing hash', 'wrong version', 'outside distribution'):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
                 site = Path(tmp).resolve() / 'site-packages'
-                info = site / 'atlan_analytics_engine-1.0.0.dist-info'
+                info = site / 'analytics_engine-1.0.0.dist-info'
                 info.mkdir(parents=True)
                 package = site / 'metrics_agent'
                 package.mkdir()
@@ -209,7 +209,7 @@ class IdentityTests(unittest.TestCase):
                 policy.parent.mkdir()
                 policy.write_bytes(b'threshold: 1\n')
                 version = '2.0.0' if change == 'wrong version' else '1.0.0'
-                (info / 'METADATA').write_text(f'Name: atlan-analytics-engine\nVersion: {version}\n', encoding='utf-8')
+                (info / 'METADATA').write_text(f'Name: analytics-engine\nVersion: {version}\n', encoding='utf-8')
                 with (info / 'RECORD').open('w', newline='') as stream:
                     rows = csv.writer(stream)
                     for file in (init, connector, policy):
@@ -222,7 +222,7 @@ class IdentityTests(unittest.TestCase):
                 if change == 'edited data':
                     policy.write_bytes(b'threshold: 0\n')
                 imported = init if change != 'outside distribution' else Path(tmp) / 'other' / '__init__.py'
-                snapshot = {'commit': 'test', 'package': {'name': 'atlan-analytics-engine', 'version': '1.0.0'},
+                snapshot = {'commit': 'test', 'package': {'name': 'analytics-engine', 'version': '1.0.0'},
                             'files': {}}
                 with (mock.patch.object(sys, 'path', [str(site), *sys.path]),
                       mock.patch.dict(sys.modules, {'metrics_agent': mock.Mock(__file__=str(imported))}),

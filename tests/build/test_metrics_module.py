@@ -357,9 +357,9 @@ class SnapshotTests(unittest.TestCase):
         data, sha = driver.snapshot()
         self.assertEqual(data['commit'], sha)
         self.assertEqual(len(sha), 64)
-        self.assertEqual(data['package']['name'], 'atlan-analytics-engine')
+        self.assertEqual(data['package']['name'], 'analytics-engine')
         dependencies = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']['dependencies']
-        dependency, = [dep for dep in dependencies if dep.startswith('atlan-analytics-engine @ ')]
+        dependency, = [dep for dep in dependencies if dep.startswith('analytics-engine @ ')]
         self.assertEqual(data['package']['version'], dependency.rsplit('/engine-v', 1)[1].split('/', 1)[0])
         self.assertRegex(data['package']['sha256'], r'^[a-f0-9]{64}$')
         self.assertFalse(any(name.startswith('src/') for name in data['files']))

@@ -6,6 +6,7 @@ from __future__ import annotations
 import plain_pytest as pytest
 
 import json
+import time
 import zipfile
 
 
@@ -307,9 +308,22 @@ def test_the_scrub_keeps_the_m_readable_and_the_identifiers():
                   '[Role="ANALYST"]), R = Web.Contents("https://h", [Headers=['
                   'Authorization="Basic " & Binary.ToText(Text.ToBinary("u:p"))]]) in R')
     assert 'Authorization="<redacted>"]]' in out
-    assert "COMPUTE_WH" in out and "ANALYST" in out and "acct.example.com" in out
+    assert "COMPUTE_WH" in out and "ANALYST" in out and out.count("acct.example.com")
     assert scrub_m('[Headers=[Authorization=auth]]') == '[Headers=[Authorization=auth]]', \
         "a reference to another step is not a secret"
+
+
+def test_a_measure_table_is_known_by_its_one_blank_row():
+    for text in ('ROW("a", BLANK())', 'Row ( "Column" , BLANK ( ) , "b", BLANK() ) '):
+        assert powerbi._BLANK_ROW.match(text), text
+    for text in ('ROW("a", 1)', 'ROW("a", BLANK(), "b", 2)', 'ROW()'):
+        assert not powerbi._BLANK_ROW.match(text), text
+
+
+def test_a_crafted_table_formula_does_not_keep_the_reader_busy():
+    began = time.perf_counter()
+    assert not powerbi._BLANK_ROW.match('ROW(' + '"a",BLANK()   ' * 12 + 'x')
+    assert time.perf_counter() - began < 0.2
 
 
 Tests = pytest.cases(globals())

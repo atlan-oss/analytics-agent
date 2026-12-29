@@ -87,7 +87,7 @@ class Bootstrap(unittest.TestCase):
         self.assertIn(runtime.SETUP_COMMAND, runtime.check_ready(()))
         self.uv.return_value = subprocess.CompletedProcess([], 1, b'core', b'private diagnostic')
         problem = runtime.check_ready(())
-        self.assertIn('uv cache clean atlan-analytics-engine', problem)
+        self.assertIn('uv cache clean analytics-engine', problem)
         self.assertIn(runtime.SETUP_COMMAND, problem)
         self.assertNotIn('private diagnostic', problem)
 

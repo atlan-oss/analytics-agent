@@ -29,7 +29,7 @@ IMPORTS = {
     "snowflake": ("snowflake.connector",),
 }
 REPAIR = {
-    "core": ("atlan-analytics-engine", "jsonschema", "pyyaml", "sqlglot"),
+    "core": ("analytics-engine", "jsonschema", "pyyaml", "sqlglot"),
     "duckdb": ("duckdb",),
     "databricks": ("databricks-sdk", "databricks-sql-connector"),
     "pbix": ("pbixray",),

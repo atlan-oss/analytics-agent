@@ -128,7 +128,7 @@ def snapshot():
     """The locked package and owned engine files, hashed for runtime isolation."""
     import tomllib
 
-    name = 'atlan-analytics-engine'
+    name = 'analytics-engine'
     lock = tomllib.loads((locked_runtime.ROOT / 'uv.lock').read_text(encoding='utf-8'))
     engines = [item for item in lock.get('package', []) if item['name'] == name]
     if len(engines) != 1 or len(engines[0].get('wheels', [])) != 1:

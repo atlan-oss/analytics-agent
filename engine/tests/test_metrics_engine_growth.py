@@ -149,5 +149,5 @@ class SQLiteLineageTest(unittest.TestCase):
     def test_the_core_names_no_dialect(self):
         src = ENGINE / 'metrics_agent'
         named = [str(p.relative_to(src)) for d in ('lib', 'stages') for p in (src / d).glob('*.py')
-                 if 'sqlite' in p.read_text().lower()]
+                 if 'sqlite' in p.read_text(encoding='utf-8').lower()]
         self.assertEqual(named, [])

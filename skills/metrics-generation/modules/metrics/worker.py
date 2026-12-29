@@ -93,10 +93,10 @@ def stage_input(source, destination, source_id=None):
 
 def engine_identity():
     data, sha = snapshot()
-    changed = ("The metric tools on this machine were changed. Run `uv cache clean atlan-analytics-engine`, then "
+    changed = ("The metric tools on this machine were changed. Run `uv cache clean analytics-engine`, then "
                "use the setup skill of Analytics Agent, which asks before it downloads them again.")
     try:
-        dist = metadata.distribution('atlan-analytics-engine')
+        dist = metadata.distribution('analytics-engine')
         files = dist.files
         if dist.version != data['package']['version'] or not files:
             raise ValueError(changed)

@@ -3,7 +3,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "atlan-analytics-engine"
+name = "analytics-engine"
 version = "1.0.0"
 description = "What Atlan's analytics plugins share: reading dashboards, building metrics and checking numbers."
 readme = "README.md"

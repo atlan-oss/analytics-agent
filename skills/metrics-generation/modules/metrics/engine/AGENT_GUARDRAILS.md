@@ -302,7 +302,7 @@ destination or a field.
 ## Layout
 
 ```
-metrics_agent/     the engine, installed from the pinned `atlan-analytics-engine` package, not a
+metrics_agent/     the engine, installed from the pinned `analytics-engine` package, not a
                    folder of this plugin; the skills' own commands run it
   data/            the agent's own data files, shipped inside the package (`_paths.DATA`):
                    schemas/ (the contract surface) · agent_policy.yml

@@ -39,8 +39,8 @@ ENGINE_REPO = 'atlan-oss/analytics-agent'
 ENGINE_RELEASES = 'releases'
 ENGINE_URL = engine.DOWNLOADS + '/'
 ENGINE_TAG = re.compile(engine.TAG + r'([0-9]+\.[0-9]+\.[0-9]+)')
-ENGINE_PIN = re.compile(r'"atlan-analytics-engine @ (' + re.escape(ENGINE_URL) + engine.TAG +
-                        r'([0-9]+\.[0-9]+\.[0-9]+)/atlan_analytics_engine-\2-py3-none-any\.whl)"')
+ENGINE_PIN = re.compile(r'"analytics-engine @ (' + re.escape(ENGINE_URL) + engine.TAG +
+                        r'([0-9]+\.[0-9]+\.[0-9]+)/analytics_engine-\2-py3-none-any\.whl)"')
 # What stays on main. An install and a directory's scan get the rest.
 NOT_FOR_PEOPLE = {'engine', 'tests', 'tools', 'changelog.d', 'Makefile', '.github/workflows'}
 LEVELS = ('patch', 'minor')
@@ -145,7 +145,7 @@ def engine_pin(root, ref):
         return None
     project = git(root, 'show', f'{ref}:{PINS[0]}')
     pin = ENGINE_PIN.search(project)
-    if not pin and 'atlan-analytics-engine' in project:
+    if not pin and 'analytics-engine' in project:
         raise Refused('Cannot find the engine pin in pyproject.toml and uv.lock.')
     return pin
 
@@ -198,7 +198,7 @@ def latest_engine(current, api):
 def engine_files(root, ref, current, release):
     tag = release['tag_name']
     number = ENGINE_TAG.fullmatch(tag)[1]
-    name = f'atlan_analytics_engine-{number}-py3-none-any.whl'
+    name = f'analytics_engine-{number}-py3-none-any.whl'
     address = f'{ENGINE_URL}{tag}/{name}'
     old_address, old_number = current.groups()
     asset = next((asset for asset in release.get('assets', []) if asset['name'] == name), {})
@@ -211,11 +211,11 @@ def engine_files(root, ref, current, release):
         project, lock = (git(root, 'show', f'{ref}:{path}', strip=False) for path in PINS)
     except subprocess.CalledProcessError as error:
         raise Refused(missing) from error
-    package_start = '[[package]]\nname = "atlan-analytics-engine"\n'
+    package_start = '[[package]]\nname = "analytics-engine"\n'
     version = f'version = "{old_number}"\n'
     source = f'source = {{ url = "{old_address}" }}\n'
     packages = [part for part in re.split(r'(?=^\[\[package\]\]$)', lock, flags=re.M) if part.startswith(package_start)]
-    metadata = re.compile(r'^[ \t]*\{ name = "atlan-analytics-engine", url = "' + re.escape(old_address) + r'" \},?$', re.M)
+    metadata = re.compile(r'^[ \t]*\{ name = "analytics-engine", url = "' + re.escape(old_address) + r'" \},?$', re.M)
     wheel = re.compile(r'^wheels = \[\n    \{ url = "' + re.escape(old_address) +
                        r'", hash = "(?:sha256:[0-9a-f]{64}|HASH_PLACEHOLDER)"(?:, size = [0-9]+)? \},\n\]$', re.M)
     if (project.count(old_address) != 1 or lock.count(old_address) != 3 or len(metadata.findall(lock)) != 1

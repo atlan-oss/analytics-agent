@@ -43,7 +43,7 @@ class AnalyticsLock(unittest.TestCase):
         self.assertEqual(set(extras), locked_runtime.EXTRAS)
         self.assertEqual(set(extras) | {'tableau'}, set(driver.FEATURES))
         self.assertEqual({re.split(r'==| @ ', dep)[0].lower() for dep in project['dependencies']},
-                         {'atlan-analytics-engine', 'jsonschema', 'pyyaml', 'sqlglot'})
+                         {'analytics-engine', 'jsonschema', 'pyyaml', 'sqlglot'})
         self.assertEqual(extras['duckdb'], ['duckdb==1.5.6'])
         root, = [p for p in self.packages if p['source'] == {'virtual': '.'}]
         locked = {None: root['dependencies'], **root['optional-dependencies']}
@@ -68,17 +68,17 @@ class AnalyticsLock(unittest.TestCase):
         for line in (ENGINE / 'constraints.txt').read_text(encoding='utf-8').splitlines():
             if m := re.match(r'([\w.-]+)==([^\s;]+)', line):
                 constraints.add((re.sub(r'[-_.]+', '-', m[1]).lower(), m[2]))
-        direct_engine = any(dep.startswith('atlan-analytics-engine @ ') for dep in self.manifest['project']['dependencies'])
+        direct_engine = any(dep.startswith('analytics-engine @ ') for dep in self.manifest['project']['dependencies'])
         for package in self.packages:
             if package['source'] == {'virtual': '.'}:
                 continue
             name = package['name']
             self.assertNotIn(name, {'pip', 'setuptools', 'hatchling', 'wheel'})
-            from_release = name == 'atlan-analytics-engine' and direct_engine
+            from_release = name == 'analytics-engine' and direct_engine
             if from_release:
                 version = package['version']
                 url = (f'https://github.com/atlan-oss/analytics-agent/releases/download/engine-v{version}/'
-                       f'atlan_analytics_engine-{version}-py3-none-any.whl')
+                       f'analytics_engine-{version}-py3-none-any.whl')
                 self.assertEqual(package['source'], {'url': url})
                 wheel, = package['wheels']
                 self.assertEqual({'url': url, 'hash': wheel['hash']}, {key: value for key, value in wheel.items() if key != 'size'})

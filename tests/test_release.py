@@ -25,9 +25,10 @@ class FakeGitHub:
         self.fail_on, self.ci_failed, self.ci_running = None, set(), {}   # ci_running: how often it is looked at before it ends
 
     def git(self, *args, send=None, index=None):
+        # Sent as bytes: on Windows a text gets \r\n, and git takes the \r for a part of the file's name.
         return subprocess.run(['git', '-c', 'user.name=bot', '-c', 'user.email=bot@example.com', *args], cwd=self.root,
-                              input=send, check=True, capture_output=True, encoding='utf-8',
-                              env={**os.environ, **({'GIT_INDEX_FILE': index} if index else {})}).stdout.strip()
+                              input=send and send.encode('utf-8'), check=True, capture_output=True,
+                              env={**os.environ, **({'GIT_INDEX_FILE': index} if index else {})}).stdout.decode('utf-8').strip()
 
     def tree(self, body):
         if 'base_tree' not in body:
@@ -203,14 +204,14 @@ class CheckingAPullRequest(Repo):
     def test_a_change_to_the_engine_needs_a_version_that_is_not_out(self):
         """A plugin pins the engine it was tested with, so a version that is out never changes."""
         self.publish()
-        self.write('engine/pyproject.toml', '[project]\nname = "atlan-analytics-engine"\nversion = "1.1.0"\n')
+        self.write('engine/pyproject.toml', '[project]\nname = "analytics-engine"\nversion = "1.1.0"\n')
         self.write('engine/src/metrics_agent/core.py', 'one')
         self.assertIn('publishes engine 1.1.0', self.check())
         self.git('tag', 'engine-v1.1.0')
         before = self.git('rev-parse', 'HEAD')
         self.write('engine/src/metrics_agent/core.py', 'two')
         self.refused('Raise the version in engine/pyproject.toml', base=before)
-        self.write('engine/pyproject.toml', '[project]\nname = "atlan-analytics-engine"\nversion = "1.2.0"\n')
+        self.write('engine/pyproject.toml', '[project]\nname = "analytics-engine"\nversion = "1.2.0"\n')
         self.assertIn('publishes engine 1.2.0', self.check(base=before))
 
     def test_the_engine_s_tests_need_no_version(self):
@@ -351,10 +352,10 @@ class EngineUpdates(Repo):
         super().setUp()
         old = self.engine('1.0.0')['assets'][0]
         address = old['browser_download_url']
-        self.write('pyproject.toml', f'[project]\ndependencies = ["atlan-analytics-engine @ {address}"]\n')
+        self.write('pyproject.toml', f'[project]\ndependencies = ["analytics-engine @ {address}"]\n')
         self.write('uv.lock', f'[[package]]\nname = "analytics-agent-runtime"\n[package.metadata]\n'
-                   f'requires-dist = [\n    {{ name = "atlan-analytics-engine", url = "{address}" }},\n]\n\n'
-                   f'[[package]]\nname = "atlan-analytics-engine"\nversion = "1.0.0"\nsource = {{ url = "{address}" }}\n'
+                   f'requires-dist = [\n    {{ name = "analytics-engine", url = "{address}" }},\n]\n\n'
+                   f'[[package]]\nname = "analytics-engine"\nversion = "1.0.0"\nsource = {{ url = "{address}" }}\n'
                    f'wheels = [\n    {{ url = "{address}", hash = "{old["digest"]}", size = 123 }},\n]\n')
         self.first = self.commit()
         self.github.ci_failed.add(self.git('rev-parse', 'HEAD^'))
@@ -362,7 +363,7 @@ class EngineUpdates(Repo):
 
     def engine(self, version, digest='a', **attributes):
         tag = f'engine-v{version}'
-        name = f'atlan_analytics_engine-{version}-py3-none-any.whl'
+        name = f'analytics_engine-{version}-py3-none-any.whl'
         asset = {'name': name, 'digest': 'sha256:' + digest * 64, 'size': 123 if version == '1.0.0' else 456,
                  'browser_download_url': f'https://github.com/atlan-oss/analytics-agent/releases/download/{tag}/{name}'}
         engine = {'tag_name': tag, 'draft': False, 'prerelease': False, 'body': '- Engine changes.', 'assets': [asset], **attributes}

@@ -166,6 +166,7 @@ def parse(path: pathlib.Path, report_index: dict | None = None,
 
 def parse_model(model: dict, source_file: str, model_name: str, *,
                 usage: list[dict] | None = None, path: pathlib.Path | None = None,
+                date_mark_known: bool = True,
                 _chain: tuple = ()) -> dict[str, Any]:
     """A TMSL-shaped `model` object -> `bi_facts`. The `.bim` reader's whole body, shared with
     every reader whose source arrives in (or converts to) this shape — a scan result's dataset
@@ -202,13 +203,15 @@ def parse_model(model: dict, source_file: str, model_name: str, *,
             cols.append(col)
 
         entry: dict[str, Any] = {"name": tname, "columns": cols}
+        if date_mark_known or "dataCategory" in t:
+            entry["date_table_column"] = next((c["name"] for c in t.get("columns") or []
+                                              if c.get("isKey") and t.get("dataCategory") == "Time"), None)
         if t.get("description"):
             entry["description"] = t["description"]
         if t.get("isHidden"):
             entry["is_hidden"] = True
-        # The FIRST M partition is the table's source. Many partitions per table is normal on
-        # an import model (one per month of CSV); they share a source shape, so the first is
-        # representative and 400 near-identical lineages would only bloat the artifact.
+        entry["_partitions"] = sum(1 for part in t.get("partitions") or []
+                                   if (part.get("source") or {}).get("type") != "policyRange")
         modes = {_powerbi_storage_mode(p.get("mode")) for p in t.get("partitions") or []
                  if p.get("mode")}
         if len(modes) == 1 and None not in modes:
@@ -291,6 +294,7 @@ def parse_model(model: dict, source_file: str, model_name: str, *,
         # TMSL omits isActive when the relationship IS active.
         "is_active": bool(r.get("isActive", True)),
         "kind": "relationship",
+        **({"date_part_only": True} if r.get("joinOnDateBehavior") == "datePartOnly" else {}),
         **({"name": str(r["name"])} if r.get("name") else {}),
         **relationship_semantics(r.get("fromCardinality"), r.get("toCardinality"),
                                  r.get("crossFilteringBehavior"),
@@ -325,6 +329,8 @@ def parse_model(model: dict, source_file: str, model_name: str, *,
         "parameters": _parameters(model),
         "_unresolved_published": [],
     }
+    if model.get("valueFilterBehavior"):
+        out["value_filter_behavior"] = model["valueFilterBehavior"].lower()
     if notes:
         out["_reader_notes"] = notes
     return out

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextvars
 import re
 from typing import Any
+from metrics_agent.plugs.readers.numeric_sql import as_text, quotient
 from metrics_agent.lib import declared as _declared
 from metrics_agent.lib import slugs
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
@@ -28,6 +29,10 @@ def _literal(value: Any, dialect: str | None = None) -> str:
         return "NULL"
     if isinstance(value, (list, tuple, set)):
         raise CompileError("a multi-value filter is not a scalar literal")
+    if isinstance(value, bool):
+        if str(dialect or "").lower() in _NO_BOOLEAN:
+            return "1" if value else "0"
+        return "TRUE" if value else "FALSE"
     text = str(value)
     if re.fullmatch(r"-?\d+(\.\d+)?", text):
         return text
@@ -390,12 +395,15 @@ def _first_activity(unit, dialect, measures, table_of, graph, columns, renames, 
                 f"FROM {cal} c WHERE {cal_where}")
     history = (f"SELECT {member_key} AS member_id, MIN(f.{ident(day)}) AS first_date "
                f"FROM {fact} f GROUP BY {member_key}")
+    fact_day = f"f.{ident(day)}"
+    if edge.get("date_part_only"):
+        fact_day = _join_day(fact_day, dialect)
     counts = (f"SELECT {group_select}{active} AS n_active, {fresh} AS n_fresh "
-              f"FROM {fact} f JOIN (\n{calendar}\n) c ON c.{ident(lookup)} = f.{ident(day)} "
+              f"FROM {fact} f JOIN (\n{calendar}\n) c ON c.{ident(lookup)} = {fact_day} "
               f"JOIN (\n{history}\n) h ON h.member_id = {member_key} WHERE {fact_where}{group_clause}")
     returning = "(n_active - COALESCE(n_fresh,0))"
     expr = {"active":"n_active","fresh":"n_fresh","returning":returning,
-            "share":f"({returning} * 1.0 / NULLIF(n_active,0))"}
+            "share":"(" + quotient(returning, "NULLIF(n_active,0)", dialect, scaled=True) + ")"}
     visible = [expr[shape] for shape,_ in outputs]
     select = ([f"display_value AS {ident(groups[0])}"] if groups else [])
     select += [f"{value} AS {alias(m['name'])}" for m,value in zip(ms,visible)]
@@ -656,7 +664,8 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                  model_graph: list[dict] | None = None,
                  types: dict[tuple[str, str], str] | None = None,
                  row_formulas: set[str] | None = None, text_key: bool | str = False,
-                 renames: dict[tuple[str, str], str] | None = None) -> Result:
+                 renames: dict[tuple[str, str], str] | None = None,
+                 tableau=None) -> Result:
     """One question unit -> one statement, or a named reason why not.
 
     `table_sql` is each table the reader gave a statement of its own (`source_lineage.
@@ -715,6 +724,19 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
     if not tables:
         res.reason = "no warehouse table resolved for this unit"
         return res
+    if tableau and not unit.get("native_source"):
+        from .tableau_rows import compile_tableau_rows  # noqa: PLC0415
+
+        def leaf(sub, cols, graph):
+            translated = {m["name"].lower(): m["formula"] for m in sub["measures"] if m.get("formula")}
+            return _compile_unit(sub, rules, dialect, alias=alias, columns=cols,
+                                 measures={**(measures or {}), **translated},
+                                 table_of=table_of, types=types, renames=renames, model_graph=graph)
+
+        result = compile_tableau_rows(unit, rules, dialect, tableau, columns, measures or {},
+                                      model_graph if model_graph is not None else unit.get("join_graph") or [], leaf)
+        if result is not None:
+            return result
     # A2 orders warehouse_tables measure-home first, so [0] is the fact table the aggregates
     # actually read. Sorting alphabetically here would pick a dimension table and compute the
     # measure against the wrong grain.
@@ -1085,6 +1107,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                 cctx = _UnitContext(source)
                 cctx.plan, cctx.unplaced = plan, plan.unplaced
                 cctx.types = dict(types or {})
+                cctx.renames = dict(renames or {})
                 p.ctx, p.row_level = cctx, True
                 p.home = ({k.lower(): v for k, v in table_of.items()},
                           str(table) if table and on != alias else source)
@@ -1173,6 +1196,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
     ctx.disconnected_filters = unit.get("disconnected_filters") or []
     ctx.lods = lod_reg
     ctx.plan = plan if not native else None
+    ctx.source_columns = _columns_of(source, columns)
     ctx.unplaced = plan.unplaced
     ctx.top_n = unit.get("top_n")
     ctx.measure_filtered = any(str(f.get("stage") or "") == "measure" and f.get("measure")
@@ -1214,6 +1238,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
         seen_gaps, seen_unknown = len(res.untranslatable), len(res.unknown)
         constant = _constant_share(m, unit, ctx, measures, table_of)
         if constant:
+            res.rules_used.append("engine.dax_constant_share")
             failed.append(f"{m.get('name')!r}: {constant}")
             res.untranslatable.append({"construct": "share of total with nothing to remove",
                                        "in_measure": m.get("name") or "", "why": constant})
@@ -1421,7 +1446,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
         ctx_preds, dim_preds, deferred = _plan_filters(unit, rules, alias, res, colmap,
                                                        resolve=_calc, dialect=dialect,
                                                        place=plan.at, text_key=text_key,
-                                                       special=special)
+                                                       special=special, types=types)
     except CompileError as exc:
         res.reason = f"filter calc: {exc}"
         return res
@@ -1592,7 +1617,7 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                                "display": []}
         c_p, d_p, deferred_ = _plan_filters(dict(unit, filters=kept), rules, alias, Result(),
                                             colmap, resolve=_calc, dialect=dialect,
-                                            place=plan.at, text_key=text_key, special=sp)
+                                            place=plan.at, text_key=text_key, special=sp, types=types)
         if deferred_:
             raise CompileError("a filter it keeps does not compile on its own")
         if sp["members"]:
@@ -2117,7 +2142,7 @@ def _labelled(expr: str, labels: list[dict], dialect: str | None) -> str:
         whens.append(f"WHEN {test} THEN {_quote(str(lab.get('label') or ''), dialect)}")
     numeric = any(lab.get("value") is not None and _NUM_LIT.fullmatch(str(lab["value"]))
                   for lab in labels)
-    rest = f"CAST({expr} AS VARCHAR)" if numeric else expr
+    rest = as_text(expr, dialect) if numeric else expr
     return "CASE " + " ".join(whens) + f" ELSE {rest} END"
 
 
@@ -4240,8 +4265,8 @@ def _member_grain_statement(unit: dict, m: dict, grain: dict, rules, dialect: st
         elif it == "SUMX":
             agg = f"SUM({weight} * {v})"
         elif it == "AVERAGEX":
-            agg = (f"SUM({weight} * {v}) / NULLIF(SUM(CASE WHEN {v} IS NOT NULL THEN "
-                   f"{weight} END), 0)")
+            agg = quotient(f"SUM({weight} * {v})",
+                           f"NULLIF(SUM(CASE WHEN {v} IS NOT NULL THEN {weight} END), 0)", dialect)
         elif it in ("MINX", "MAXX"):
             agg = f"{it[:3]}({v})"
         else:
@@ -4249,7 +4274,7 @@ def _member_grain_statement(unit: dict, m: dict, grain: dict, rules, dialect: st
     elif grain["iterator"] == "COUNTROWS":
         agg = f"NULLIF(COUNT(CASE WHEN {test} THEN 1 END), 0)"
     else:
-        emit = (rules.function("dax", grain["iterator"], dialect) or {}).get("emit") or {}
+        emit = _emit_for(rules.function("dax", grain["iterator"], dialect) or {}, dialect)
         tmpl = emit.get("row_template") or emit.get("template")
         if not tmpl:
             res.coverage = REFUSED
@@ -4393,6 +4418,7 @@ from .parser import (  # noqa: E402
     tokenize,
 )
 from .expressions import (  # noqa: E402
+    _emit_for,
     _DATE_SETS,
     _TimeIntelligence,
     _UnitContext,
@@ -4423,6 +4449,8 @@ from .units import (  # noqa: E402
     _top_n_order,
 )
 from .joins import (  # noqa: E402
+    _NO_BOOLEAN,
+    _join_day,
     _JoinPlan,
     _NOT_WALKED,
     _DATE_LIT,

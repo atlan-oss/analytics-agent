@@ -298,6 +298,8 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
 
         def close_partition() -> None:
             nonlocal in_partition, partition
+            if in_partition and cur_table is not None and partition_kind != "policyrange":
+                cur_table["_partitions"] = cur_table.get("_partitions", 0) + 1
             if in_partition and cur_table is not None and partition_kind == "entity":
                 # No Power Query: the partition names a table, and a SHARED expression says
                 # where it lives. Resolved once the whole model is read (`_resolve_entities`).
@@ -329,7 +331,7 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
                              if m), None)
                 if mode:
                     cur_table["storage_mode"] = storage_mode(mode)
-            if in_partition and partition_kind in ("entity", "calculated"):
+            if in_partition and partition_kind in ("entity", "calculated", "policyrange"):
                 pass
             elif in_partition and cur_table is not None and partition:
                 lin = _parse_m("\n".join(partition), params)
@@ -415,6 +417,9 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
                              "source_lineage": {}}
                 continue
 
+            if cur_table is not None and re.fullmatch(r"dataCategory:\s*Time", line.strip(), re.I) and _indent_level(line) == 1:
+                cur_table["_time_table"] = True
+                continue
             if line.lstrip().lower().startswith("partition "):
                 close_col()
                 cur_hier = cur_level = None
@@ -568,6 +573,8 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
                 continue
 
             if cur_col is not None:
+                if re.fullmatch(r"isKey(?:\s*:\s*true)?", line.strip(), re.I):
+                    cur_table["_key_column"] = cur_col["name"]
                 d = DATATYPE.match(line)
                 if d:
                     cur_col["data_type"] = d.group(1)
@@ -601,6 +608,8 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
                     tbl, _, col = tc.group(1).strip().rpartition(".")
                     cur_rel["to_table"] = tbl.strip("'\"")
                     cur_rel["to_column"] = col.strip("'\"")
+                if re.fullmatch(r"joinOnDateBehavior:\s*datePartOnly", line.strip(), re.I):
+                    cur_rel["date_part_only"] = True
                 x = CROSS.match(line)
                 if x:
                     # Bidirectional relationships change what a join MEANS; A3 must declare
@@ -633,6 +642,8 @@ def _parse_tmdl(files: list[pathlib.Path], params: dict[str, str] | None = None
     relationships = [_close_relationship(r) for r in relationships
                      if r["from_table"] and r["to_table"]]
     for t in tables:
+        key = t.pop("_key_column", None)
+        t["date_table_column"] = key if t.pop("_time_table", False) else None
         if t.get("hierarchies"):
             t["hierarchies"] = [{"name": h["name"], "levels": [
                 lv for lv in h["levels"] if lv.get("column")]} for h in t["hierarchies"]]
@@ -3056,6 +3067,11 @@ def parse(path: pathlib.Path, report_index: dict | None = None,
         "parameters": _parse_expressions(root),
         "_unresolved_published": [],
     }
+    for file in files:
+        if file.name.lower() == "model.tmdl":
+            match = re.search(r"(?im)^\s*valueFilterBehavior:\s*(\w+)[ \t]*$", file.read_text(encoding="utf-8-sig"))
+            if match:
+                out["value_filter_behavior"] = match[1].lower()
     if notes:
         out["_reader_notes"] = notes
     return out

@@ -307,11 +307,11 @@ class FlatTable(everyday.Answers, unittest.TestCase):
         self.assertEqual({key: value for key, value in self.expected(answer, tile).items() if value}, dict(found))
 
     def test_the_rows_own_region_again(self):
-        """VALUES gives a column back that ALL took off, when the visual shows it."""
+        """VALUES restores the regions visible in the outer context."""
         dax, tile = f'CALCULATE([Revenue],FILTER(ALL(Orders),{UPTO}),VALUES(Orders[Region]))', 'by region, bikes'
         found = self.answers({'region': (dax, None)}, {tile: TILES[tile], 'whole': TILES['whole']})
         self.assertEqual({key: value for key, value in self.expected(lambda c: before(c, c.only('Region')), tile).items() if value}, dict(found[f'region|{tile}']))
-        self.assertIn('VALUES of a column that the visual does not show', found['region|whole'])
+        self.assertEqual(found['region|whole'], [(before(Flat(), Flat()),)])
 
     def test_what_a_running_total_cannot_know_is_refused(self):
         found = self.answers({'selected': (RUNNING_TOTALS['over the selected dates'][0], None), 'two columns': (

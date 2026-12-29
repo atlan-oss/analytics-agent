@@ -6,6 +6,7 @@ import unittest
 
 DEPENDENCIES = all(importlib.util.find_spec(name) for name in ('sqlglot', 'yaml', 'jsonschema'))
 if DEPENDENCIES:
+    import plain_pytest  # noqa: F401  this copy's engine, or a skip where its packages are missing
     from metrics_agent.lib.required_filters import required_filter_holds
     from metrics_agent.stages import a2_question_units
     from test_page_scope import FACTS, FakeCtx, REGION, unit

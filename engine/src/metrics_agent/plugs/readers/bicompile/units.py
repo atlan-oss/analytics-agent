@@ -88,16 +88,79 @@ def compile_unit(unit: dict, rules, dialect: str, *, table_sql: dict[str, str] |
         _compile_totals(unit, res, rules, dialect, table_sql, kw)
     if not inner:
         _hoisted(res, rules, dialect)
-    if dialect == "tsql":
-        res.sql = _conditions_as_numbers(res.sql)
-        for total in getattr(res, "totals", None) or []:
-            total["sql"] = _conditions_as_numbers(total.get("sql"))
+    return without_booleans(res, dialect)
+
+
+def condition_gap(sql: str, dialect: str) -> bool:
+    """Whether a statement uses a condition as a value, or a value as a condition."""
+    import sqlglot  # noqa: PLC0415 - loaded by A3 already
+    import sqlglot.expressions as E  # noqa: PLC0415
+    try:
+        tree = sqlglot.parse_one(sql, read=dialect)
+    except sqlglot.errors.SqlglotError:
+        return False
+    conditions = (E.Predicate, E.Connector, E.Not, E.Escape)
+    values = (E.Column, E.Literal, E.Case, E.Coalesce, E.If, E.AggFunc, E.Subquery)
+    for node in tree.walk():
+        if isinstance(node, E.Boolean):
+            return True
+        # The LIKE of an ESCAPE and the right side of `= ANY (...)` are parts of a condition.
+        if isinstance(node, (E.Paren, E.Any, E.All)) or node.parent is None or isinstance(node.parent, E.Escape):
+            continue
+        top = node
+        while isinstance(top.parent, E.Paren):
+            top = top.parent
+        parent = top.parent
+        tested = (isinstance(parent, (E.Connector, E.Not, E.Where, E.Having))
+                  or isinstance(parent, E.Join) and top.arg_key == "on"
+                  or isinstance(parent, E.If) and top.arg_key == "this"
+                  and not (isinstance(parent.parent, E.Case) and parent.parent.this))
+        # A function that isn't known here, such as CONTAINS or FREETEXT, can be a condition.
+        if isinstance(node, values if tested else conditions):
+            return True
+    return False
+
+
+def _truth_as_numbers(sql: str, dialect: str) -> str:
+    """TRUE and FALSE as 1 and 0 where a value stands, and as a test that always or never holds
+    where a condition does."""
+    from sqlglot.dialects.dialect import Dialect  # noqa: PLC0415 - loaded by A3 already
+    from sqlglot.errors import SqlglotError  # noqa: PLC0415
+    try:
+        tokens = Dialect.get_or_raise(dialect).tokenize(sql)
+    except SqlglotError:
+        return sql
+    before = {"EQ", "NEQ", "GT", "GTE", "LT", "LTE", "THEN", "ELSE", "SELECT", "DISTINCT", "COMMA"}
+    for i in reversed(range(len(tokens))):
+        if tokens[i].token_type.name not in ("TRUE", "FALSE"):
+            continue
+        near = [tokens[j].token_type.name if 0 <= j < len(tokens) else "" for j in (i - 2, i - 1, i + 1)]
+        number = "1" if tokens[i].token_type.name == "TRUE" else "0"
+        value = near[1] in before or near[:2] == ["IN", "L_PAREN"] or near[2] == "ALIAS"
+        sql = sql[:tokens[i].start] + (number if value else f"(1 = {number})") + sql[tokens[i].end + 1:]
+    return sql
+
+
+def without_booleans(res, dialect: str):
+    """The result for a database without a true or false value: SQL Server and Oracle take a
+    condition only where one is tested. What still needs one as a value is refused."""
+    if dialect not in _NO_BOOLEAN or not res.sql:
+        return res
+    reason = (f"This formula needs a true/false value inside the query, and "
+              f"{'SQL Server' if dialect == 'tsql' else 'Oracle'} has no true/false value.")
+    res.sql = _truth_as_numbers(_conditions_as_numbers(res.sql), dialect)
+    for total in getattr(res, "totals", None) or []:
+        total["sql"] = total.get("sql") and _truth_as_numbers(_conditions_as_numbers(total["sql"]), dialect)
+        if total["sql"] and condition_gap(total["sql"], dialect):
+            total.update(sql=None, reason=reason)
+    if condition_gap(res.sql, dialect):
+        res.sql, res.totals, res.coverage, res.reason = "", [], REFUSED, reason
     return res
 
 
 def _conditions_as_numbers(sql: str | None) -> str | None:
-    """Each `COALESCE(condition, FALSE)` as `(CASE WHEN condition THEN 1 ELSE 0 END = 1)`: SQL
-    Server has no FALSE to fall back to, and no condition as a value."""
+    """Each `COALESCE(condition, FALSE)` as `(CASE WHEN condition THEN 1 ELSE 0 END = 1)`: there
+    is no FALSE to fall back to, and no condition as a value."""
     at = [m for m in re.finditer(r"\bCOALESCE\(", sql or "")]
     for m in reversed(at):                              # the inner ones first
         depth, end, quoted = 1, m.end(), False
@@ -110,6 +173,11 @@ def _conditions_as_numbers(sql: str | None) -> str | None:
         if not depth and re.search(r",\s*(TRUE|FALSE)\s*$", whole):
             condition, other = whole.rsplit(",", 1)
             empty = 1 if other.strip() == "TRUE" else 0
+            if re.fullmatch(r'\s*(?:(?:\w+|"[^"]*"|\[[^\]]*\])\.?)+\s*', condition):      # a yes/no column, which is a number
+                test = f"COALESCE({condition}, {empty})"
+                compared = re.match(r"\s*(=|<>|IN\b)", sql[end:])
+                sql = f"{sql[:m.start()]}{test if compared else f'({test} = 1)'}{sql[end:]}"
+                continue
             test = f"CASE WHEN {condition} THEN 1 WHEN NOT ({condition}) THEN 0 ELSE 1 END" if empty else f"CASE WHEN {condition} THEN 1 ELSE 0 END"
             sql = f"{sql[:m.start()]}({test} = 1){sql[end:]}"
     return sql
@@ -125,7 +193,7 @@ _SEVERAL_STATEMENTS = {"engine.dax_bound_of_the_row", "engine.dax_member_iterato
                        "engine.detached_members", "engine.blank_member_value"}
 
 
-def _kept_rows(unit: dict, res: Result, rules, dialect: str, kw: dict) -> Result:
+def _kept_rows(unit: dict, res: Result, rules, dialect: str, kw: dict, compile_rows=None) -> Result:
     """A visual filtered by a measure's value shows the rows whose value passes. A plain
     statement tests it in its HAVING. One that is more than that (`_SEVERAL_STATEMENTS`, or a
     measure that reads the tables along another relationship than the tested one) is compiled
@@ -160,7 +228,7 @@ def _kept_rows(unit: dict, res: Result, rules, dialect: str, kw: dict) -> Result
         tests[n] = (f, _measure_alias(name))
     sub = dict(unit, measures=[*shown, *beside], totals=[],
                filters=[f for f in unit["filters"] if not any(f is t for t, _a in tests)])
-    whole = _compile_unit(sub, rules, dialect, **kw)
+    whole = compile_rows(sub) if compile_rows else _compile_unit(sub, rules, dialect, **kw)
     if not whole.sql or whole.coverage == REFUSED:
         return res if res.coverage == REFUSED else whole
     groups, values = _leaf_names(whole, sub)
@@ -349,7 +417,7 @@ def _compile_totals(unit: dict, res: Result, rules, dialect: str,
                 entry["sql"] = _read_statements(r.sql, table_sql) if table_sql else r.sql
                 if r.coverage == PARTIAL:
                     entry["reason"] = r.reason or "partial"
-                res.rules_used += [x for x in r.rules_used if x not in res.rules_used]
+                res.rules_used += [x for x in r.rules_used if x not in res.rules_used and x != "engine.dax_constant_share"]
             else:
                 entry["reason"] = r.reason or "the total does not compile"
         if entry["sql"] is None:
@@ -465,6 +533,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
         before = len(slots)
         constant = _constant_share(m, unit, ctx, measures, table_of)
         if constant:
+            res.rules_used.append("engine.dax_constant_share")
             failed.append(f"{m.get('name')!r}: {constant}")
             res.untranslatable.append({"construct": "share of total with nothing to remove",
                                        "in_measure": m.get("name") or "", "why": constant})
@@ -515,13 +584,17 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
 
     key_col = info.get("key_column")
 
+    fact_key = f"{alias}.{fcol}"
+    if info.get("date_part_only"):
+        fact_key = _join_day(fact_key, dialect)
+
     def fact_on(dt: str) -> str:
         """The fact's rows on the date `dt`: through the date table's key row where the fact
         reaches the date table on a key, not the date (`_keyed_date`)."""
         if key_col:
             return (f"JOIN {dtab} kd ON kd.{dcol} = {dt}\n"
-                    f"JOIN {source} {alias} ON {alias}.{fcol} = kd.{_legal(key_col)}")
-        return f"JOIN {source} {alias} ON {alias}.{fcol} = {dt}"
+                    f"JOIN {source} {alias} ON {fact_key} = kd.{_legal(key_col)}")
+        return f"JOIN {source} {alias} ON {fact_key} = {dt}"
     if key_col:
         res.rules_used.append("engine.dax_date_set_through_key")
 
@@ -885,7 +958,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
             setq = ("(\n  SELECT " + once + ", ".join(ck + [f"s.{dcol} AS dt"])
                     + f"\n  FROM   {ctx_sql}\n  JOIN {dtab} s ON s.{_date_col(ds.match)} = c.dt"
                     + "\n) c")
-            body = f"FROM   {setq}\nJOIN {source} {alias} ON {alias}.{fcol} = c.dt"
+            body = f"FROM   {setq}\nJOIN {source} {alias} ON {fact_key} = c.dt"
         elif ds is not None and ds.kind == "shift":
             part = f"PARTITION BY {', '.join(dg)} " if dg else ""
             ctx_sql = ("(\n    SELECT " + ", ".join(dk + [f"d.{dcol} AS dt",
@@ -914,7 +987,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
             # Unmatched facts belong to the blank member, which compares as the DAX epoch.
             op = "<" if opening else "<="
             body = (f"FROM ({bounds}) c CROSS JOIN {source} {alias} "
-                    f"LEFT JOIN {dtab} bd ON bd.{key_col or dcol} = {alias}.{fcol}")
+                    f"LEFT JOIN {dtab} bd ON bd.{key_col or dcol} = {fact_key}")
             member_date = f"COALESCE(bd.{dcol}, {epoch})"
             if ds.kind == "captured_range":
                 set_preds = list(set_preds) + [f"{member_date} >= COALESCE({ds.lo}, {epoch})",
@@ -988,7 +1061,7 @@ def _compile_time_unit(unit: dict, rules, dialect: str, *, alias: str, columns, 
 
             def anchor_of(ds_x):
                 def make(r_sql: str) -> str:
-                    on = [f"{alias}.{fcol} = r.dt"] + [
+                    on = [f"{fact_key} = r.dt"] + [
                         nse.replace("{0}", f"r.k{i + 1}").replace("{1}", keys[i])
                         for i in nondate]
                     return ("SELECT " + ", ".join([f"r.{k}" for k in kc_all]
@@ -1119,9 +1192,12 @@ def _bounded_rows(ds: "_DateSet", dtab: str, dbare: str, col_of, info: dict, ctx
     context = ("(\n  SELECT " + ", ".join(dk + [f"{b} AS bound{n + 1}" for n, b in enumerate(bounds)])
                + f"\n  FROM   {_with_blank_member(dtab, ctx.graph)} d" + where
                + (("\n  GROUP BY " + ", ".join(dg)) if dg else "") + "\n) c")
+    fact_key = f"{alias}.{_legal(info['fact_column'])}"
+    if info.get("date_part_only"):
+        fact_key = _join_day(fact_key, dialect)
     on = _legal(info.get("key_column") or col_of(info["column"]))
     body = (f"FROM   {context}\nCROSS JOIN {source} {alias}\n"
-            f"LEFT JOIN {dtab} bd ON bd.{on} = {alias}.{_legal(info['fact_column'])}")
+            f"LEFT JOIN {dtab} bd ON bd.{on} = {fact_key}")
     over = {str(col_of(c)).strip('"').lower() for c in ds.over or ()}
     stay = dwhere if ds.selected else kept_filters([(c, dbare) for c in ds.over]) if ds.over else []
     conditions += [re.sub(r"\bd\.", "bd.", p) for p in stay]
@@ -2122,6 +2198,8 @@ from .statements import (  # noqa: E402
     _unique_aliases,
 )
 from .joins import (  # noqa: E402
+    _NO_BOOLEAN,
+    _join_day,
     _REF,
     _JOIN_CLAUSE,
     _bare,
@@ -2243,6 +2321,7 @@ def _cumulative_card(unit, rules, dialect, kw):
             not native or native.get("logical", "").lower() != logical):
         return None
     key = _column_ref(spec.key)
+    key = (kw.get("renames") or {}).get((_bare(source), key.lower()), key)
     # Keep the null-valued member too: in DAX's numeric comparisons BLANK orders as zero.
     # Compare against the unrounded totals, using RANGE to include the entire tied group.
     name = "member_amount"

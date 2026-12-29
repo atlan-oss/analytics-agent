@@ -86,8 +86,10 @@ class EmptyMembers(unittest.TestCase):
         self.expect(0, no_rows=True)
         self.expect(None, no_rows=True, coalesce=False)
 
-    def test_requires_measure_context_transition_and_one_way_relationship(self):
-        for options in ({'predicate': 'DISTINCTCOUNT(Readings[Reading]) = 0'},
-                        {'direction': 'both'}):
-            with self.subTest(options=options):
-                self.assertEqual(self.card(**options).coverage, 'refused')
+    def test_direct_count_and_reverse_filter_in_an_iterator(self):
+        red = [(1, 8), (1, 8), (2, None)]
+        slots = (1, 2, 3, 4)
+        all_readings = {reading for _, reading in red}
+        self.expect(sum(not all_readings for _ in slots), predicate='DISTINCTCOUNT(Readings[Reading]) = 0')
+        visible = {key for key, _ in red}
+        self.expect(sum(not {v for k, v in red if k == key} for key in visible), direction='both')

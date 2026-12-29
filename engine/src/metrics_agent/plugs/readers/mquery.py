@@ -1086,6 +1086,15 @@ def read_power_query(tables: list[dict], expressions: dict[str, str] | None = No
         m = t.pop("_m", None)
         cols = t.get("columns") or []
         exact = {id(c): c.pop("_source_exact", None) for c in cols}
+        if t.pop("_partitions", 0) > 1:
+            logical = t.get("logical_name") or t["name"]
+            reason = f"{logical} is loaded in several parts and only one could be read."
+            t["name"] = logical
+            t["source_lineage"] = {**source_lineage(""), "refusal": reason}
+            t.pop("_entity", None)
+            t.pop("_dax_table", None)
+            notes.append(reason)
+            continue
         if not m:
             continue
         plain_cols = [c for c in cols if not c.get("is_calculated")]

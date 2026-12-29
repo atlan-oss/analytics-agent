@@ -14,7 +14,7 @@ class GroupedLookupExposure(unittest.TestCase):
         native.NativeLookupCounts.setUpClass()
         cls.rules = native.NativeLookupCounts.rules
 
-    def result(self, selected='ok', mode=2, direction='single', ratio_only=False):
+    def result(self, selected='ok', mode=2, direction='single', ratio_only=False, day_link=False):
         def table(name, sql, columns):
             return {'name': name.lower(), 'logical_name': name, 'storage_mode': 'import',
                     'source_lineage': {'native_sql': sql, 'native_columns':
@@ -32,6 +32,10 @@ class GroupedLookupExposure(unittest.TestCase):
             ) t(d,id,state)""", [('d','dateTime'),('id','string'),('state','string')])
         edge = {'kind':'relationship','cardinality':'M:1','cross_filter':direction,
                 'is_active':True,'from_table':'Scans','from_column':'d','to_table':'Shifts','to_column':'dt'}
+        if day_link:
+            edge['date_part_only'] = True
+            src = scans['source_lineage']
+            src['native_sql'] = f"SELECT d + INTERVAL '2 HOURS' AS d, id, state FROM ({src['native_sql']}) s"
         measures = [{'name':n,'formula':f,'formula_language':'dax','aggregation':None}
                     for n,f in [('Readers','COALESCE(DISTINCTCOUNT(Scans[id]), 0)'),
                                 ('Days',"COUNTROWS('Shifts')"),('Rate','DIVIDE([Readers],[Days])')]]
@@ -51,12 +55,22 @@ class GroupedLookupExposure(unittest.TestCase):
             ('A','On',2,1,2),('A','Off',1,1,1),('B','Off',0,1,0),(None,None,0,None,None)])
         self.assertEqual(duckdb.sql(result.totals[0]['sql']).fetchall(), [(2,3,2/3)])
 
+    def test_grouped_date_link_uses_only_the_fact_day(self):
+        result = self.result(day_link=True)
+        self.assertEqual(result.coverage, 'translated', result.reason)
+        self.assertCountEqual(duckdb.sql(result.sql).fetchall(), [
+            ('A','On',2,1,2),('A','Off',1,1,1),('B','Off',0,1,0),(None,None,0,None,None)])
+
     def test_no_selected_facts(self):
         result = self.result(selected='absent', ratio_only=True)
         self.assertEqual(result.coverage, 'translated', result.reason)
         self.assertCountEqual(duckdb.sql(result.sql).fetchall(), [('A','On',0),('A','Off',0),('B','Off',0)])
 
-    def test_unsupported_context(self):
-        for kwargs in [{'mode':1},{'direction':'both'}]:
-            with self.subTest(kwargs=kwargs):
-                self.assertNotEqual(self.result(**kwargs).coverage, 'translated')
+    def test_sunday_week_start_groups_friday_and_saturday_together(self):
+        result = self.result(mode=1)
+        self.assertEqual(result.coverage, 'translated', result.reason)
+        self.assertCountEqual(duckdb.sql(result.sql).fetchall(), [
+            ('A','Off',2,2,1),('B','On',0,1,0),(None,None,0,None,None)])
+
+    def test_calculated_groups_with_a_two_way_page_selection_are_refused(self):
+        self.assertNotEqual(self.result(direction='both').coverage, 'translated')

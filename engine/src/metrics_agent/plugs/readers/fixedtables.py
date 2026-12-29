@@ -30,6 +30,7 @@ import math
 from decimal import Decimal
 from typing import Any, Callable
 
+from metrics_agent.plugs.readers.numeric_sql import day
 from metrics_agent.plugs.readers import bicompile as _bc
 from metrics_agent.sockets import PARTIAL, REFUSED, Compiled
 
@@ -174,7 +175,7 @@ def _sql_literal(v: Any, dialect: str | None) -> str:
     if n is not None:
         return format(n.normalize(), "f") if n != n.to_integral_value() else str(int(n))
     try:
-        return f"CAST('{dt.date.fromisoformat(str(v)).isoformat()}' AS DATE)"
+        return day(dt.date.fromisoformat(str(v)).isoformat(), dialect)
     except ValueError:
         return _bc._literal(str(v), dialect)
 

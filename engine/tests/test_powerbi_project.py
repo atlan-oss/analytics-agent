@@ -131,6 +131,59 @@ class ProjectHandoverTest(unittest.TestCase):
         facts = reader.parse(self.root / 'Shop.pbip', dialect='snowflake')
         self.assertEqual([u['measures'] for u in facts['usage']], [['Order Amount']])
 
+    def test_template_keeps_its_calendar_and_filter_behavior(self):
+        import zipfile
+        from metrics_agent.plugs.readers import pbit
+
+        path = self.root / "shop.pbit"
+        model = {"valueFilterBehavior": "independent", "tables": [
+            {"name": "Calendar", "dataCategory": "Time",
+             "columns": [{"name": "Day", "dataType": "dateTime", "isKey": True}]}]}
+        with zipfile.ZipFile(path, "w") as out:
+            out.writestr("DataModelSchema", json.dumps({"model": model}))
+        facts = pbit.parse(path)
+        self.assertEqual(facts["value_filter_behavior"], "independent")
+        self.assertEqual(facts["tables"][0]["date_table_column"], "Day")
+
+    def test_tmdl_keeps_the_mark_and_day_relationship(self):
+        rep, mod = project(self.root)
+        path = mod / "definition/tables/Calendar.tmdl"
+        path.write_text("table Calendar\n\tdataCategory: Time\n\tcolumn Day\n"
+                        "\t\tdataType: dateTime\n\t\tisKey\n")
+        (mod / "definition/relationships.tmdl").write_text(
+            "relationship day\n\tfromColumn: Orders.Amount\n\ttoColumn: Calendar.Day\n"
+            "\tjoinOnDateBehavior: datePartOnly\n")
+        facts = PowerBIReader().parse(rep, dialect="duckdb")
+        calendar = next(t for t in facts["tables"] if t["name"].lower() == "calendar")
+        self.assertEqual(calendar["date_table_column"], "Day")
+        self.assertTrue(facts["relationships"][0]["date_part_only"])
+
+    def test_only_partitions_with_their_own_rows_count(self):
+        for tmsl in (False, True):
+            for kind in ("m", "policyRange"):
+                with self.subTest(tmsl=tmsl, kind=kind):
+                    root = self.root / (str(tmsl) + kind)
+                    rep, mod = project(root, tmsl=tmsl)
+                    if tmsl:
+                        path = mod / "model.bim"
+                        model = json.loads(path.read_text())
+                        parts = model["model"]["tables"][0]["partitions"]
+                        source = parts[0]["source"] if kind == "m" else {"type": kind}
+                        parts.append({"name": "Archive", "source": source})
+                        path.write_text(json.dumps(model))
+                    else:
+                        path = mod / "definition/tables/Orders.tmdl"
+                        extra = (TABLE.split("partition Orders = m")[1] if kind == "m" else
+                                 "\n\t\tmode: import\n")
+                        path.write_text(TABLE + f"\n\tpartition Archive = {kind}" + extra)
+                    table = PowerBIReader().parse(rep, dialect="duckdb")["tables"][0]
+                    if kind == "m":
+                        self.assertRegex(table["source_lineage"].get("refusal", ""),
+                                         "Orders.*several parts.*only one")
+                    else:
+                        self.assertEqual(table["name"], "shop.sales.orders")
+                        self.assertFalse(table["source_lineage"].get("refusal"))
+
     def test_a_folder_of_several_projects_is_refused_by_name_and_never_merged(self):
         project(self.root, 'Shop', 'Shop')
         project(self.root, 'Stock', 'Stock')

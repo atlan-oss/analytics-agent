@@ -67,6 +67,11 @@ def _edge_pairs(e: dict) -> list[tuple[str, str]]:
     return pairs or [(str(e["from_column"]), str(e["to_column"]))]
 
 
+def _join_day(value, dialect):
+    # An Oracle DATE keeps its time.
+    return {"sqlite": f"DATE({value})", "oracle": f"TRUNC({value})"}.get(dialect, f"CAST({value} AS DATE)")
+
+
 class _Step:
     """One hop of a join path: along relationship `edge` (its index in the unit's graph),
     forwards (from end -> to end) or back, onto `table`."""
@@ -80,6 +85,20 @@ class _Step:
         pairs = _edge_pairs(edge)
         # (column on the table the hop leaves, column on the table it reaches)
         self.pairs = pairs if forward else [(b, a) for a, b in pairs]
+
+    def condition(self, near, far, dialect):
+        def pair(sc, dc):
+            a, b = f"{near}.{_legal(sc)}", f"{far}.{_legal(dc)}"
+            if self.edge.get("date_part_only"):
+                ends = _card_ends(self.edge.get("cardinality"))
+                if set(ends) != {"many", "one"}:
+                    raise CompileError("A date-only relationship needs a known many side.")
+                if ends[0 if self.forward else 1] == "many":
+                    a = _join_day(a, dialect)
+                else:
+                    b = _join_day(b, dialect)
+            return f"{b} = {a}"
+        return " AND ".join(pair(sc, dc) for sc, dc in self.pairs)
 
     @property
     def key(self) -> tuple[int, bool]:
@@ -353,9 +372,7 @@ def _blank_member_test(table: str, graph: list[dict], _seen: frozenset = frozens
                 (e.get("to_table"), e.get("from_table"), ts, fs, True)):
             if _bare(one_t) != _bare(table) or one_end != "one" or many_end != "many":
                 continue
-            pairs = _edge_pairs(e)
-            pairs = [(b, a) for a, b in pairs] if flip else pairs
-            on = " AND ".join(f"y_.{_legal(oc)} = x_.{_legal(mc)}" for mc, oc in pairs)
+            on = _Step(0, e, not flip, one_t, False, False).condition("x_", "y_", _DIALECT.get())
             tests.append(f"EXISTS (SELECT 1 FROM {many_t} x_ "
                          f"WHERE NOT EXISTS (SELECT 1 FROM {one_t} y_ WHERE {on}))")
             if _bare(many_t) not in _seen:
@@ -403,6 +420,8 @@ def _expand_branches(sql: str, plan: _JoinPlan, rules, dialect: str) -> str:
         e = step.edge
         near_table = e["from_table"] if step.forward else e["to_table"]
         pairs = step.pairs                    # (column on the table left, column reached)
+        if e.get("date_part_only"):
+            raise CompileError("The grouped relationship needs a date-only join inside its member list.")
         if br["near_one"]:
             # The member is the row of the one end each row reaches, or its blank member.
             member = [f"{a}_m.{_legal(sc)}" for sc, _dc in pairs]
@@ -781,7 +800,7 @@ def _plan_joins(unit: dict, source: str, alias: str, columns: dict[str, set[str]
     for a, step, prev in hops:
         plan.keys[a] = [dc for _sc, dc in step.pairs]
         plan.table_at[a] = _bare(step.table)
-        on = " AND ".join(f"{a}.{_legal(dc)} = {prev}.{_legal(sc)}" for sc, dc in step.pairs)
+        on = step.condition(prev, a, _DIALECT.get())
         kw = {(True, True): "FULL OUTER JOIN", (True, False): "LEFT JOIN",
               (False, True): "RIGHT JOIN", (False, False): "INNER JOIN"}[
             (step.keep, step.keep_far)]
@@ -1110,7 +1129,8 @@ def _date_keys(graph: list[dict], source: str, types: dict[tuple[str, str], str]
             if dtype and not _DATE_TYPES.match(dtype):
                 continue
             out[(str(fcol).lower(), _bare(far))] = {
-                "table": far, "column": str(fcol), "fact_column": str(ncol)}
+                "table": far, "column": str(fcol), "fact_column": str(ncol),
+                "date_part_only": e.get("date_part_only", False)}
     return out
 
 
@@ -1133,7 +1153,8 @@ def _keyed_date(ctx: "_UnitContext", col: tuple[str, str],
         return None
     via = ctx.lookup_keys[key]
     info = {"table": via["table"], "column": ctx.renames.get((_bare(table), column), column),
-            "fact_column": via["fact_column"], "key_column": via["column"]}
+            "fact_column": via["fact_column"], "key_column": via["column"],
+            "date_part_only": via.get("date_part_only", False)}
     ctx.date_keys[col] = info
     return info
 
@@ -1157,7 +1178,8 @@ def _lookup_key(ctx: "_UnitContext", table: str) -> tuple[str, str] | None:
                  e.get("from_column"), fs)):
             if _bare(near) == src and far_end == "one" and _bare(far) == table:
                 hits[(str(fcol).lower(), _bare(far))] = {
-                    "table": far, "column": str(fcol), "fact_column": str(ncol)}
+                    "table": far, "column": str(fcol), "fact_column": str(ncol),
+                    "date_part_only": e.get("date_part_only", False)}
     if len(hits) != 1:
         return None
     key, info = next(iter(hits.items()))
@@ -1343,6 +1365,17 @@ _CMP = {"eq": lambda a, b: a == b, "gt": lambda a, b: a > b, "lt": lambda a, b: 
         "neq": lambda a, b: a != b}
 _DATE_LIT = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?")
 _NUM_LIT = re.compile(r"-?\d+(\.\d+)?")
+
+
+def _typed_filter(f, dtype):
+    if not str(dtype or "").lower().startswith("bool") or f.get("op") not in ("in", "not_in", "eq", "neq"):
+        return f
+    value = f.get("value")
+    def boolean(v):
+        if isinstance(v, str) and v.lower() in ("true", "false"):
+            return v.lower() == "true"
+        return v
+    return {**f, "value": [boolean(v) for v in value] if isinstance(value, list) else boolean(value)}
 
 
 def _foldable(v) -> bool:
@@ -1585,6 +1618,7 @@ _READER_DIALECTS = (yaml.safe_load((pathlib.Path(__file__).parent.parent / "data
                                      / "reader_dialects.yml").read_text(encoding="utf-8")) or {})
 # Dialects with no `NULLS LAST` in an ORDER BY (`data/reader_dialects.yml`).
 _NO_NULLS_LAST = frozenset(_READER_DIALECTS.get("no_nulls_last") or ())
+_NO_BOOLEAN = frozenset(_READER_DIALECTS.get("no_boolean") or ())
 # The remainder of a whole-number division, where a dialect does not spell it MOD(a, b).
 _MODULO = {str(k).lower(): str(v) for k, v in (_READER_DIALECTS.get("modulo") or {}).items()}
 
@@ -1812,7 +1846,7 @@ class _SelectedBridgeText:
 def _plan_filters(unit: dict, rules, alias: str, res: Result,
                   colmap: dict[str, str] | None = None, resolve=None,
                   dialect: str | None = None, place=None, text_key: bool = False,
-                  special: dict | None = None):
+                  special: dict | None = None, types=None):
     """The unit's filters as predicates: (context, dimension, deferred). With `text_key` (a
     model that compares text without case and without a column's trailing spaces), a filter
     on text values compares the column's key with each value's.
@@ -1824,6 +1858,8 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
     ctx, dim, deferred = [], [], []
     for f in unit.get("filters", []):
         column = f.get("column")
+        if types:
+            f = _typed_filter(f, types.get((_bare(f.get("table")), str(column).lower())))
         op = str(f.get("op") or "").lower()
         if op == "top_rank" and unit.get("top_n"):
             # The rank filter of a Top N, already recovered into `top_n`: emitting it as a
@@ -1889,7 +1925,7 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
             into = dim
         if op == "relative_date" and isinstance(f.get("value"), dict):
             on = place(column, f.get("table")) if place and colmap is None else alias
-            target = (resolve(column, f.get("table")) if resolve else None) or f"{on}.{column}"
+            target = (resolve(column, f.get("table")) if resolve else None) or f"{on}.{column if colmap is not None else _legal(column)}"
             pred, why = _relative_date(target, f["value"], rules, dialect, res)
             if why:
                 res.untranslatable.append({"construct": "relative date filter", "why": why})
@@ -1899,7 +1935,7 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
             continue
         if op in ("not_null", "is_null"):
             on = place(column, f.get("table")) if place and colmap is None else alias
-            target = (resolve(column, f.get("table")) if resolve else None) or f"{on}.{column}"
+            target = (resolve(column, f.get("table")) if resolve else None) or f"{on}.{column if colmap is not None else _legal(column)}"
             into.append(f"{target} IS {'NOT ' if op == 'not_null' else ''}NULL")
             res.rules_used.append("engine.null_filter")
             continue
@@ -1909,7 +1945,7 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
             # as NULL. One column's members alone would keep combinations never selected.
             pred, why = _tuple_pred(f, rules, dialect, res, text_key,
                                     lambda c, t: ((resolve(c, t) if resolve else None)
-                                                  or f"{(place(c, t) if place and colmap is None else alias)}.{c}"))
+                                                  or f"{(place(c, t) if place and colmap is None else alias)}.{_legal(c)}"))
             if pred is None:
                 deferred.append({**f, "_why": "relative-date", "_detail": why})
                 continue
@@ -1928,7 +1964,7 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
         # The alias the column is read under: a joined table's for a column of another
         # table (`_plan_joins`), else the statement's own.
         on = place(column, f.get("table")) if place and colmap is None else alias
-        target = (resolve(column, f.get("table")) if resolve else None) or f"{on}.{column}"
+        target = (resolve(column, f.get("table")) if resolve else None) or f"{on}.{column if colmap is not None else _legal(column)}"
         if isinstance(f["value"], _SelectedBridgeText):
             # DAX's ordinary equality compares a blank text value as an empty string.
             into.append(f"COALESCE({_Parser._text_key(target)}, '') = COALESCE(({f['value'].sql}), '')")
@@ -2062,6 +2098,7 @@ from .expressions import (  # noqa: E402
     _tokens,
 )
 from .statements import (  # noqa: E402
+    _DIALECT,
     _ident,
     _legal,
     _literal,

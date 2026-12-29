@@ -49,8 +49,8 @@ Then:
   pounds reads £789,200. When several sheets could answer, say which one you used. Formulas with no
   stored result are missing, not 0: say so, and don't give a total that rests on them. When a file is refused, pass on what
   to do about it.
-- **A DuckDB, Power BI or Tableau file**: Ask doesn't read these, but this plugin does. Load `build` with the file and the question, before you say that something
-  is missing here. The first time, it asks before it downloads the packages for that.
+- **A DuckDB file**: this plugin reads it, in four short commands. Follow [DuckDB](references/duckdb.md) before you say that something is missing here.
+- **A Power BI or Tableau file**: it holds the rules, and sometimes the data. Load `build` with it. The first time, it asks before it downloads the packages for that.
 - **Warehouse**: read [warehouses](references/warehouses.md) for the one in use. Send only single
   SELECT statements. Never ask for, print or store a password, key or token. If a sign-in is needed,
   the person does it.

@@ -954,7 +954,7 @@ class ProjectFolderTest(AskCase):
                     said = self.bad("open", asked)["error"]
                     self.assertIn(name, said)
                     self.assertIn(kind, said)
-                    self.assertIn("`build`", said)
+                    self.assertIn("references/duckdb.md" if kind == "DuckDB" else "`build`", said)
                     self.assertNotIn("save another spreadsheet", said)
 
 

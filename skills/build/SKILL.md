@@ -1,6 +1,6 @@
 ---
 name: build
-description: "Build your team's metrics from dashboards, tables or past queries, each tested on your data. Use when asked to build or save metrics, replace or leave a dashboard, resume a build, or see a metric's SQL. Not for sample data (demo) or questions (ask)."
+description: "Build your team's metrics from dashboards, tables or past queries, tested on your data. Use when asked to build or save metrics, rebuild, replace or leave a dashboard, resume a build or see its SQL. Not for sample data (demo) or questions (ask)."
 ---
 
 # Analytics Agent on your own data: a guided build

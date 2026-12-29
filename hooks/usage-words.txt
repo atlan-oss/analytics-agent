@@ -58,6 +58,7 @@ definition-links
 demo
 demo-started
 discovery
+duckdb
 eval-generation
 improve
 inspect-scope

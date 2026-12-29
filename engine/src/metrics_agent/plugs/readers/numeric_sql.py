@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Atlan Pte. Ltd.
 """The arithmetic, text and dates that the BI readers write, in the form each database has."""
+import re
 
 _FLOAT = {"tsql": "FLOAT", "redshift": "DOUBLE PRECISION", "trino": "DOUBLE",
           "presto": "DOUBLE", "sqlite": "REAL", "snowflake": "DOUBLE", "databricks": "DOUBLE"}
@@ -26,6 +27,23 @@ def aggregate(name, value, dialect):
     if dialect == "tsql":
         name = {"STDDEV_SAMP": "STDEV", "STDDEV_POP": "STDEVP", "VAR_SAMP": "VAR", "VAR_POP": "VARP"}.get(name, name)
     return f"{name}({value})"
+
+
+def division_in(sql, named):
+    """What a value has of a division: `/` where it holds one or an average, so that it is a floating-point number, and `Infinity` where it
+    can be that. `named`: the same for each name that stands for a value from another step."""
+    text = sql + "".join(named.get(name, "") for name in set(re.findall(r"\w+(?:\.\w+)*", sql)))
+    return " / " * (" / " in text or "AVG(" in text) + "'Infinity'" * ("'Infinity'" in text)
+
+
+def digits_on_sqlite(value, digits):
+    """The value and the digits for SQLite's ROUND, and what to multiply by after it. It takes a negative number of digits, which rounds to tens
+    and hundreds, for none."""
+    if re.fullmatch(r"[\s(]*\d+[\s)]*", digits):
+        return value, digits, ""
+    tens = re.fullmatch(r"[\s(]*-\s*(\d+)[\s)]*", digits)
+    unit = f"1{'0' * int(tens[1])}.0" if tens else f"CAST('1e' || MAX(0, -({digits})) AS REAL)"
+    return f"({value}) / {unit}", "0" if tens else f"MAX(0, {digits})", f" * {unit}"
 
 
 def comes_before(value, other, order, exact):

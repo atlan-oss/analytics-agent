@@ -3404,6 +3404,13 @@ def _has_value_on_blanks(outer: list, rules, dialect: str) -> bool:
         return False
 
 
+def _division_of(formula: str, measures: dict[str, str]) -> str:
+    """`division_in` for a formula: DIVIDE and an average are finite, and `/` may not be."""
+    tokens = _expanded_tokens(formula, measures)
+    divides = ("op", "/") in tokens
+    return " / " * (divides or any(k == "func" and v.upper().startswith(("DIVIDE", "AVERAGE")) for k, v in tokens)) + "'Infinity'" * divides
+
+
 def _composite_statement(unit: dict, measures: dict[str, str], table_of: dict[str, str],
                          graph: list[dict], row_formulas: set[str], again, rules,
                          dialect: str, *, windows_only: bool = False, types=None) -> Result | None:
@@ -3480,7 +3487,8 @@ def _composite_statement(unit: dict, measures: dict[str, str], table_of: dict[st
                      for pname, part in zip(names[m["name"]], _parts)}
             try:
                 expr, p = compile_expression(text, "dax", rules, "j", dialect,
-                                             {k: v for k, v in kinds.items() if v})
+                                             {k: v for k, v in kinds.items() if v},
+                                             {f"j.{_measure_alias(pname)}": _division_of(part, measures) for pname, part in zip(names[m["name"]], _parts)})
             except CompileError as exc:
                 res = Result()
                 res.reason = f"measure {m['name']!r}: {exc}"

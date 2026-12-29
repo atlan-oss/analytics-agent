@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_DOWN, ROUND_UP
 import re
 from typing import Any
 
-from metrics_agent.plugs.readers.numeric_sql import as_text, day, joined, moment, power, quotient
+from metrics_agent.plugs.readers.numeric_sql import as_text, day, digits_on_sqlite, division_in, joined, moment, power, quotient
 
 from .dates import _Dates
 from .common import (  # noqa: F401
@@ -286,6 +286,8 @@ class _Parser(_Dates):
         # Compiled SQL whose type is known from where it came: a date a date and days give, or a
         # value that another statement computes. SQL -> `num`, `date`, `str`.
         self.kinds: dict[str, str] = {}
+        # A name that stands for a value from another step -> what that has of a division (`division_in`).
+        self.divisions: dict[str, str] = {}
         # Inside a CALCULATE that removes the visual's grouping on some columns (ALL,
         # REMOVEFILTERS, ALLEXCEPT, ALLSELECTED): the PARTITION BY each aggregate is summed
         # over, across the visual's rows. None outside one.
@@ -332,7 +334,7 @@ class _Parser(_Dates):
         sub = _Parser(tokens, self.rules, self.language, self.alias, self.dialect, self.colmap,
                       self.measures, row_filter, inlining)
         sub.home, sub.ctx, sub.row_level = self.home, self.ctx, self.row_level
-        sub.currency_results, sub.kinds = self.currency_results, self.kinds
+        sub.currency_results, sub.kinds, sub.divisions = self.currency_results, self.kinds, self.divisions
         if row_filter is not None:
             sub.calculate_filters = self.calculate_filters
         sub.window, sub.date_set, sub.slots = self.window, self.date_set, self.slots
@@ -3253,7 +3255,17 @@ class _Parser(_Dates):
                 raise CompileError(f"the {self.dialect} form of {up} for this part places "
                                    f"{len(placed)} of its {len(args)} arguments")
             emit = {**emit, "template": part_form, "extra_args_ok": True}
-        return _apply(emit, args, name)
+        return self._round(emit, args) if up == "ROUND" else _apply(emit, args, name)
+
+    def _round(self, emit: dict, args: list[str]) -> str:
+        """ROUND of the decimal that a number stands for. A division is a floating-point number, which can lie just below it. A rule's decimal
+        can't be infinite."""
+        held, unit = division_in(args[0], self.divisions), ""
+        if emit.get("divided") and " / " in held and not ("Infinity" in held and "DECIMAL" in emit["divided"]):
+            args = [emit["divided"].replace("{0}", args[0]), *args[1:]]
+        if self.dialect == "sqlite" and len(args) == 2:
+            *args, unit = digits_on_sqlite(*args)
+        return _apply(emit, args, "ROUND") + unit
 
     # -- levels of detail -----------------------------------------------------------------
     def _lod(self, outer: str | None) -> str:

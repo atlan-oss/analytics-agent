@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 import re
 
-from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day as sql_day, quotient
+from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day as sql_day, division_in, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import TOO_DEEP, CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit, source_words
@@ -52,7 +52,7 @@ class Plan:
     def __init__(self, unit, model, rules, dialect):
         self.unit, self.model, self.rules, self.dialect = unit, model, rules, dialect
         self.used = ["engine.dax_filter_context"]
-        self.variable_types = {}
+        self.variable_types, self.divisions = {}, {}
         self.key_types = {"card": "counter"}
         self.key_compare = _emit_for(rules.operator("null_safe_eq", dialect) or {}, dialect)
         self.ctes, self.serial = [], 0
@@ -405,6 +405,7 @@ class Plan:
         if (key, expr) not in frame.aggregates:
             label = self.name("v")
             frame.batches.setdefault(key, {})[expr] = label
+            self.divisions[label] = division_in(expr, self.divisions)
             frame.aggregates[key, expr] = label
         return frame.aggregates[key, expr]
 
@@ -620,7 +621,7 @@ class Scalar(_Parser):
         super().__init__([], plan.rules, "dax", "", plan.dialect)
         self.plan, self.frame, self.filters, self.rows = plan, frame, filters, rows
         self.variables, self.stack = variables or {}, stack
-        self.number_types = {}
+        self.number_types, self.divisions = {}, plan.divisions
 
     def sub(self, **kw):
         return Scalar(self.plan, kw.get("frame", self.frame), kw.get("filters", self.filters),
@@ -678,6 +679,7 @@ class Scalar(_Parser):
                 self.frame.relation = self.plan.relation(f"SELECT f.*, d.{alias} FROM {self.frame.relation} f JOIN {defined} d ON {on}")
             variables[name.lower()] = (f"({alias} = 1)" if as_number else alias, kind)
             self.plan.variable_types[alias] = parser._row_number_type(value)
+            self.plan.divisions[alias] = division_in(value, self.plan.divisions)
             checkpoints[name.lower()] = self.frame.relation
         self._expect_kw("RETURN")
         return self.expr()

@@ -298,17 +298,10 @@ class OtherFindings(unittest.TestCase):
 
     def test_functions_on_sqlite(self):
         """SQLite runs what it is given, or the function is refused by its name."""
-        rows = {"orders": shop.ORDERS, "products": shop.PRODUCTS, "customers": shop.CUSTOMERS, "dates": shop.CALENDAR}
-        tables = {name: table for table, name in shop.WAREHOUSE.items()}
         formulas = {f"f{n}": formula for n, formula in enumerate(ON_SQLITE)}
         tiles = [(name, name, None, []) for name in formulas]
-        lite, duck = sqlite3.connect(":memory:"), shop.database(duckdb)
+        lite, duck = shop.sqlite_file(sqlite3), shop.database(duckdb)
         try:
-            for name, table in tables.items():
-                columns = [shop.physical(column) for column, _ in shop.TABLES[table]]
-                lite.execute(f"CREATE TABLE {name} (" + ", ".join(f'"{column}"' for column in columns) + ")")
-                lite.executemany(f"INSERT INTO {name} VALUES ({', '.join('?' * len(columns))})",
-                                 [[str(value) if hasattr(value, "isoformat") else value for value in row] for row in rows[name]])
             one, other = translated(formulas, tiles, "sqlite"), translated(formulas, tiles)
             ran = 0
             for name, formula in formulas.items():

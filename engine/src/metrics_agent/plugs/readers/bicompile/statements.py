@@ -3610,7 +3610,7 @@ def _joined_statements(unit: dict, parts: list[tuple[dict, Result]], rules,
         return parts[0][1]
     res = Result()
     op = rules.operator("null_safe_eq", dialect)
-    if op is None:
+    if op is None or dialect == "sqlite" and unit.get("group_by"):      # a FULL JOIN, which SQLite has since version 3.39 only
         res.coverage = REFUSED
         res.reason = (f"measures joining the tables along different relationships are joined "
                       f"on their rows, NULL matching NULL, which has no form for {dialect}")

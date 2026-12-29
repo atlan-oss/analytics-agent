@@ -2712,7 +2712,8 @@ rules:
         databricks: "{0} <=> {1}"
         redshift: "({0} = {1} OR ({0} IS NULL AND {1} IS NULL))"
         tsql: "({0} = {1} OR ({0} IS NULL AND {1} IS NULL))"
-    dialects: [snowflake, duckdb, postgres, databricks, bigquery, redshift, tsql]
+        sqlite: "{0} IS {1}"
+    dialects: [snowflake, duckdb, postgres, databricks, bigquery, redshift, tsql, sqlite]
     tier: stable
     evidence: schema
 

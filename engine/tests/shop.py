@@ -144,6 +144,17 @@ def database(duckdb):
     return con
 
 
+def sqlite_file(sqlite3):
+    """The same rows in SQLite, where a day is a text. Its tables have no schema: `.replace("shop.sales.", "")` in a statement."""
+    con = sqlite3.connect(':memory:')
+    kinds = {'int64': 'INTEGER', 'dateTime': 'DATE', 'double': 'REAL', 'string': 'TEXT'}
+    for table, rows in {**MEMBERS, 'Orders': ORDERS}.items():
+        con.execute(f'CREATE TABLE {WAREHOUSE[table]} (' + ', '.join(f'"{physical(column)}" {kinds[kind]}' for column, kind in TABLES[table]) + ')')
+        con.executemany(f'INSERT INTO {WAREHOUSE[table]} VALUES ({", ".join("?" * len(TABLES[table]))})',
+                        [[str(value) if isinstance(value, date) else value for value in row] for row in rows])
+    return con
+
+
 def _query(name, columns):
     """The SQL that someone typed for a table, each written another way, and whether its columns are still to be renamed."""
     plain, source = ', '.join(f'"{physical(column)}"' for column in columns), f'SHOP.SALES.{name.upper()}'

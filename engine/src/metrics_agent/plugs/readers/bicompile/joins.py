@@ -196,7 +196,8 @@ def _with_every_member(leaf: str, select: list[str], n_groups: int, gexprs: list
     dimension's members. The leaf's own rows are kept too (a FULL JOIN), so a member only the
     rows have (the blank member of unmatched keys) stays."""
     op = rules.operator("null_safe_eq", dialect)
-    if op is None:
+    if op is None or dialect == "sqlite":
+        # SQLite has a FULL JOIN since version 3.39 only. context.py lists the members without one.
         raise CompileError(f"it joins the members to the rows, NULL matching NULL, which has "
                            f"no form for the {dialect} dialect")
     emit = op.get("emit") or {}

@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+import shared
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf'}
 MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', '.claude-plugin/plugin.json')
@@ -39,10 +41,12 @@ def files():
 
 
 def errors():
+    yield from shared.compare(ROOT)[1]
     tracked = files()
     folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}
-    if len(tracked) + len(folders) > 512:   # the portal has counted folders as files before
-        yield f'{len(tracked)} files and {len(folders)} folders, over 512 together'
+    given = [path for path in (*tracked, *(ROOT / folder for folder in folders)) if path.relative_to(ROOT).parts[:1] != ('engine',)]
+    if len(given) > 512:   # the portal has counted folders as files before
+        yield f'{len(given)} files and folders, over 512'
     yield from (f'{name} is missing' for name in MUST if not (ROOT / name).is_file())
     for path in tracked:
         name = path.relative_to(ROOT)

@@ -2,21 +2,25 @@
 """Release the plugin. Standard library, git and the gh command line tool only.
 
     release.py check-pr BASE    what merging a pull request leads to, or why it can't merge
-    release.py preview          what the Release button would prepare now
-    release.py prepare          the Release button: make the pull request that sets the next version on main
-    release.py publish          after a merge: release the version on main, if it is not out yet
+    release.py preview          what the button would prepare now
+    release.py prepare          the button: make the pull request that sets the next version on main
+    release.py due              which versions on main are not out yet, once their tests on main have passed
+    release.py publish COMMIT   release the plugin version from the commit found by due
 
-Each change to the plugin brings a note in changelog.d/. The Release button turns the waiting notes into one
-pull request that sets the version and the changelog. Merging it moves the stable branch to that commit, tags it
-and publishes the notes. People and Claude's directory follow stable, so main and stable never name a version
-differently. Notes only lead to patch and minor versions: a major one is a release owner's decision.
+Each change to the plugin brings a note in changelog.d/. The button, "Prepare a release" on GitHub, turns the waiting notes into one
+pull request that sets the version and the changelog. Merging it puts that commit on the stable branch, without what
+is only for working on it, tags it and publishes the notes. People and Claude's directory follow stable, so main and stable never name a
+version differently. Notes only lead to patch and minor versions: a major one is a release owner's decision.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from urllib.parse import quote
+
+import release_engine as engine
 
 NAME = 'analytics-agent'
 MANIFEST = '.claude-plugin/plugin.json'
@@ -25,7 +29,12 @@ MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugi
 PLUGIN = ('skills', 'hooks', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
+# What the engine's own releases hold (tools/release_engine.py). Its tests and its notes for contributors are not in them.
+ENGINE = (engine.FOLDER + 'src', engine.PROJECT)
+# What stays on main. An install and a directory's scan get the rest.
+NOT_FOR_PEOPLE = {'engine', 'tests', 'tools', 'changelog.d', 'Makefile', '.github/workflows'}
 LEVELS = ('patch', 'minor')
+LOOKS, PAUSE = 50, 30   # how often, and how many seconds apart, it looks whether the tests on main have finished
 HOW = ('Add a note in changelog.d/ that says what changes for the people who use the plugin. '
        'changelog.d/README.md shows how.')
 
@@ -110,11 +119,11 @@ def owner_only(root, ref, who):
 
 
 def check_release(root, base, before, after, author):
-    """A pull request that changes the version is the one the Release button made, and holds nothing else."""
+    """A pull request that changes the version is the one the button made, and holds nothing else."""
     major = after == next_major(before)
     if notes(root, 'HEAD') or not major and after != next_version(before, notes(root, base)):
-        raise Refused('Only the Release button sets the version. If it made this pull request, something was merged since: '
-                      'press Release again to include it.')
+        raise Refused('Only the "Prepare a release" button sets the version. If it made this pull request, something was merged since: '
+                      'press it again to include that.')
     if major and author != 'github-actions[bot]':   # the button asked already
         owner_only(root, base, author)
     others = [name for name in git(root, 'diff', '--name-only', base, 'HEAD').splitlines()
@@ -128,8 +137,24 @@ def check_release(root, base, before, after, author):
     return f'Merging this releases {after}{", a MAJOR version" if major else ""}.'
 
 
+def check_engine(root, base):
+    """Which engine merging this publishes, if it changes one."""
+    if not git(root, 'diff', '--name-only', base, 'HEAD', '--', *ENGINE):
+        return ''
+    before, number = engine_at(root, base), engine_at(root, 'HEAD')
+    if number is None or (before and tuple(map(int, number.split('.'))) <= tuple(map(int, before.split('.')))) or \
+            git(root, 'tag', '--list', engine.TAG + number):
+        raise Refused(f'This changes the engine. Raise the version in {engine.PROJECT}, then run '
+                      '"uv lock --no-config" in engine/.')
+    return f' It also publishes engine {number}, which reaches people when a plugin moves to it.'
+
+
 def check_pr(base, root='.', author=''):
     base = git(root, 'merge-base', base, 'HEAD')
+    return check_plugin(base, root, author) + check_engine(root, base)
+
+
+def check_plugin(base, root, author):
     before, after = version_at(root, base), version_at(root, 'HEAD')
     if before is None:
         return f'Merging this releases {after}, the first version.'
@@ -204,23 +229,93 @@ def ask_to_merge(title, version, said, api):
     return f'{title} is ready to approve and merge: {made["html_url"]}'
 
 
-def publish(root='.', api=github):
-    version, commits = version_at(root, 'HEAD'), []
-    if is_out(version, api):
-        return f'{version} is already out.'
+def for_people(root, commit, version, api):
+    """The commit that people get: the one on main without what is for working on the plugin, on top of what was released before."""
+    def tree(folder, left_out):
+        listed = [line.split('\t') for line in git(root, 'ls-tree', f'{commit}:{folder}').splitlines()]
+        kept = [{'path': path, **dict(zip(('mode', 'type', 'sha'), about.split()))} for about, path in listed if path not in left_out]
+        for item in kept:
+            inside = {path[len(item['path']) + 1:] for path in left_out if path.startswith(item['path'] + '/')}
+            if inside:
+                item['sha'] = tree(folder + item['path'] + '/', inside)
+        return api('git/trees', 'POST', {'tree': kept})['sha']
+
+    tree = tree('', NOT_FOR_PEOPLE)
+    before = git(root, 'for-each-ref', '--format=%(objectname) %(tree)', f'refs/remotes/origin/{STABLE}').split()
+    if before[1:] == [tree]:   # an earlier run stopped after this step
+        return before[0]
+    return api('git/commits', 'POST', {'message': f'Analytics Agent {version}\n\nFrom {commit} on main.', 'tree': tree,
+                                       'parents': before[:1]})['sha']
+
+
+def engine_at(root, commit):
+    project = git(root, 'ls-tree', commit, '--', engine.PROJECT) and git(root, 'show', f'{commit}:{engine.PROJECT}')
+    return engine.version_in(project) if project else None
+
+
+def since(root, named):
+    """The commits of main that have the version it has now, newest first."""
+    now, commits = named(root, 'HEAD'), []
     for commit in git(root, 'rev-list', '--first-parent', 'HEAD').splitlines():
-        if version_at(root, commit) != version:
+        if named(root, commit) != now:
             break
         commits.append(commit)
-    # A merge can put several commits on main, and CI runs on the last. Later changes to the plugin bring a new note.
+    return commits
+
+
+def for_the_plugin(root):
+    """Those that belong to the version. Later changes to the plugin bring a new note, and wait for the next one."""
+    commits = since(root, version_at)
     waiting = notes(root, commits[-1])
-    commit = next((commit for commit in commits if notes(root, commit) == waiting and api(
-        f'actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha={commit}')['total_count']), None)
+    return [commit for commit in commits if notes(root, commit) == waiting]
+
+
+def tested(commits, api):
+    """The first commit that passed CI on main, after any earlier runs finish."""
+    for commit in reversed(commits):
+        runs = api(f'actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={commit}')['workflow_runs']
+        if any(run['conclusion'] == 'success' for run in runs):
+            return commit, False
+        if not runs or any(run['status'] != 'completed' for run in runs):
+            return None, True
+    return None, False
+
+
+def due(root='.', api=github, sleep=time.sleep):
+    """The commit to release for each version that is not out yet, and a line for a person. Waits for tests that are still running."""
+    version, number, found = version_at(root, 'HEAD'), engine_at(root, 'HEAD'), {}
+    asked = {}
+    if not is_out(version, api):
+        asked['plugin'] = for_the_plugin(root)
+    if number and not api(f'releases/tags/{engine.TAG}{number}'):
+        asked['engine'] = since(root, engine_at)
+    for _ in range(LOOKS):
+        looked = {name: tested(commits, api) for name, commits in asked.items() if name not in found}
+        found.update({name: commit for name, (commit, _) in looked.items() if commit})
+        if set(found) == set(asked):
+            break
+        if not any(running for commit, running in looked.values() if not commit):
+            raise Refused('The tests on main failed, so nothing is released. Re-run them. If the plugin is at fault, merge the fix '
+                          'before anything else, without a note. Then re-run this job.')
+        sleep(PAUSE)
+    else:
+        raise Refused('The tests on main are still running. Re-run this job when they have finished.')
+    names = {'plugin': f'Analytics Agent {version}', 'engine': f'the engine {number}'}
+    return found, f'To release now: {" and ".join(names[name] for name in found)}.' if found else 'No new version on main, so there is nothing to release.'
+
+
+def publish(root='.', api=github, *, commit=None):
+    version = version_at(root, commit or 'HEAD')
+    if is_out(version, api):
+        return f'{version} is already out.'
+    if commit is None:
+        commit, _ = tested(for_the_plugin(root), api)
     if not commit:
-        return f'CI has not passed on {version} yet. It is released as soon as it does.'
+        raise Refused(f'CI has not passed on {version} yet.')
     said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
-    point(STABLE, commit, api)
-    made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': commit,
+    given = for_people(root, commit, version, api)
+    point(STABLE, given, api)
+    made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': given,
                                     'name': f'Analytics Agent {version}', 'body': said})
     return f'Released {version}: {made["html_url"]}'
 
@@ -233,8 +328,14 @@ def main(arguments):
             print(preview())
         elif arguments == ['prepare']:
             print(prepare(breaks=os.environ.get('BREAKS', ''), who=os.environ.get('WHO', '')))
-        elif arguments == ['publish']:
-            print(publish())
+        elif arguments == ['due']:
+            found, said = due()
+            print(said)
+            if os.environ.get('GITHUB_OUTPUT'):
+                with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as outputs:
+                    outputs.writelines(f'{name}={commit}\n' for name, commit in found.items())
+        elif arguments[:1] == ['publish'] and len(arguments) == 2:
+            print(publish(commit=arguments[1]))
         else:
             print(__doc__)
             return 2

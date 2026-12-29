@@ -21,5 +21,5 @@ The rest is what they will read in the release notes: what changes for them, in 
 the lower one. A note can't ask for a major version: if something people rely on goes away or behaves differently, ask a
 release owner ([AGENTS.md](../AGENTS.md#releasing)). Changes to tests, tools and other documents need no note.
 
-The Release button turns all waiting notes into one pull request. The highest level decides the version, the texts go into
+The "Prepare a release" button turns all waiting notes into one pull request. The highest level decides the version, the texts go into
 `CHANGELOG.md`, and the used notes are removed.

@@ -81,6 +81,15 @@ class TridentTest(unittest.TestCase):
         self.assertTrue((temp / "outside/kept").exists())
         self.assertTrue(self.run_it("send", new, LINK)[0]["ok"])
 
+    def test_a_lost_upload_reply_explains_that_saving_is_next(self):
+        self.answer(0)
+        ready, _ = self.run_it("prepare", self.items(), TEAM)
+        reply, _ = self.run_it("send", ready["upload"], LINK)
+        self.assertEqual({"ok": False, "status": 0,
+                          "error": "Trident could not be reached. A sandbox may block api.atlan.com. "
+                                   "Nothing is in Atlan Trident yet, because saving is the next step. "
+                                   "Run prepare again for a new link."}, reply)
+
     def test_without_curl_nothing_stays_behind(self):
         ready, _ = self.run_it("prepare", self.items(), TEAM)
         reply, _ = self.run_it("send", ready["upload"], LINK, PATH=str(self.folder / "project"))

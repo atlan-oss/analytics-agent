@@ -684,10 +684,16 @@ class WholeResults(unittest.TestCase):
         self.assertIn('`PROJECT check-all` on local data', text)
         self.assertIn('a script of your own records nothing and shows none of them', text)
 
-    def test_the_person_never_hears_which_tools_the_app_has(self):
+    def test_a_build_is_kept_in_the_project(self):
+        # A real build of 2026-12-29 went into Claude Code's temporary folder: no page that it had read says where a run belongs.
+        text = ' '.join((SCRIPTS.parent / 'references/setup.md').read_text().split())
+        self.assertLess(text.index('location --workspace'), text.index('## Orient before work'))
+
+    def test_a_card_comes_without_an_introduction_and_a_question_about_the_work_gets_an_answer(self):
         # In the demo of 2026-12-29: "I have no question tool, so I'm showing the card as printed".
         text = ' '.join((SCRIPTS.parent.parent / 'analytics-toolkit/SKILL.md').read_text().split())
-        self.assertIn('never which tools this app has or lacks', text)
+        self.assertIn('A card needs no introduction', text)
+        self.assertIn('When they ask how something was done, tell them plainly', text)
 
     def test_the_build_guides_say_to_read_each_helper_result_whole(self):
         skills = SCRIPTS.parent.parent

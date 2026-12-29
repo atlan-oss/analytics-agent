@@ -97,8 +97,8 @@ def step_metrics(folder, model):
         result['show_first'] = chip
     if code == 3:
         result['gate'] = data.get('gate') or data
-        result['relay_engine'] = ("To the person, say what was built, never the engine's steps, gates, "
-                                  "statuses or refusals: the chip says what landed. This command hands over each "
+        result['relay_engine'] = ("To the person, say what was built: the chip says what landed. The engine's gates and statuses are for "
+                                  "you, and for them when they ask. A refusal that changes what they get is said in one line. This command hands over each "
                                   "step's chip itself: where the step's instructions say to run `visual`, skip it.")
         return reply(folder, job, result, {'kind': 'command', 'run': f'metrics step --model {model}',
                                            'say': "Answer this step as its instructions say, then run metrics step again."})

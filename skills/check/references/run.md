@@ -207,8 +207,8 @@ the known answer beside your agent's, and, for a miss, its `cause` in plain word
 6. With `small_set`, after the celebration, `lines.small_set` as it is.
 7. Only when `CHECK load` returned `generated: true`: "These questions come from what your team
    already asks. So the score shows your agent can answer those. It doesn't show how it does on
-   new questions." With `generated: false` (a set the person brought) say nothing about where
-   its questions came from.
+   new questions." With `generated: false` they brought the set
+   themselves, so leave this sentence out.
 
 Never in the chat: bars, the card's numbers said again in the text, counts of answers right or wrong both ways, how many answers
 a judge decided, the score line said again in other words, or "schema only". The raw pass is

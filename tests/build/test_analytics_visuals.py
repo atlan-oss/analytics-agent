@@ -457,7 +457,7 @@ class Helper(unittest.TestCase):
         first = self.side(out)
         self.assertEqual(sorted(first), ['next', 'url'])
         self.assertRegex(first['url'], r'^http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{16,}/$', 'this machine only, behind a key')
-        self.assertTrue(first['next'].startswith('Say nothing about the side page now: the next chip in a question names its address'), 'a host with no pane hears it in the next chip')
+        self.assertTrue(first['next'].startswith('Go on: the next chip in a question names the side page and its address'), 'a host with no pane hears it in the next chip')
         self.assertIn('never reload, rebuild or push to it', first['next'], 'the page reads the run itself')
         out = self.project('visual', 'sources')
         self.assertTrue(self.side(out)['next'].startswith('Show the text above'), 'own data reads its data mid-build, so the chip is reply text')

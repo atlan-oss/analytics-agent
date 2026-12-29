@@ -85,8 +85,8 @@ finished steps start ticked. A checklist the person pasted is the helper's outpu
 the task list from it runs nothing, so do it even when told to run no commands. Then say where the
 run stands in one line: the task list already shows each step, so the chat never lists them again.
 When the person came for one thing (save it, ask, test, change a rule), go straight to it after that
-line. When the person asks what is ready or what to ask, the reply is [the ready block](ready.md#on-resume) alone. Never say the task list was not updated, or
-name a helper you ran or did not run.
+line. When the person asks what is ready or what to ask, the reply is [the ready block](ready.md#on-resume) alone. When the task list couldn't be updated,
+say where the run stands in that one line.
 
 ## When a step ends
 

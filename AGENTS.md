@@ -45,7 +45,7 @@ comes before clever.
   Git usually changes the line endings of an install from GitHub, so the hook can't run there and what it would send is not counted.
   Codex stops people to review the hooks of a plugin without the `$schema` line in the root `plugin.json`, so keep that line.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
-  a person with several of them signs in once. `references/connect.md` is meant to be the same everywhere too, so keep what
+  a person with several of them signs in once. `connect.md`, `workspace.md` and `saved.md` in `skills/ask/references/` are the same everywhere too, so keep what
   fits only this plugin out of it. Name Trident's tools where the skill needs them.
 - **Trident never gets in the way.** One question in each project, when the first rule is kept, whatever the person answers, and the same for someone who
   isn't signed in. It says what sharing solves for them, from the facts in `ask/SKILL.md`, and never promises more than those.

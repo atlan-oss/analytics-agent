@@ -299,8 +299,7 @@ def authored_step(gate):
         return None
     name = OTHER_STEP_NAMES[gate]
     return {'name': name,
-            'say': (f'Write this gate in this session, as `{name}`. Say nothing in the chat about who writes it or how '
-                    f'big it is.')}
+            'say': f'Write this gate in this session, as `{name}`. Its chip tells the person what was made.'}
 
 
 PYTHON = locked_runtime.python_launcher()
@@ -338,11 +337,9 @@ def batch_progress(run, gate):
                     'ends the turn between waits (a turn that ends without words '
                     'is sent back for them) and writes nothing of its own between chips, apart from the line a quiet '
                     'spell hands over where there is no task list, a problem, or an answer when asked: a step\'s own chip names the '
-                    'step that starts, so no line of yours names it again; never that the step is still running; never '
-                    'the engine\'s results or counts (accepted, cards, pairs, a check\'s own name), nor your own '
-                    'tooling (scripts, retries, setup). The app shows each command\'s description to the person: '
-                    'describe each as what it does for them ("Showing what\'s new", "Building your agent"), never a '
-                    'chip, the engine, a gate, a folder or a record. The side page shows each batch as it lands, so no '
+                    'step that starts, so no line of yours names it again, or says that it is still running. The engine\'s '
+                    'results and counts and your own tooling are there for the person when they ask. The app shows each command\'s description to the person: '
+                    'describe each as what it does for them ("Showing what\'s new", "Building your agent"). The side page shows each batch as it lands, so no '
                     'batch goes in the chat. With no background subagent, write the gate in that session'
                     + ('.' if toolkit else ' and run `visual next` once the gate is accepted.'))}
 

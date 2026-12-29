@@ -1398,7 +1398,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(keys, ["own_questions", "save", "done"])
         save = check.next_options(gaps, 8)[1]
         self.assertEqual(save["label"], "Review sharing in Atlan Trident")
-        self.assertIn("answers, generated SQL and scores for every run", save["description"])
+        self.assertIn("who can read the questions, answers, SQL and scores", save["description"])
         self.assertIn("Nothing is sent yet", save["description"])
         demo = next(o for o in json.loads(FLOW.read_text())["questions"]["demo.check.after_score"]["options"]
                     if o["id"] == "save_score")

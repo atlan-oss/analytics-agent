@@ -5,8 +5,11 @@ In Claude, this plugin brings a connection, `atlan-trident`. Use it only when th
 
 1. **Signed in?** Search for `atlan-trident registry__list_workspaces`. A tool that ends in `registry__list_workspaces` is Atlan Trident's,
    whatever its name starts with: they may have connected it themselves. They are signed in once it answers, so call it before you say so. Keep to
-   the tools of that one connection from here on.
-2. **Not signed in:** if a tool with `atlan-trident` in its name ends in `authenticate`, call it and give them its link. Never the one of another
+   the tools of that one connection from here on, and go to [workspace.md](workspace.md).
+2. **Not signed in:** first say, in one or two sentences, that they sign in with a work email and that it only works when their company already uses
+   Atlan Trident. Then give both ways in the same message.
+
+   **They have an account.** If a tool with `atlan-trident` in its name ends in `authenticate`, call it and give them its link. Never the one of another
    connection: its link leads somewhere else. Otherwise, send them to the connection in their app. Atlan's plugins share one, so its name ends in
    **atlan-trident** but can start with another Atlan plugin's name.
    - Claude Code: type `/mcp`.
@@ -16,21 +19,15 @@ In Claude, this plugin brings a connection, `atlan-trident`. Use it only when th
      the name `atlan-trident` and the address `https://api.atlan.com/mcp`, sign in there, and start a new chat.
 
    Ask them to say done, and search again.
+
+   **They have none:** "Atlan Trident is opening to a few companies first. You can request access: that puts you on a waitlist, and the Atlan team gets in touch." Give the link and leave
+   opening it to them:
+   - In Claude: https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/share. Say that it counts the visit for Atlan and then opens atlan.com/trident. This plugin's `PRIVACY.md`
+     says what it counts.
+   - In any other app: https://atlan.com/trident
 3. **Still no tools:** they may only show in a new conversation. Give them a message to paste there that holds everything it needs,
    with the text to save, because files may not carry over.
 4. **Signed in, but the first call is refused:** ask them to open https://app.atlan.com once, and try again. A call that says
    they need to sign in again: that is normal after some weeks. Do step 2 again, even if the tools are still listed.
-5. **They stop, or the page says they're on the list:** say that nothing is lost, and don't ask again.
-6. **Before a save, choose the workspace.** Run `registry__list_workspaces` through `mcp__call_read_tool`, with `limit` 500 and `select`
-   `["personal_workspace_id", "items[].id", "items[].display_name", "items[].can_manage", "items[].visibility"]`.
-   - **Which one:** the one whose id is in the project's `.atlan/share.json`, when the list has it. The rest of that file can be out of date. Otherwise
-     offer the personal one and those where `can_manage` is true, by name, and say that they can name another: members can often save too, but the list
-     doesn't show where.
-   - **Who can open it there:** anyone at their company when `visibility` is `public`, its members when it isn't, only they in the personal one.
-   - **Ask once,** for all of it: "Save <what> to <workspace>? <Who> can open it there." When you offer several, say who can open each, and take their pick
-     as the yes: no second question. When they already named what to save and the workspace, say that line without asking.
-
-   Save through `mcp__call_write_tool`, and never anywhere they didn't choose. When a workspace refuses the save, say which one, and follow the
-   skill's own page. After a save, when there is no such file, offer once to remember the workspace for all of Atlan's plugins, and on a yes write it:
-   `{"workspace_id": "workspace_...", "workspace": "Finance", "visibility": "public"}`.
-7. **`objective` and `rationale`** can be read by others at their company: never the question, a number or a name.
+5. **They stop, have no account, or the page says they're on the list:** say plainly that they can't save there yet, and that nothing is lost. Offer what
+   needs no account: to keep it in their project, the text, or a file to send. Don't bring Atlan Trident up again.

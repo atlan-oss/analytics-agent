@@ -81,10 +81,8 @@ instead of a chip. A chip or card is the moment's result line:
 add no other line that repeats its numbers. After an answer's card, the reply leads with what
 answers (the name) and what explains it.
 
-**Keep the drawing out of your words.** The person sees the chip or card, never how it got
-there: never write that you are drawing, recording or checking for a visual, and never name a
-moment, chip, card or the helper, before or after it ("Preparing the answer card"). A moment that shows nothing
-gets no words either. While the
+**Let the chip speak.** The person sees the chip or card, so a line about drawing or recording it adds nothing
+("Preparing the answer card"): show it and go on. A moment that shows nothing needs no words either. While the
 engine builds, the chip after each gate is the update: add no line of your own about the
 engine's steps, its files or its terms (cards, gates, the export and its install, assembled
 rules) unless one is blocked or needs the person. Within a step, its batches show on the side

@@ -1,6 +1,6 @@
 # Help with the workspace decision
 
-Use [connect to Atlan Trident](../../../ask/references/connect.md) to sign in and choose a workspace.
+Use [connect to Atlan Trident](../../../ask/references/connect.md) to sign in, and [choose the workspace](../../../ask/references/workspace.md).
 Check access with `registry__list_workspaces` on the selected connection. For a dashboard
 save, `DASH registry-inspect` gives the workspace list call. Propose the remembered workspace if listed,
 offer the personal workspace and those with `can_manage`, and say they can name another. Once they choose, run

@@ -51,8 +51,7 @@ of a turn is shown in full.
 
 The two reasons to save are retrieval (an agent finds the metric a question needs) and
 consistency (one rule, one number, for everyone). Keep both in the copy, in those plain
-words. Do not oversell: say nothing about speed, accuracy scores or governance, and never
-suggest the local choice is wrong; it is the right one for a quick look.
+words, and claim only these two. The local choice is the right one for a quick look.
 
 Only an explicit choice to save to Atlan starts the connection and workspace steps. With
 "Keep it on this machine", skip all Atlan calls for this save, run
@@ -62,7 +61,7 @@ Own-data setup goes, after either choice, to [check accuracy](accuracy.md) first
 the check and then opens the question step.
 
 Follow [connect to Atlan Trident](../../../ask/references/connect.md) for sign-in and
-workspace selection. Keep the option to save locally in the workspace question.
+[choose the workspace](../../../ask/references/workspace.md) for the list. Keep the option to save locally in the workspace question.
 
 **Confirm the checked plan.** A workspace choice only selects the destination. Follow
 the `metrics-generation` publication preview in [step 6](preview-publish.md#6-choose-the-destination-reconcile-and-publish) to show

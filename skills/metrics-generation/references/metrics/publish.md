@@ -41,7 +41,7 @@ bodies after any repair. Keep the existing publication authorization and transpo
 A host can hold more than one Atlan connection (a plugin's own server, a claude.ai connector,
 a second environment), each signed in to its own organization with its own personal
 workspace. Read the live inventory, approve the plan and send every write through the same
-connection. Follow [connect to Atlan Trident](../../../ask/references/connect.md) to sign in and choose a workspace.
+connection. Follow [connect to Atlan Trident](../../../ask/references/connect.md) to sign in, and [choose the workspace](../../../ask/references/workspace.md).
 Record the selected `workspace_id` and the returned `personal_workspace_id` in the context's
 `inventory.json`. If the connection changes, refresh that inventory and show the plan again.
 

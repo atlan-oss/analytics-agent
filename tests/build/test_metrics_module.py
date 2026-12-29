@@ -119,18 +119,17 @@ class InputStagingTests(unittest.TestCase):
         self.assertIn('writes nothing of its own between chips', describe['say'])
         # Under a chip that said "Next: Combine duplicates" the agent wrote a Doing line saying it again (2026-11-18).
         self.assertNotIn('Doing line', describe['say'])
-        self.assertIn('never a chip, the engine, a gate', describe['say'], 'command descriptions are the person\'s')
+        self.assertIn('describe each as what it does for them', describe['say'], 'command descriptions are the person\'s')
         # The desktop run drew each step's chip before starting the next step's subagent: 40 to 48 s per step against
         # 8 to 12 s in h9. Started first, h18t wrote its own line while it set the subagent up and dropped the chip. The
         # chip, fetched in a moment, goes in the same message that starts the subagent: neither waits on the other.
         self.assertIn("run `visual next` first", describe['say'])
         self.assertIn("in the same message that starts the next step's subagent", describe['say'])
-        self.assertIn('never that the step is still running', describe['say'])
+        self.assertIn('or says that it is still running', describe['say'])
         # A first-time reader of h3 stopped at "Cards accepted on first check. Now linking related metrics (9 pairs)",
         # "the structural check" and "a tiny wrapper script": the engine's results and counts, and the agent's tooling.
         self.assertIn("a step's own chip names the step that starts", describe['say'])
-        self.assertIn("never the engine's results or counts", describe['say'])
-        self.assertIn('nor your own tooling', describe['say'])
+        self.assertIn("results and counts and your own tooling are there for the person when they ask", describe['say'])
         # Runs h1 and h6 started each gate's subagent in the foreground: the session waited on it, never ran the watch,
         # and showed no chip for 4 to 5 minutes at a time. h2, h3 and h4 started them in the background.
         self.assertIn('started in the background', describe['say'])
@@ -152,7 +151,7 @@ class InputStagingTests(unittest.TestCase):
             # whole build to one helper and end its turn: no wait, no task list, no chips.
             self.assertNotIn('helper', step['say'])
             # h15t told the person "The links step is small (10 pairs), so I'll write it here".
-            self.assertIn('Say nothing in the chat about who writes it', step['say'])
+            self.assertIn('Its chip tells the person what was made', step['say'])
         self.assertIsNone(self.worker().authored_step('m2'), 'a batched step has its own instructions')
 
     def test_worker_refuses_a_changed_feature_selection_before_activating_connectors(self):

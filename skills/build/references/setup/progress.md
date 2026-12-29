@@ -21,8 +21,8 @@ the app's own labels for each command and helper.
   - the person asks ("what's happening?", "is it stuck?"): the current step and its real counts,
     then keep waiting in the same turn;
   - the app reminds you the person has not heard from you: one line of at most 12 words, the
-    step under way and its real count ("Your agent has answered 6 of 11 questions."), never the
-    same line twice and never about helpers, files, scripts or scoring, then keep waiting;
+    step under way and its real count ("Your agent has answered 6 of 11 questions."), another one
+    each time, then keep waiting;
   - only where there is no task list (a terminal), when nothing new has reached the screen for
     about 3 minutes: during the build, the line the wait hands over in `say`, word for word, and
     nothing when it gives none; at other waits, the step under way and its count, once. Where a
@@ -57,7 +57,7 @@ When access evidence spans hosts, pass `--host <claude_code-or-codex> --server <
 to `PROJECT experience` and `PROJECT journey`. Only a matching successful Atlan Trident read
 can establish that host's readiness. It cannot clear another host's sign-in request.
 Do not pass a cwd-relative engine path unchanged. What reaches the chat while work runs follows
-[when to talk](#when-to-talk): never gate names, private paths or raw logs, and never imply that
+[when to talk](#when-to-talk), in the person's words. Gate names, paths and logs are for when they ask. Never imply that
 engine gates equal the setup stages. Never invent an ETA/percentage;
 the dashboard branch gives a rough spoken range instead, as [its file](dashboard-flow.md) says.
 Report schema checks, executed examples and parity separately; diagnostics stay in details.
@@ -113,8 +113,8 @@ page shows each batch as it lands; the chat shows each step's end:
      (with `--widget` where widgets are drawn) while it says more is due. Never draw it a second time.
 
    Add no words of your own between these, as [when to talk](#when-to-talk) says: a step's own
-   chip or line names the step that starts, and the engine's results, counts and tooling are
-   never the person's.
+   chip or line names the step that starts. The engine's results, counts and tooling are there for
+   the person when they ask.
 3. **What the app shows is the person's.** It shows each command's description, each helper's
    name, and each widget's title. Describe each command as what it does for them ("Showing
    what's new", "Building your agent", "Testing your agent's metrics"), never a chip, the engine, a

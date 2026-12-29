@@ -1121,21 +1121,21 @@ def instruction(opened, widget=False, run=None):
                 'then bring that pane into view beside the chat (the app\'s show-pane call, pane `preview`): loading '
                 'a page does not show a hidden pane. Then check with the app\'s layout call that `preview` is among the '
                 'open panes, and show it again if not: the page reports itself visible even in a closed pane, so only the '
-                'layout can tell. If the app cannot show it because its window is not on screen, say nothing, and never '
-                'its address: it is there when the person opens the window. %s Once it shows, say once, in one short '
-                'line: "%s" Nothing more about it after that; the cards point to it.%s'
+                'layout can tell. If the app cannot show it because its window is not on screen, go on: '
+                'it is there when the person opens the window. %s Once it shows, say once, in one short '
+                'line: "%s" The cards point to it after that.%s'
                 % (url, follows, opened_line(run), '' if metrics_only or _built(run) else
                    ' From here the page carries each metric step and the task list carries the build: follow the build '
                    'with `PROJECT drafts --wait` in the foreground, as progress says.'))
     if metrics_only:
         return 'Show the person the side page address, %s. %s' % (url, follows)
     if opened.get('opened'):
-        return ('The side page opened in the person\'s browser at %s. Say once, in one short line: "%s" Nothing more '
-                'about it now: the next chip in a question names it. %s'
+        return ('The side page opened in the person\'s browser at %s. Say once, in one short line: "%s" '
+                'The next chip in a question names it again. %s'
                 % (url, opened_line(run).replace('beside this chat', 'in your browser'), follows))
     if opened.get('host') == 'codex-cli':
         return 'Show the person the side page address now, %s. %s' % (url, follows)
-    return ('Say nothing about the side page now: the next chip in a question names its address, %s. %s' % (url, follows))
+    return ('Go on: the next chip in a question names the side page and its address, %s. %s' % (url, follows))
 
 
 # A sitting, as the accuracy check counts one: a page last seen longer ago than this was seen in another chat, whose

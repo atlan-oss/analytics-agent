@@ -435,8 +435,8 @@ PAGE_TABS = {'questions': 'tests', 'accuracy': 'tests', 'agent': 'tests', 'edit'
 def display_step(widget, title, asked=None, rerun=True):
     if widget:
         return ("Draw it now: pass the HTML above, as printed and never through a file, to `show_widget` with the title "
-                "`%s`. Use your tool search silently to load it if deferred and run its `read_me` the first time, before "
-                "your next question or reply. Never put it in a question's text. Write no line of your own about it, before or after." % title)
+                "`%s`. Load it with your tool search if deferred, and run its `read_me` the first time, before "
+                "your next question or reply. Never put it in a question's text. It needs no introduction." % title)
     if asked:
         text = ("Put the lines above, as they are, in %s: a question's own text is always shown, while text "
                 "written just before it folds. They are counted from the run's files, so never reword them or "

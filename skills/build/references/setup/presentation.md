@@ -52,7 +52,7 @@ question's text, so the rule, holds and limitations go there, never before the q
 
 ## Say what and why, as the demo does
 
-When to say a pair, and when to say nothing, is [when to talk](progress.md#when-to-talk); its
+When a pair helps, and when the screen is enough, is [when to talk](progress.md#when-to-talk); its
 words follow [the conventions](../conventions.md#words-the-person-reads). Own-data setup uses the
 pairs below with this run's facts, as the demo uses its own. A difference from a report is news:
 name it, say why, and count it.

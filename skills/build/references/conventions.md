@@ -155,12 +155,10 @@ period, and start with a verb when the option is an action; descriptions are ful
 
 **Every line in the chat is written for the person**, in their words, in every flow, as the demo's are. When to
 write one at all is [when to talk](setup/progress.md#when-to-talk): before work, a line on what you're doing and why
-("Signing you in to Power BI in your browser."); while it runs, nothing the screen already shows. Never write your own working notes: tool names, files to read,
-what to do silently or next ("Now the wait loop.", "Need show_widget; read_me first silently."). If a line would only
+("Signing you in to Power BI in your browser."); while it runs, nothing the screen already shows. Your own working notes help nobody ("Now the wait loop.", "Need show_widget; read_me first."). If a line would only
 make sense to you, don't write it. The test: would the person miss this line if it were gone? Keep it if yes, cut it
-if no. So never a file name, path or command name (a folder may be named where it is stored), nor a helper you ran, skipped or could not run; never how the work is split among helpers ("three at a
-time", "the third set"), the engine, a gate or a record; never that you are reading your own instructions, setup or
-conventions. A count in your own words matches the chip's. The app shows each
+if no. So most lines need no file, command, gate or record in them, nor how the work is split among helpers ("three at a
+time", "the third set"). The person gets all of that when they ask. A step that you skipped or couldn't run is said at once when it changes their result. A count in your own words matches the chip's. The app shows each
 command's description and each helper's name: say what it does for the person ("Reading your dashboard", "Testing
 your agent's metrics"), never packing, installing or comparing files.
 

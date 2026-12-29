@@ -51,3 +51,13 @@ class SkillGuides(unittest.TestCase):
                 if not target.is_file():
                     problems.append(f'{guide.relative_to(ROOT)}: {path}')
         self.assertEqual([], problems)
+
+    def test_no_instruction_asks_the_agent_to_hide_something(self):
+        # Codex refuses such a skill and tells the person. Say what they read, and that they get the rest when they ask.
+        hides = re.compile(r"say nothing|without a word|(?:don't|do not) (?:mention|tell (?:them|the person))|"
+                           r"never (?:tell|mention|admit)|(?:not|never) (?:name|link|quote)[^.]* skill|(?:tool )?search silently", re.I)
+        found = [f'{path.relative_to(ROOT)}: {line.strip()[:120]}' for path in sorted(SKILLS.rglob('*'))
+                 if path.suffix in ('.md', '.py', '.json') and path.is_file() and 'engine' not in path.parts
+                 for line in path.read_text(encoding='utf-8').splitlines()
+                 if hides.search(line) and not line.lstrip().startswith('#')]
+        self.assertEqual([], found)

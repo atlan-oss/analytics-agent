@@ -13,14 +13,13 @@ Trident keeps a team's metrics in one place, where people and AI tools look them
 
 ## Before the first call
 
-Read [Connect to Atlan Trident](connect.md): how the person signs in, and how to choose a workspace. Then, for this skill:
+Read [Choose the workspace](workspace.md) when they want to save, or [Connect to Atlan Trident](connect.md) when they want to search or aren't
+signed in. Then, for this skill:
 
 - **They only said that they use Trident:** help them connect, and then ask the question under **Share it** in the skill, also when it was asked before. A yes to connecting is not a yes
   to saving.
-- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. Without an account,
-  say before they click that Atlan Trident is opening to a few companies first, and that they can
-  [request access](https://atlan-plugin-telemetry.atlan1858.workers.dev/r/analytics-agent/no-account): that puts them on a waitlist, and the Atlan team
-  gets in touch. Print that address exactly, never open it, and run `ASK definitions mention-trident`, which counts that it was shown.
+- **They stop, or their company isn't on Trident yet:** say that the rule is safe in their project and can be shared later. When you give the
+  link for people without an account, also run `ASK definitions mention-trident`, which counts that it was shown.
 - **A tool named here that you can't see:** run it through `mcp__call_read_tool` or, when it saves, `mcp__call_write_tool`, with the
   `session_id` from Trident's first reply.
 - **`objective` and `rationale`:** write only "Use a shared metric", "Share a metric with the team", "Share an answer with the team" or "Use
@@ -48,7 +47,7 @@ If nothing measures the question, carry on with past queries.
 For one rule, which the person confirmed and which is saved in the project. When they asked for it without your offer, first run
 `ASK definitions offered`: however this ends, it isn't offered again in this project.
 
-1. **Where.** Choose a workspace as [the page](connect.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
+1. **Where.** Choose a workspace as [the page](workspace.md) says, and say who can use the rule once it's saved there. `.atlan/share.json` can also
    hold `org`, their company's name in Atlan's web address, and `slack`, where they announce things. Use nothing from it
    but these two and the workspace's id.
 2. **Already there?** Search for the measure as above. If a metric already measures it, say so and where it is, show how it
@@ -101,7 +100,8 @@ For one rule, which the person confirmed and which is saved in the project. When
    Atlan."
 7. **Remember it.** Run `ASK definitions trident "<the rule's name>" <the metric's id>`, so a later change updates the same metric.
 8. **Say so** in two lines: the metric's name, the workspace, and who can use it now. For a rule about a file, say that they can look up
-   how it's calculated, and need the same file to get the number. No ids.
+   how it's calculated, and need the same file to get the number. No ids. When the project has no `.atlan/share.json`, offer to remember the
+   workspace as [After a save](saved.md) says.
 
 To give it to another workspace later, share it again from step 1.
 
@@ -110,7 +110,7 @@ To give it to another workspace later, share it again from step 1.
 When the person asks to share, send or keep an answer for others. It saves this answer as it is now. To give people a number that
 stays up to date, share its rule instead, and say so when that fits better.
 
-1. Choose the workspace with [Connect](connect.md) and get approval for the title and audience.
+1. [Choose the workspace](workspace.md) and get approval for the title and audience.
 2. Make a `source_id` that identifies the whole answer: the measure, window, filters such as region, and any other
    scope or breakdown it depends on. Use letters, digits, dots and dashes between slashes. The path is this
    `source_id` with `.md`. Keep it for that ID. Trident reserves the path even after archiving.
@@ -141,10 +141,10 @@ stays up to date, share its rule instead, and say so when that fits better.
 6. **Tell them** the title and workspace from the `output` in the reply and who can open it. If one isn't what they chose, say so.
    With their company's name in Atlan's web address, from `org` in `.atlan/share.json` or an address they gave, add the link
    that `TRIDENT link <org> <output id> <workspace id> "<title>"` prints. Without the address, say they can find it in Atlan by
-   its title. Never guess a link. Don't mention `is_released`: `false` is normal for a report. The next report is saved
+   its title. Never guess a link. `is_released: false` is normal for a report: explain it if they ask. The next report is saved
    only when they ask again.
 7. If a Slack or email tool is connected here, offer once to tell someone, and show the message before you send it.
-8. When the project has no `.atlan/share.json`, offer to remember this workspace as [Connect](connect.md) says. Also ask,
+8. When the project has no `.atlan/share.json`, offer to remember this workspace as [After a save](saved.md) says. Also ask,
    "Paste the address of your Atlan page too, and I can add a link." With it, the file also holds `org`.
 
 ## Save many at once

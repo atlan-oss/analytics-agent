@@ -208,10 +208,12 @@ nothing is searched for or suggested. Check only that each can be read, and repo
    whether it opened, whether it needs sign-in, its page and measure counts, and the tables
    it reads. A dashboard whose data is packed inside the file reads no warehouse table: say
    "This dashboard's data is inside the file, with no warehouse table behind it."
-2. **Only for requested warehouse checks**, on the selected tables or chosen pages: one metadata statement for
+2. **Tables in a local file** (SQLite or DuckDB; [a CSV is prepared first](../../build/references/project.md)): `PROJECT survey "<folder>"`, then `PROJECT bind "<the file>"`. It opens the file read-only
+   and lists every table with its columns. No other program is needed for it, and not every computer has one.
+3. **Only for requested warehouse checks**, on the selected tables or chosen pages: one metadata statement for
    all of them on the chosen warehouse. Record which exist and can be read, and which
    cannot.
-3. **Return** what can be read, with counts ("I can read all of it: the dashboard's 8 pages and
+4. **Return** what can be read, with counts ("I can read all of it: the dashboard's 8 pages and
    34 measures, and the 12 tables they use."), and exactly what cannot, by name, with the reason: needs sign-in,
    not found, no permission. Never a credential, a role secret or a connection string.
 

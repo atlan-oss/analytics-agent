@@ -281,7 +281,7 @@ add more. Add them before saving?"
 | Add past queries | "Read up to 90 days of your team’s SQL on these tables from <warehouse> and add it to the local build." |
 | Save the dashboard's metrics | "Save only what the dashboard built." |
 
-Say nothing about how long it takes: that depends on how many past queries there are. Record
+If they ask how long it takes: that depends on how many past queries there are. Record
 the answer with `PROJECT journey history --answer add` or `--answer skip`, never on the
 person's behalf.
 

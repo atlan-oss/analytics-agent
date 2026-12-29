@@ -9,6 +9,8 @@ An input folder is ordinary customer context. Never depend on a particular repos
 sample schema or database name. Explicit agent and evaluation modes remain separate.
 
 `PROJECT` means `python3 "<skill-dir>/scripts/project.py" --run-dir "<run-dir>"`.
+For a new build, `python3 "<skill-dir>/scripts/project.py" location --workspace "<their project folder>"` gives `run_dir`: use that as `<run-dir>`.
+It lies in their project, where the next chat and Ask look for it. A temporary folder of the app is gone later, and so is the build.
 Run each command as written, the whole command in the call itself, never kept in a shell variable. Write its
 request files inside `<run-dir>`: it refuses paths through a symlink, such as `/tmp` on macOS.
 Use the same `PROJECT` command for CSV preparation. It selects cached dependencies

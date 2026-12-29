@@ -16,7 +16,7 @@ locally (using check's command), with `<run-dir>` this build's own run folder. A
 earlier runs, and the check must test this one. The check is available when the reply is `ok`
 and it returns a set, or the run checked at least one dashboard tile or past query to draw
 questions from. Then add `--accuracy` to `PROJECT question ready`, and its options include
-**Check how accurate it is**. Leave it out, and say nothing about the check, when:
+**Check how accurate it is**. Don't offer it when one of these holds. If they ask for a check, say which one is missing:
 
 - the collection holds no checked metric: no metric ran on the data, as when the person chose to
   skip the checks;

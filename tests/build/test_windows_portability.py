@@ -73,6 +73,9 @@ class WindowsPortabilityTests(unittest.TestCase):
         scripts = 'skills/build/scripts'
         engine = 'engine/src'
         allowed = {
+            (f'{engine}/metrics_agent/bootstrap/runtime_check.py',
+             'package.read_text'): 'importlib.metadata always reads UTF-8',
+            ('runtime_check.py', 'package.read_text'): 'importlib.metadata always reads UTF-8',
             (f'{scripts}/context_state.py', 'self.write_text'): 'ContextState encodes UTF-8 before a binary write',
             (f'{scripts}/progress.py', 'run.write_text'): 'The run uses ContextState.write_text',
             (f'{scripts}/project.py', 'self.write_text'): 'Project inherits ContextState.write_text',

@@ -1190,7 +1190,7 @@ def main():
     # Chips, cards and data files carry text such as '●', '£' and '−'; a console or pipe in another code page must not break them.
     for stream in (sys.stdout, sys.stdin):
         if hasattr(stream, 'reconfigure'):
-            stream.reconfigure(encoding='utf-8')
+            stream.reconfigure(encoding='utf-8-sig' if stream is sys.stdin else 'utf-8')   # Windows PowerShell puts a mark first
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--run-dir')
     p.add_argument('--full', action='store_true', help='Return full structured results instead of a compact artifact reference.')

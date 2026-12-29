@@ -24,6 +24,8 @@ exporter = importlib.util.module_from_spec(spec)
 with mock.patch.dict(sys.modules, {'driver': driver}):
     spec.loader.exec_module(exporter)
 
+DEPENDENCIES = all(importlib.util.find_spec(name) for name in ('jsonschema', 'yaml', 'sqlglot'))
+
 
 def query(i):
     return {'vq_id': f'q-{i}', 'name': f'query-{i}', 'sql': f'SELECT {i} AS value',
@@ -131,6 +133,7 @@ class StructuredHoldTests(unittest.TestCase):
             self.assertIsNone(holds.enforce_context(Path(temp).resolve()))
 
 
+@unittest.skipUnless(DEPENDENCIES, 'needs the metrics engine dependencies (sqlglot, PyYAML, jsonschema)')
 class ExportHoldTests(unittest.TestCase):
     def export(self, root, *, dependent=False, metric_check=None):
         run, context = root / 'run', root / 'context'

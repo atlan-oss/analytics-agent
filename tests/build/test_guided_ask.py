@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ASK = ROOT / 'skills/ask/scripts/ask.py'
 PROJECT = ROOT / 'skills/build/scripts/project.py'
 CHECK = ROOT / 'skills/check/scripts/check.py'
+DEPENDENCIES = all(importlib.util.find_spec(name) for name in ('jsonschema', 'yaml', 'sqlglot'))
 
 
 class GuidedAsk(unittest.TestCase):
@@ -119,6 +121,12 @@ class GuidedAsk(unittest.TestCase):
             self.assertEqual(next_check['input'], {'name': 'Sales', 'example_index': 0} if metric else {'name': 'sales-detail'})
             self.assertTrue(self.command(next_check['argv'], next_check['input'])['rows'])
         self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed', 'passed'])
+
+    def test_a_mark_that_powershell_adds_before_a_request_is_ignored(self):
+        run, _ = self.build()
+        done = subprocess.run([sys.executable, str(PROJECT), '--run-dir', str(run), 'check-metric', '-'], cwd=self.root,
+                              input=json.dumps({'name': 'Sales'}).encode('utf-8-sig'), capture_output=True)
+        self.assertEqual(json.loads(done.stdout.splitlines()[-1]).get('rows'), [[3]], done.stdout + done.stderr)
 
     def test_publication_plan_holds_a_metric_that_has_not_run(self):
         run, _ = self.build()
@@ -234,6 +242,8 @@ class GuidedAsk(unittest.TestCase):
                 self.assertEqual(passed, graded['grade']['pass'])
 
     def dashboard(self, run, *, count=0):
+        if not DEPENDENCIES:
+            self.skipTest('needs the metrics engine dependencies (sqlglot, PyYAML, jsonschema)')
         program = """
 import json
 from pathlib import Path

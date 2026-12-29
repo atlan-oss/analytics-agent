@@ -627,6 +627,7 @@ class RequiredFilterAcceptance(unittest.TestCase):
         both = [{'kind': 'member', 'name': n, 'column': n, 'table': 'demo.main.items'} for n in ('member_key', 'region')]
         self.assertIn('query-1', self.check(sql, variant=True, group=['member_key'], parameters=both))
 
+    @unittest.skipUnless(importlib.util.find_spec('sqlglot'), 'needs the metrics engine dependencies (sqlglot)')
     def test_a_per_member_variant_over_a_native_query_proves_its_member(self):
         from metrics_agent.lib.required_filters import required_filter_holds
         native = 'SELECT account_name AS "Account Name", score FROM db.m.snapshot'

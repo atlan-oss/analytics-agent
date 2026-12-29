@@ -8,7 +8,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from unittest import mock
 
@@ -23,27 +22,37 @@ runtime = setup.locked_runtime
 INFO = subprocess.CompletedProcess([], 0, b'{"python":"3.13.1","platform":"darwin","machine":"arm64"}', b'')
 MISS = subprocess.CompletedProcess([], 1, b'', b'network connectivity is disabled')
 
+after_the_relaunch = unittest.skipIf(sys.version_info < (3, 11), 'An older Python hands this step to a newer one.')
+
 
 class Bootstrap(unittest.TestCase):
     def setUp(self):
-        cache = self.enterContext(tempfile.TemporaryDirectory(prefix='café-'))
-        self.enterContext(mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache}))
-        self.enterContext(mock.patch.object(runtime.shutil, 'which', return_value='/usr/bin/uv'))
-        self.enterContext(mock.patch.object(runtime, 'installed_python', return_value=sys.executable))
-        self.enterContext(mock.patch.object(runtime, '_refresh_tried', set(), create=True))
-        self.pins = self.enterContext(mock.patch.object(runtime, 'fingerprint', return_value='old'))
-        self.uv = self.enterContext(mock.patch.object(runtime.subprocess, 'run', return_value=INFO))
+        cache = self.enter(tempfile.TemporaryDirectory(prefix='café-'))
+        self.enter(mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache}))
+        self.enter(mock.patch.object(runtime.shutil, 'which', return_value='/usr/bin/uv'))
+        self.enter(mock.patch.object(runtime, 'installed_python', return_value=sys.executable))
+        self.enter(mock.patch.object(runtime, '_refresh_tried', set(), create=True))
+        self.pins = self.enter(mock.patch.object(runtime, 'fingerprint', return_value='old'))
+        self.uv = self.enter(mock.patch.object(runtime.subprocess, 'run', return_value=INFO))
+
+    def enter(self, context):   # enterContext, which Python 3.9 doesn't have
+        value = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        return value
 
     def cli(self, *args, status=0):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(setup.main(args), status)
         return json.loads(output.getvalue())
 
+    @after_the_relaunch
     def test_feature_names_match_the_frozen_lock(self):
+        import tomllib
         packages = tomllib.loads((ROOT / 'uv.lock').read_text(encoding='utf-8'))['package']
         project, = (package for package in packages if package['source'] == {'virtual': '.'})
         self.assertEqual(runtime.EXTRAS, set(project.get('optional-dependencies', {})))
 
+    @after_the_relaunch
     def test_missing_python_plan_names_the_exact_managed_launcher(self):
         runtime.installed_python.side_effect = runtime.MissingPython(runtime.PYTHON_HELP)
         for version in ((3, 9), (3, 14)):
@@ -82,6 +91,7 @@ class Bootstrap(unittest.TestCase):
         self.assertIn(runtime.SETUP_COMMAND, problem)
         self.assertNotIn('private diagnostic', problem)
 
+    @after_the_relaunch
     def test_warm_update_is_offline_and_a_cold_approved_update_downloads_once(self):
         self.cli('--apply', 'core')
         summary = runtime.summary_path()
@@ -99,6 +109,7 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual(sum('--offline' not in call.args[0] for call in self.uv.call_args_list), 1)
         self.assertEqual(json.loads(summary.read_text(encoding='utf-8'))['fingerprint'], 'another')
 
+    @after_the_relaunch
     def test_update_hash_failure_keeps_the_last_successful_setup(self):
         self.cli('--apply', 'core')
         summary = runtime.summary_path()

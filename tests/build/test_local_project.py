@@ -317,6 +317,12 @@ class DuckDBFlow(unittest.TestCase):
         return {'database': 'prepared.duckdb', 'tables': [
             {'source_id': source['source_id'], 'table': 'site.work'}]}
 
+    def test_only_tables_leads_to_asking_the_person(self):
+        # A real build from two tables of a local file, 2026-12-29: told to run history first, it wrote a metrics file of its own.
+        self.assertIn('Only tables', self.run.history()['next'])
+        with self.assertRaisesRegex(ValueError, 'Only tables'):
+            self.run.engine_config({'sources': 'all'})
+
     def test_cold_csv_preparation_then_read_only_binding(self):
         result = self.run.prepare(self.preparation())
         self.assertEqual(result['tables'][0]['rows'], 2)

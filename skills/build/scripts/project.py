@@ -84,6 +84,9 @@ def engine_table(binding, name):
         return '.'.join([parts[-2]] + parts[-2:])
     return name if len(parts) == 3 else '.'.join([Path(binding['path']).stem] + parts[-2:])
 
+# What a build needs beside the tables. Without it the person says how each number is counted.
+ONLY_TABLES = ('Nothing here shows how the team counts: no dashboard and no past queries. Follow "Only tables" in the build skill\'s '
+               'references/setup/intent.md, which asks the person.')
 # Sources the survey recognises as a model or report it does not parse into pages itself.
 MODEL_KINDS = ('powerbi_project', 'model_candidate', 'tableau', 'dashboard_html', 'metric_catalogue')
 
@@ -808,6 +811,10 @@ class Project(ContextState):
             return {'status': 'recorded', 'name': item['key'], 'passed': check_record.passed(check),
                     **({'execution_passed': not errors} if comparison else {}), **({'reason': note} if note else {})}
 
+    @staticmethod
+    def models(state):
+        return any(s['kind'] in ENGINE_READERS or s['kind'] in MODEL_KINDS for s in state['sources'])
+
     def history(self, pulled=None):
         """Capture and privacy-filter the past queries: the survey's exports, or `pulled`, a query log the host's
         read-only SQL tool wrote into this run (a warehouse's history read through the chat, 2026-11-23)."""
@@ -829,7 +836,7 @@ class Project(ContextState):
         if tables:
             self.write_text(self.context / 'history-tables.txt', '\n'.join(tables))
         if not inputs:
-            return {'status': 'not_available', 'next': 'Continue with models or SQL files.'}
+            return {'status': 'not_available', 'next': 'Continue with models or SQL files.' if self.models(state) else ONLY_TABLES}
         raw = self.context / 'querylog.jsonl'
         cleaned = self.context / 'querylog.clean.jsonl'
         for p in (raw, cleaned):
@@ -894,7 +901,8 @@ class Project(ContextState):
         if sources == 'all':
             cleaned = self.context / 'querylog.clean.jsonl'
             if not cleaned.is_file():
-                raise ProjectError('Run PROJECT history first; the engine reads its cleaned past queries.')
+                logged = any(s['kind'] == 'query_history' for s in state['sources'])
+                raise ProjectError('Run PROJECT history first; the engine reads its cleaned past queries.' if logged or dashboards else ONLY_TABLES)
             settings['history'] = str(cleaned)
             inputs['history'] = ['local-files']
             # The same bound PROJECT history applied, or the bound tables when no dashboard bounds it.

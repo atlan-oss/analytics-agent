@@ -316,7 +316,8 @@ how long, then, when there are any, the choices you made that change the numbers
 "Building your agent from 4 tables and their past queries, for job margins and crew costs. About
 15 minutes. Leaving out cancelled jobs; calendar quarters. Tell me to change any of these."
 
-- **Sources**: a dashboard first, then past queries on the tables, then the tables. Counts,
+- **Sources**: a dashboard first, then past queries on the tables, then the tables. With neither of the first two, follow
+  [only tables](#only-tables-nothing-shows-how-your-team-counts) instead. Counts,
   never a schema name.
 - **Time**: from the work's size.
 - **Choices**: only ones that change the numbers, each in a few words. None, no line.
@@ -325,6 +326,21 @@ Use warehouse query text only when explicitly selected. Table access and aggrega
 are separate from reading past SQL. Omit history unless requested, including from the start
 line. A change the person asks for restarts the build with it. Nothing is generated, installed or
 pulled from query history before the go-ahead.
+
+### Only tables: nothing shows how your team counts
+
+No dashboard, and no past queries: a local file without an export of them, or a warehouse where they said no or can't read them. The
+metrics engine learns rules from those two, so there is nothing for it to build from. Never write made-up queries or your own metrics
+file in their place. Suggest the numbers and let the person say how each one is counted, with Ask's own steps:
+
+1. Say it in one line: "Nothing here shows how your team counts yet, so I'll suggest the numbers from your columns and you tell me what's right."
+2. Look at the tables they named with [ask](../../../ask/SKILL.md)'s `ASK open` or `ASK run`: the columns, and the values of each status, type or flag. Nothing from
+   other tables. One that a number needs, such as refunds for net revenue, is named with what it would add.
+3. Show up to six numbers for what they want to answer, in one table: the name, how it's counted in plain words, and its value. Under it, only the choices
+   that change a number ("Test orders are left out. They add up to more than all paid orders."). Ask once: "Is this how you count them? Tell me what to change."
+4. Save each one they agreed to with `ASK definitions save`, `came_from` "tables". It runs the rule before it keeps it. Then Ask answers from them in
+   this folder, and its "Share it" step says when to offer them to the team.
+5. End with what they have and one question it answers. When an export of past queries or a dashboard turns up later, build from that.
 
 ## Record what the person chose
 

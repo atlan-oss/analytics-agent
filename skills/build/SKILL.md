@@ -78,7 +78,8 @@ the first survey on, as [visuals](references/setup/visuals.md) says. A helper re
    when `PROJECT visual next` names `connect`.
 3. **Pick tables and dashboards.** In the discovery branch,
    [the use cases](references/setup/names.md), whose pick starts the build. From tables, a clean
-   access check starts it. A report is built whole.
+   access check starts it. With no dashboard and no past queries beside them, the person says how each number is counted:
+   [only tables](references/setup/intent.md#only-tables-nothing-shows-how-your-team-counts). A report is built whole.
 4. **Build your context: metrics and saved queries.** `metrics-generation` `generate` and `check` with the selection
    and the whole survey, through [build and check](references/setup/build-check.md). A fresh
    subagent writes each metric gate; chips show as [drafts as they land](references/setup/progress.md#drafts-as-they-land)

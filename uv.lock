@@ -87,7 +87,7 @@ name = "analytics-engine"
 version = "1.0.0"
 source = { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/analytics_engine-1.0.0-py3-none-any.whl" }
 wheels = [
-    { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/analytics_engine-1.0.0-py3-none-any.whl", hash = "HASH_PLACEHOLDER" },
+    { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/analytics_engine-1.0.0-py3-none-any.whl", hash = "sha256:b3e9026468af7ae5265308ee5ac72432425ae95b6a45118a5b370850d91ecaa3", size = 1622023 },
 ]
 
 [[package]]

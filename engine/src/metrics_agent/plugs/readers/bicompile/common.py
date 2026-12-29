@@ -46,6 +46,13 @@ TABLE_CALC_NAMES = re.compile(r"^(RUNNING_\w+|WINDOW_\w+|TOTAL|INDEX|FIRST|LAST|
                               r"PREVIOUS_VALUE|RANK\w*)$", re.I)
 
 
+class Text(str):
+    """A value of a text column, whatever it looks like: "001" is no number, and "2024-01-05" no date."""
+
+    def upper(self):
+        return Text(super().upper())
+
+
 def _constant_count(toks: list) -> int | None:
     """A Top N set's count: one whole number (a parameter stands at its value by now), in
     parentheses or not; None for anything else. Tableau itself rejects any other count

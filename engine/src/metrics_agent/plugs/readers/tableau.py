@@ -2290,6 +2290,8 @@ def _filters(ws: ET.Element, col_index: dict[str, dict], *,
         rec = col_index.get(f"[{bare}]") or {}
         if rec.get("is_calculated") and rec.get("name"):
             bare = rec["name"]      # a calc filter is resolved by caption, like its measure
+        if rec and not rec.get("data_type") and any((g.get("member") or "").strip().startswith('"') for g in f.iter("groupfilter")):
+            rec["data_type"] = "string"     # the file writes a text with quotes, and a number without
         is_context = (f.get("context") or "").lower() == "true"
         fclass = (f.get("class") or "").lower()
         this_stage = stage or ("context" if is_context else "dimension")

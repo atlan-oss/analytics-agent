@@ -177,7 +177,7 @@ def _sql_literal(v: Any, dialect: str | None) -> str:
     try:
         return day(dt.date.fromisoformat(str(v)).isoformat(), dialect)
     except ValueError:
-        return _bc._literal(str(v), dialect)
+        return _bc._quote(str(v), dialect)
 
 
 class _State:

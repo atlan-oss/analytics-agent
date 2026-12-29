@@ -12,6 +12,7 @@ import yaml
 from .common import (  # noqa: F401
     CompileError,
     Result,
+    Text,
 )
 
 # ------------------------------------------------------------------------------ the joins
@@ -1400,35 +1401,89 @@ _TEXT_OPS = {"contains": "contains", "not_contains": "contains", "starts_with": 
 _CMP = {"eq": lambda a, b: a == b, "gt": lambda a, b: a > b, "lt": lambda a, b: a < b,
         "neq": lambda a, b: a != b}
 _DATE_LIT = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?")
-_NUM_LIT = re.compile(r"-?\d+(\.\d+)?")
+_NUM_LIT = re.compile(r"-?(0|[1-9]\d*)(\.\d+)?")          # no tool writes the number 1 as 001
 
 
 def _typed_filter(f, dtype):
-    if not str(dtype or "").lower().startswith("bool") or f.get("op") not in ("in", "not_in", "eq", "neq"):
+    """The filter with its values in the type that the model gives the column: a yes/no value, or a `Text`. Any other type,
+    and one that isn't known, leaves them as the reader wrote them."""
+    kind, value = str(dtype or "").lower(), f.get("value")
+    if kind.startswith("bool") and f.get("op") in ("in", "not_in", "eq", "neq"):
+        def typed(v):
+            return v.lower() == "true" if isinstance(v, str) and v.lower() in ("true", "false") else v
+    elif is_text(kind):
+        def typed(v):
+            return Text(v) if isinstance(v, str) else v
+    else:
         return f
-    value = f.get("value")
-    def boolean(v):
-        if isinstance(v, str) and v.lower() in ("true", "false"):
-            return v.lower() == "true"
-        return v
-    return {**f, "value": [boolean(v) for v in value] if isinstance(value, list) else boolean(value)}
+    if f.get("op") in ("any_of", "all_of"):
+        return {**f, "value": [_typed_filter(part, dtype) if isinstance(part, dict) else part for part in value or []]}
+    if isinstance(value, dict):
+        return {**f, "value": {k: typed(v) for k, v in value.items()}} if value.keys() <= {"min", "max", "or_null"} else f
+    return {**f, "value": [typed(v) for v in value] if isinstance(value, list) else typed(value)}
+
+
+def is_text(dtype) -> bool:
+    return str(dtype or "").lower().startswith(("string", "text", "varchar", "char", "nvarchar", "nchar"))
+
+
+def column_type(types: dict | None, table: str | None, column: str, tables=()) -> str | None:
+    """The declared type of a column. A tool that doesn't say which table a filter's column is on (Tableau) means one of the
+    unit's `tables`, or the only type that any table gives a column of that name."""
+    if not types:
+        return None
+    name = str(column).lower()
+    for t in [table] if table else tables or ():
+        for key in (_bare(t), str(t).lower()):
+            if (key, name) in types:
+                return types[key, name]
+    found = set() if table else {str(kind).lower() for (_, c), kind in types.items() if c == name}
+    return found.pop() if len(found) == 1 else None
+
+
+def typed_unit(unit: dict, types: dict | None) -> dict:
+    """The unit with every value that the dashboard picks or sorts by in the type of its column."""
+    tables = unit.get("warehouse_tables") or ()
+
+    def of(column, table=None):
+        return column_type(types, table, column, tables)
+
+    def filtered(f):
+        if f.get("op") == "tuple" and isinstance(f.get("value"), dict):
+            texts = [is_text(of(c["column"], c.get("table"))) for c in _tuple_columns(f)]
+            return {**f, "value": {**f["value"], "rows": [[Text(v) if text and isinstance(v, str) else v for text, v in zip(texts, row)]
+                                                          for row in f["value"].get("rows") or [] if len(row) == len(texts)]}}
+        return _typed_filter(f, of(f["column"], f.get("table"))) if f.get("column") else f
+
+    def sorted_by(tc):
+        sorts = {column: {**spec, "members": [Text(m) if isinstance(m, str) and is_text(of(column)) else m for m in spec["members"]]}
+                 if isinstance(spec, dict) and spec.get("members") else spec for column, spec in tc["sort"].items()}
+        return {**tc, "sort": sorts}
+    if not types:
+        return unit
+    return {**unit, **({"filters": [filtered(f) for f in unit["filters"]]} if unit.get("filters") else {}),
+            "measures": [{**m, "table_calc": sorted_by(m["table_calc"])} if (m.get("table_calc") or {}).get("sort") else m for m in unit.get("measures") or []]}
+
+
+def _number_like(v) -> bool:
+    return not isinstance(v, Text) and bool(_NUM_LIT.fullmatch(str(v)))
 
 
 def _foldable(v) -> bool:
-    """A filter value compared as text the model folds (case, trailing spaces): a string that
+    """A filter value compared as text the model folds (case, trailing spaces): a value of a text column, or a string that
     is not a number or a date literal. A key column's numbers (`ORDER_ID IN (1, 2)`) and a
     date are compared as they are; folding them would compare a number as text."""
-    return isinstance(v, str) and not _NUM_LIT.fullmatch(v) and not _DATE_LIT.fullmatch(v)
+    return isinstance(v, Text) or isinstance(v, str) and not _number_like(v) and not _DATE_LIT.fullmatch(v)
 
 
 def _stand_in(literal: Any, null_as: dict):
     """(empty cell's stand-in, literal) as two comparable values, by the literal's type."""
     if isinstance(literal, bool):
         return None, None
-    if isinstance(literal, (int, float)) or _NUM_LIT.fullmatch(str(literal)):
+    if isinstance(literal, (int, float)) or _number_like(literal):
         n = null_as.get("number")
         return (None, None) if n is None else (float(n), float(literal))
-    if _DATE_LIT.fullmatch(str(literal)):
+    if not isinstance(literal, Text) and _DATE_LIT.fullmatch(str(literal)):
         d = null_as.get("date")
         return (None, None) if d is None else (str(d), str(literal)[:10])
     t = null_as.get("text")
@@ -1482,7 +1537,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
         if rule is None:
             return None, f"no operator rule for {_TEXT_OPS[op]}"
         res.rules_used.append(rule["id"])
-        lit = str(value).upper() if text_key else str(value)
+        lit = Text(value).upper() if text_key else Text(value)
         col = _Parser._text_key(target) if text_key else target
         pred = _apply(_emit_for(rule, dialect), [col, _literal(lit, dialect)], op)
         # An empty cell holds no text: it fails the test, and passes its negation.
@@ -1538,8 +1593,7 @@ def _test_pred(target: str, op: str, value: Any, f: dict, rules, dialect: str | 
             if rule is None:
                 return None, f"no operator rule for {op}"
             res.rules_used.append(rule["id"])
-            if text_key and op in ("eq", "neq") and isinstance(value, str) \
-                    and not _NUM_LIT.fullmatch(value) and not _DATE_LIT.fullmatch(value):
+            if text_key and op in ("eq", "neq") and _foldable(value):
                 pred = _apply(_emit_for(rule, dialect), [_Parser._text_key(target),
                                                        _literal(value.upper(), dialect)], op)
             else:
@@ -1574,8 +1628,7 @@ def _tuple_pred(f: dict, rules, dialect: str | None, res: "Result", text_key: bo
         for tgt, val in zip(targets, r):
             if val is None:
                 parts.append(f"{tgt} IS NULL")
-            elif text_key and isinstance(val, str) and not _NUM_LIT.fullmatch(val) \
-                    and not _DATE_LIT.fullmatch(val):
+            elif text_key and _foldable(val):
                 parts.append(_apply(_emit_for(rule, dialect), [_Parser._text_key(tgt),
                                                              _literal(val.upper(), dialect)],
                                     "eq"))
@@ -1894,8 +1947,8 @@ def _plan_filters(unit: dict, rules, alias: str, res: Result,
     ctx, dim, deferred = [], [], []
     for f in unit.get("filters", []):
         column = f.get("column")
-        if types:
-            f = _typed_filter(f, types.get((_bare(f.get("table")), str(column).lower())))
+        if types and column:
+            f = _typed_filter(f, column_type(types, f.get("table"), column, unit.get("warehouse_tables")))
         op = str(f.get("op") or "").lower()
         if op == "top_rank" and unit.get("top_n"):
             # The rank filter of a Top N, already recovered into `top_n`: emitting it as a

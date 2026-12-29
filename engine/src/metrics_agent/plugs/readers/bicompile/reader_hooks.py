@@ -21,6 +21,7 @@ from .common import (  # noqa: F401
     CompileError,
     RULES,
     Result,
+    Text,
 )
 
 # --------------------------------------------------------------------------- the reader hooks
@@ -1762,10 +1763,11 @@ class FormulaCompiler:
         for t in facts["tables"]:
             for c in t["columns"]:
                 if c.get("value_labels"):
+                    shown = [{**each, "value": Text(each["value"])} if is_text(c.get("data_type")) and isinstance(each.get("value"), str) else each
+                             for each in c["value_labels"]]
                     for tn in {str(t.get("logical_name") or ""), str(t["name"]), ""} - {None}:
                         for cn in {c["name"], c.get("source_column") or c["name"]}:
-                            labels.setdefault((tn.lower(), str(cn).lower()),
-                                              c["value_labels"])
+                            labels.setdefault((tn.lower(), str(cn).lower()), shown)
         # Calculation groups by every name their table goes by: the column naming the items
         # and each item's DAX (`_calculation_items`).
         calc_groups: dict[str, dict] = {}
@@ -1845,6 +1847,7 @@ class FormulaCompiler:
         for m in unit.get("measures") or [] if model else []:
             if m.get("formula") and too_long(m["formula"], m.get("formula_language"), model["measures"], model["lengths"]):
                 return Compiled(reason=f"measure {m['name']!r}: the compiled expression is too large to run; split the formula into smaller measures")
+        unit = typed_unit(unit, types or model and model["types"])
         if not model or not dax_unit(unit):
             return self._pattern_unit(unit, rules, dialect, **options)
         if calendar_filter(unit, model) or selection_needs_context(unit, model):
@@ -2125,7 +2128,9 @@ from .units import (  # noqa: E402
 )
 from .joins import (  # noqa: E402
     _expanded_tokens,
+    is_text,
     too_long,
+    typed_unit,
     _plan_filters,
     _bare,
 )

@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import pathlib
+import tempfile
 import time
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -28,6 +29,19 @@ def _load(run: pathlib.Path, run_id: str) -> dict[str, Any]:
     if path.is_file():
         return json.loads(path.read_text(encoding="utf-8"))
     return {"contract_version": "1.0", "run_id": run_id, "stages": []}
+
+
+def _save(run: pathlib.Path, doc: dict[str, Any]) -> None:
+    artifacts.ensure_run(run)
+    artifacts.validate(doc, "manifest.schema.json", what=NAME)
+    handle = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=run, delete=False)
+    temporary = pathlib.Path(handle.name)
+    try:
+        with handle:
+            handle.write(json.dumps(doc, indent=2) + "\n")
+        temporary.replace(run / NAME)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class Entry:
@@ -60,9 +74,7 @@ def record_decision(run: pathlib.Path, run_id: str, decision: dict[str, Any]) ->
     decision must outlive that."""
     doc = _load(run, run_id)
     doc.setdefault("decisions", []).append({"at": _now(), **decision})
-    artifacts.ensure_run(run)
-    artifacts.validate(doc, "manifest.schema.json", what=NAME)
-    (run / NAME).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    _save(run, doc)
 
 
 @contextmanager
@@ -112,6 +124,4 @@ def record(
                 "model": entry.model,
             }
         )
-        artifacts.ensure_run(run)
-        artifacts.validate(doc, "manifest.schema.json", what=NAME)
-        (run / NAME).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        _save(run, doc)

@@ -14,6 +14,86 @@ instructions that an agent reads stay in each plugin: this package holds only co
 | `src/eval_builder` | Test questions with checked answers |
 | `tests/` | Its tests. They run the SQL that the engine writes, and compare the numbers |
 
+## Start a plugin on this engine
+
+Create a plugin folder with `tools/` and `skills/read-dashboard/scripts/`. Copy
+`tools/shared.py` from Analytics Agent. Put this `pyproject.toml` at the root. Pin the engine to the
+version you ship and include any engine extras your plugin needs in that pin.
+
+```toml
+[project]
+name = "dashboard-example"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+dependencies = ["atlan-analytics-engine==1.0.0"]
+```
+
+From the plugin root, run `uv lock --no-config` and ship the resulting `uv.lock` with the project.
+With the pinned engine installed in your development environment, run
+`python3 tools/shared.py update --scripts skills/read-dashboard/scripts`. Use the same option with
+`check` to verify the copies. The helper uses the plugin's own `engine/src` if present. Otherwise it
+reads the engine version in `uv.lock` and finds the matching installed package or source checkout.
+
+The scripts folder receives `prepare.py`, `locked_runtime.py`, `runtime_check.py`, `metric.py`,
+`trident.py`, and `shown.py`. Without `--scripts`, the helper uses `skills/migrate/scripts` when it
+exists. Otherwise it puts the rule scripts in `skills/ask/scripts`. With `skills/setup/scripts`
+present it also puts `prepare.py` there, `shown.py` in `skills/build/scripts`, and the two runtime
+scripts at the root.
+
+Add this `package_words.py` beside `prepare.py`. This example only reads local dashboards.
+
+```python
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent  # Folder holding the runtime scripts.
+ROOT = SCRIPTS.parents[2]  # Plugin root holding the project and lock.
+PREPARE = SCRIPTS / "prepare.py"  # Setup entry point.
+NAME = "Dashboard example"  # Name shown to the person.
+SLUG = "dashboard-example"  # Folder name for the saved setup record.
+ENV_PREFIX = "DASHBOARD_EXAMPLE"  # Prefix for the runtime's environment variables.
+CORE = "read a dashboard"  # What everyone who sets up the plugin can do.
+BASIC = {"dashboard"}  # Setup choices that need only the core packages.
+FEATURES = {}  # Optional engine extras and the tasks each adds.
+NEEDS = {}  # Other extras each choice needs.
+STDLIB_FEATURES = set()  # Features that need no extra packages.
+DEFAULT_FEATURE = None  # Extra to select by default.
+ALLOW_ALL = False  # Whether setup offers all extras at once.
+IMPORTS = {"core": ("metrics_agent.dashboard",)}  # Imports to verify by feature.
+REPAIR = {"core": ("atlan-analytics-engine", "sqlglot", "pyyaml", "jsonschema")}  # Packages to clear from the cache when a feature can't load.
+TRACK_HOST = False  # Whether the launched script needs the caller's path and directory.
+SETUP = "python3 skills/read-dashboard/scripts/prepare.py"  # How to invoke setup.
+SETUP_ACTION = "Run setup again."  # What to do after a setup problem.
+START_ACTION = "Check the setup status."  # What to do when the tools fail to start.
+MISSING_ACTION = "Run setup to prepare the tools."  # What to do when packages are missing.
+STALE_APPROVED = "Run setup to check the updated packages."  # What to do when a prior approval covers an update.
+REFRESH_NOTICE = None  # Message for an approved refresh, or None to ask again.
+
+def report_ready(result, ready):  # Return the setup reply and a callback for any extra output.
+    return result, lambda: None
+```
+
+In the plugin's skill instructions, run
+`python3 skills/read-dashboard/scripts/prepare.py --plan dashboard` before the first download.
+Show the person the package sources, packages, and download size the plan lists, along with any
+Python download it needs. Ask for their agreement before using `--apply dashboard` or the
+`python_setup` command printed by the plan. Use `--check dashboard` to check an existing setup offline.
+
+Save the dashboard request described below and run it from the plugin root. Both the request
+filename and its dashboard path should be absolute.
+
+```bash
+uv run --frozen --isolated --no-dev --no-build --no-config --no-python-downloads --offline   python -m metrics_agent.dashboard /work/request.json
+```
+
+The engine does not ship instructions for an agent. Write your own skill instructions for consent,
+reading a dashboard, and explaining the results. If your plugin builds metric cards, supply the
+agent-facing instructions for the stages that call them. Analytics Agent keeps these at
+`gates/propose-metrics/GATE.md`, `gates/merge-metrics/GATE.md`, and
+`gates/author-metric-card/GATE.md` alongside its build skill.
+
+For an engine update, change the pin, regenerate `uv.lock`, refresh the bootstrap copies from the
+new version, and rerun your plugin's tests. Ship the pin, lock, and copies together.
+
 ## Read a dashboard and compare totals
 
 Each command prints one JSON object on standard output. A successful command includes `"ok": true` and exits with
@@ -28,7 +108,7 @@ Run `python -m metrics_agent.dashboard request.json` with a Power BI or Tableau 
 {"tool":"powerbi","path":"/reports/Sales.rdl","folder":"/work/sales-read","dialect":"sqlite"}
 ```
 
-The run folder must be empty. The engine creates it if needed. Keep the request file and the dashboard outside that
+Give the dashboard an absolute path. The run folder must be empty. The engine creates it if needed. Keep the request file and the dashboard outside that
 folder. Give the dialect when the dashboard names several warehouses or gives no warehouse.
 The reply has a `read` object with the numbers, tiles, lists, tables, and parameters. Each number has SQL or a reason.
 

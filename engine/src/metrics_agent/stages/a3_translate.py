@@ -405,10 +405,12 @@ def body(ctx: stage.Ctx) -> None:
                                         "units": (have or {}).get("units", [])}
             graded_measures[key]["units"].append(u["unit_id"])
 
+    pending_grades = []
+
     def _grade_refused(u: dict, reason: str, unit_row: bool = True) -> None:
-        _grade(u, None, _quality.compile_grade(
+        pending_grades.append((u, None, _quality.compile_grade(
             coverage=_sockets.REFUSED, reason=reason, untranslatable=[], gotchas=[],
-            provisional_rules=[], policy=ctx.policy), [], [], unit_row)
+            provisional_rules=[], policy=ctx.policy), [], [], unit_row))
 
     def _translate_one(u: dict, res, part: int | None) -> None:
         nonlocal n_partial, n_provisional
@@ -506,9 +508,9 @@ def body(ctx: stage.Ctx) -> None:
         if part is not None:
             # One of the statements a unit's measures were split over (`split_measures`).
             cid += f"-part-{part + 1}"
-        if cid in seen_ids:
+        if cid in seen_ids or cid in unit_ids:
             cid += "-" + hashlib.sha256(str(u["unit_id"]).encode()).hexdigest()[:8]
-        seen_ids.add(cid)
+        unit_ids.add(cid)
         # THE COMPILE'S GRADE, from the compiler's own account of what it translated (what it
         # left out, the conditions it names, the rules it used); A4 adds the witness.
         own = (list(res.gotchas) + ([viewer_gotcha(binds, bindable)] if binds else [])
@@ -517,7 +519,7 @@ def body(ctx: stage.Ctx) -> None:
                                     untranslatable=untrans, gotchas=own,
                                     provisional_rules=res.provisional_rules,
                                     policy=ctx.policy)
-        _grade(u, cid, cq, untrans, own)
+        pending_grades.append((u, cid, cq, untrans, own))
         cands.append({
             "candidate_id": cid,
             "lane": "bi",
@@ -634,23 +636,45 @@ def body(ctx: stage.Ctx) -> None:
 
     for u in units:
         reader, model, vendor = _of(u)
-        if reader is None:
-            res = _sockets.Compiled(reason=f"the {vendor!r} BI reader compiles no formulas "
-                                           "(it defines no compile_unit; see sockets.BIReader)")
+        unit_ids = set()
+        pending_grades.clear()
+        outputs = (cands, refused, partials, gaps)
+        lengths = [len(output) for output in outputs]
+        counts = n_partial, n_provisional
+        try:
+            if reader is None:
+                res = _sockets.Compiled(reason=f"the {vendor!r} BI reader compiles no formulas "
+                                               "(it defines no compile_unit; see sockets.BIReader)")
+            else:
+                res = reader.compile_unit(u, rules, dialect, model=model)
+            pieces = [(u, res)]
+            if reader is not None:
+                split = split_measures(
+                    u, lambda s, reader=reader, model=model: _parsed(reader.compile_unit(
+                        s, rules, dialect, model=model), dialect), _parsed(res, dialect),
+                    max_bytes)
+                if split is not None:
+                    pieces, dropped = split
+                    for m, why in dropped:
+                        _grade_refused({**u, "measures": [m]}, why, unit_row=False)
+            for part, (piece, res) in enumerate(pieces):
+                _translate_one(piece, res, part if len(pieces) > 1 else None)
+
+        except OSError:
+            raise
+        except Exception as exc:
+            for output, length in zip(outputs, lengths):
+                del output[length:]
+            n_partial, n_provisional = counts
+            pending_grades.clear()
+            reason = f"Question could not be translated ({type(exc).__name__})."
+            refused.append({"unit_id": u["unit_id"], "reason": reason,
+                            "unknown": [], "untranslatable": []})
+            _grade_refused(u, reason)
         else:
-            res = reader.compile_unit(u, rules, dialect, model=model)
-        pieces = [(u, res)]
-        if reader is not None:
-            split = split_measures(
-                u, lambda s, reader=reader, model=model: _parsed(reader.compile_unit(
-                    s, rules, dialect, model=model), dialect), _parsed(res, dialect),
-                max_bytes)
-            if split is not None:
-                pieces, dropped = split
-                for m, why in dropped:
-                    _grade_refused({**u, "measures": [m]}, why, unit_row=False)
-        for part, (u, res) in enumerate(pieces):
-            _translate_one(u, res, part if len(pieces) > 1 else None)
+            seen_ids.update(unit_ids)
+        for args in pending_grades:
+            _grade(*args)
 
     cands.sort(key=lambda c: c["candidate_id"])
     ctx.write(OUT, {"contract_version": "1.0", "dialect": dialect, "candidates": cands},

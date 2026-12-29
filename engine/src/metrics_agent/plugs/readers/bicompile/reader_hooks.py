@@ -12,6 +12,8 @@ from metrics_agent.lib import slugs
 from metrics_agent.plugs.readers import tableau_params as _tparams
 from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED, Compiled
 
+from .expressions import _QUALIFIED_MEASURES
+
 from .common import (  # noqa: F401
     CORPUS,
     CompileError,
@@ -1668,6 +1670,7 @@ class FormulaCompiler:
         # it.
         measure_formulas = {m["name"].lower(): m["formula"] for m in facts["measures"]
                             if m.get("formula") and m.get("formula_language") == "dax"}
+        qualified_measures = qualified_dax_measures(facts)
         # A measure named with a trailing or leading space (`[Margin (%) LFL ]`) is referenced
         # with it, but a reference is read without it (`_column_ref`): it is found under the
         # trimmed name too, where no other measure has that name.
@@ -1803,7 +1806,8 @@ class FormulaCompiler:
                 "next_due_context": _next_due_context(facts),
                 "count_domains": _native_count_domains(facts),
                 "disconnected_bounds": _disconnected_calendars(facts), "columns": cols_of,
-                "measures": measure_formulas, "params": tp, "inline_items": inline_items,
+                "measures": measure_formulas, "qualified_measures": qualified_measures,
+                "params": tp, "inline_items": inline_items,
                 "calc_groups": calc_groups, "fixed": fixed, "interactions": interactions,
                 "labels": labels,
                 "table_of": table_of, "declared": declared, "graph": graph,
@@ -1819,6 +1823,16 @@ class FormulaCompiler:
                      logical: dict[str, str] | None = None,
                      table_of: dict[str, str] | None = None,
                      types: dict[tuple[str, str], str] | None = None) -> Compiled:
+        qualified = model.get("qualified_measures", frozenset()) if model else frozenset()
+        if qualified == _QUALIFIED_MEASURES.get():
+            return self._compile_model_unit(unit, rules, dialect, model, columns, logical, table_of, types)
+        token = _QUALIFIED_MEASURES.set(qualified)
+        try:
+            return self._compile_model_unit(unit, rules, dialect, model, columns, logical, table_of, types)
+        finally:
+            _QUALIFIED_MEASURES.reset(token)
+
+    def _compile_model_unit(self, unit, rules, dialect, model, columns, logical, table_of, types):
         if model is None:
             return compile_unit(unit, rules, dialect, columns=columns, logical=logical,
                                 table_of=table_of, types=types)
@@ -1994,6 +2008,7 @@ class FormulaCompiler:
 # call each other, and a name is looked up only when a function runs.
 from .parser import (  # noqa: E402
     _Parser,
+    qualified_dax_measures,
     _column_ref,
     _table_ref,
     _sql_string,

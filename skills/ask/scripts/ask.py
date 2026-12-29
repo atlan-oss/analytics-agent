@@ -791,8 +791,9 @@ def opened(project):
 
 
 def for_build(path):
-    how = ("follow references/duckdb.md in this skill's folder" if path.suffix.lower() == ".duckdb" else
-           "load its `build` skill with this file. The first time, it asks before it downloads the packages for that")
+    how = {".duckdb": "follow references/duckdb.md in this skill's folder",
+           ".pbix": "scripts/pbix_data.py of its `build` skill makes a database of the data inside, for this command to open"}.get(
+               path.suffix.lower(), "load its `build` skill with this file. The first time, it asks before it downloads the packages for that")
     return f"{path.name} is {BUILD_OPENS[path.suffix.lower()]}. This command doesn't read those, but Analytics Agent does: {how}."
 
 

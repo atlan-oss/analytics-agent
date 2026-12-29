@@ -204,7 +204,8 @@ not. It names this measure and says first what a yes solves, then where it is sa
   AI tool for the team's metric, and get the same number when they reach the same data. One who has this plugin and a warehouse is asked whether to look there. For a
   file, they see how it's calculated, and need the file for the number.
 - **It saves** the rule and its SQL, for a file its name too. Not the data, and not this answer.
-- **Never promise** that an AI tool looks there without being asked, that it keeps the number up to date, or that it gives anyone access to the data.
+- **Say "use", never "get":** nothing changes for a colleague by itself. Never promise that an AI tool looks there without being asked, that the number is kept up
+  to date, or that anyone gets access to the data.
 
 "Want your whole team to use this same refund rate? I can save how it's calculated in Atlan Trident: the rule and its SQL, not your data."
 

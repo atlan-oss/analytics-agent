@@ -315,6 +315,21 @@ class Drafts(unittest.TestCase):
         self.answer('a3b', 'a3b.json', {'findings': []})
         self.assertNotEqual(self.wait(quiet=60, timeout=0.3)['event'], 'review')
 
+    def test_an_answered_review_that_nobody_took_in_never_waits_for_the_quiet_spell(self):
+        # A real build stood still for 3 of its 8 minutes: the session had written the review and not advanced (29 December 2026).
+        import os, time
+        for name in ('x1_prompt.json', 'a3b_prompt.json'):
+            (self.engine / name).unlink(missing_ok=True)
+        self.run.write(self.engine / 'a3b_prompt.json', {'tasks': []})
+        self.run.write(self.engine / 'manifest.json', {'stages': [{'stage': 'a3b_emit', 'verdict': 'paused'}]})
+        self.answer('a3b', 'a3b.json', {'findings': []})
+        self.assertEqual(self.wait(quiet=60, timeout=0.3)['event'], 'again', 'a helper that has just saved it advances by itself')
+        os.utime(self.engine / 'answers/a3b/a3b.json', (time.time() - 30, time.time() - 30))
+        told = self.wait(quiet=60, timeout=1)
+        self.assertEqual((told['event'], told['gate']), ('answered', 'a3b'))
+        self.assertIn('Run `ENGINE advance` once now', told['next'])
+        self.assertEqual(self.wait(quiet=60, timeout=0.3)['event'], 'again', 'named once')
+
     def test_a_quiet_spell_hands_over_the_step_and_its_count_once(self):
         # A session wrote its own line after a quiet spell ("Run split now."): the helper composes it from the list's count.
         import os, time

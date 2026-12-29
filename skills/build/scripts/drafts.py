@@ -155,12 +155,21 @@ def _prompt_ids(engine, gate):
             for q in t['queries'] if isinstance(q, dict) and isinstance(q.get('vq_id'), str)}
 
 
+ADVANCES_BY_ITSELF = 15   # seconds a helper gets to advance the build after its answer
+
+
 def _answered(engine):
     """The gate whose prompt is out, whose answers now cover all of it, and whose ingest has not run: the build waits
     only for `ENGINE advance`. A walkthrough waited seven minutes for a wait to time out after the describe step's
     answers were all saved (2026-11-23). The definitions have their own wake (`ready`); the links one file."""
+    import time
     stages = engine.json(engine.dir / 'manifest.json').get('stages') or []
     ran = {s.get('stage'): s.get('verdict') for s in stages if isinstance(s, dict)}
+    # A helper that wrote the review of the tiles' SQL advances by itself, so this one is named only once it has had the time to.
+    review = _saved(engine, 'a3b')
+    if ('a3b_emit' in ran and 'a3b_ingest' not in ran and review
+            and time.time() - review[-1].stat().st_mtime >= ADVANCES_BY_ITSELF):
+        return 'a3b'
     for gate, key in (('m2', 'queries'), ('x1', 'statements'), ('x2', None), ('x4', None)):
         if ran.get(gate + '_emit') is None or ran.get(gate + '_ingest') == 'ok':
             continue

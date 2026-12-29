@@ -1841,7 +1841,8 @@ class FormulaCompiler:
         """The shapes this package knows, then DAX's own rules (context.py) for what those refuse. The rules go first
         where the shapes would leave out a choice that a person made on the page."""
         from .context import compile_in_context
-        from .context_routing import calendar_filter, dax_unit, disconnected_reads, needs_filter_context, selection_needs_context
+        from .context_routing import (calendar_filter, dax_unit, disconnected_reads, needs_filter_context, own_column, own_step,
+                                      selection_needs_context)
 
         options = dict(model=model, columns=columns, logical=logical, table_of=table_of, types=types)
         for m in unit.get("measures") or [] if model else []:
@@ -1850,10 +1851,12 @@ class FormulaCompiler:
         unit = typed_unit(unit, types or model and model["types"])
         if not model or not dax_unit(unit):
             return self._pattern_unit(unit, rules, dialect, **options)
-        if calendar_filter(unit, model) or selection_needs_context(unit, model):
+        if own_column(unit, model) or calendar_filter(unit, model) or selection_needs_context(unit, model):
             return compile_in_context(unit, model, rules, dialect)
         choices = disconnected_reads(unit, model)
         result = self._pattern_unit(unit, rules, dialect, **options)
+        if own_step(result.sql, model):
+            return compile_in_context(unit, model, rules, dialect)
         if "engine.dax_constant_share" in result.rules_used:
             return result
         proven = set(result.rules_used)

@@ -10,7 +10,7 @@ import re
 from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day as sql_day, quotient
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
-from .context_routing import _DATE_TABLES, crosses_both, dax_unit
+from .context_routing import _DATE_TABLES, crosses_both, dax_unit, source_words
 from .context_values import SCALAR_VALUES, blank_as_lowest, direction, lookup_value, percentile, rank_window, require, scalar_value, top_rows
 from .units import _date_set_range, _date_step, _kept_rows, without_booleans
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
@@ -56,6 +56,7 @@ class Plan:
         self.key_types = {"card": "counter"}
         self.key_compare = _emit_for(rules.operator("null_safe_eq", dialect) or {}, dialect)
         self.ctes, self.serial = [], 0
+        self.taken = source_words(model)
         self.relations, self.references = {}, {}
         self.sources, self.names, self.columns, self.kinds = {}, {}, {}, {}
         self.tables = {t["name"]: t for t in model["context_tables"]}
@@ -109,6 +110,8 @@ class Plan:
 
     def name(self, prefix, kind=None):
         self.serial += 1
+        while prefix + str(self.serial) in self.taken:
+            self.serial += 1
         label = prefix + str(self.serial)
         if kind:
             self.key_types[label] = kind

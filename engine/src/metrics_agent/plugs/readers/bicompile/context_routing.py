@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Atlan Pte. Ltd.
 """Identify visuals that need DAX filter and row context."""
+import re
+
 from .common import CompileError
 from .expressions import _call_args, _call_head, _split_top
 from .joins import _bare, _card_ends, _edge_pairs, _expanded_tokens
 from .parser import _column_ref, _table_ref, tokenize
-from .statements import _tables_read
+from .statements import _ROW_MARK, _measure_alias, _tables_read
 
 
 _DATE_TABLES = {"DATESBETWEEN", "DATESINPERIOD", "FIRSTDATE", "LASTDATE", "DATESMTD", "DATESQTD", "DATESYTD",
@@ -16,6 +18,44 @@ def dax_unit(unit):
     measures = unit.get("measures") or []
     return (not unit.get("max_values_grouped") and not unit.get("visual_matrix") and bool(measures)
             and all(m.get("formula_language") == "dax" and m.get("formula") for m in measures))
+
+
+# The names that the known shapes give to columns and steps of their own.
+_OWN_COLUMNS = {"member_value", "member_order", "member_rank", "member_rank_by", "member_test", "member_rows", "member_exists", "every_member",
+                "rank_value", "value_up_to_the_row", _ROW_MARK}
+_OWN_STEPS = {"selected", "members", "scopes", "fact_rows", "selection", "ranked", "winners", "attributes", "queue_selection", "queue_ranked"}
+
+
+def source_words(model):
+    """Every word that names something in the source: its tables, and whatever the queries behind them say."""
+    if "source_words" not in model:
+        texts = [str(t["name"]) for t in model.get("context_tables", [])]
+        texts += [str((t.get("source_lineage") or {}).get(k) or "") for t in model.get("context_tables", []) for k in ("native_sql", "statement")]
+        model["source_words"] = frozenset(re.findall(r"\w+", " ".join(texts).lower()))
+    return model["source_words"]
+
+
+def own_column(unit, model):
+    """A column that the visual shows or a formula reads, or a measure, with a name that the known shapes use themselves."""
+    if "own_columns" not in model:
+        model["own_columns"] = {str(name).lower() for t in model.get("context_tables", []) for c in t["columns"]
+                                if {_measure_alias(str(n)) for n in (c["name"], c.get("source_column") or c["name"])} & _OWN_COLUMNS
+                                for name in (c["name"], c.get("source_column") or c["name"])}
+    for m in unit.get("measures") or []:
+        if _measure_alias(m["name"]) == _ROW_MARK:
+            return m["name"]
+        if model["own_columns"]:
+            read = (_column_ref(v) for k, v in _expanded_tokens(m["formula"], model["measures"]) if k in ("qualified", "quoted_qualified"))
+            named = next((name for name in read if name.lower() in model["own_columns"]), None)
+            if named:
+                return named
+    return next((g for g in unit.get("group_by") or [] if str(g).lower() in model["own_columns"]), None)
+
+
+def own_step(sql, model):
+    """A table without a schema whose name a step of this statement takes for itself."""
+    tables = {str(t["name"]).lower() for t in model.get("context_tables", []) if "." not in str(t["name"])}
+    return next((n for n in sorted(tables & _OWN_STEPS) if re.search(rf"\b{n} AS \(", sql or "")), None)
 
 
 def disconnected_reads(unit, model):

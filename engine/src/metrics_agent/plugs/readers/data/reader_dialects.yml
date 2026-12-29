@@ -79,6 +79,7 @@ limit:
 # ({0} the dividend, {1} the divisor). The remainder takes the dividend's sign, as MOD's does.
 modulo:
   tsql: "(({0}) % ({1}))"
+  sqlite: "(({0}) % ({1}))"
 
 # Dialects with no logical value type, where a comparison cannot be an argument.
 no_boolean: [tsql, oracle]

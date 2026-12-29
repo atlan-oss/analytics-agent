@@ -1564,14 +1564,49 @@ _DERIVATION_ATTR = {
     "minute-trunc": ("date_trunc", "minute"), "second-trunc": ("date_trunc", "second"),
     "my": ("date_trunc", "month"), "mdy": ("date_trunc", "day"),
 }
-# `DATEPART('weekday' | 'week', <field>)`, `DATENAME('week', <field>)`, `DATETRUNC('week',
-# <field>)` or `DATEDIFF('week', <field>, <field>)` without its start-of-week argument; and
-# `WEEK(<field>)`, which is `DATEPART('week', <field>)`.
-_WEEK_ARG = r"(?:\[[^\]]+\]|#[^#]+#)"
-_WEEKDAY_NO_START = re.compile(r"((?:DATEPART\(\s*'(?:weekday|week)'|DATENAME\(\s*'week'|"
-                               r"DATETRUNC\(\s*'week'|DATEDIFF\(\s*'week'\s*,\s*" + _WEEK_ARG
-                               + r")\s*,\s*" + _WEEK_ARG + r")\s*\)", re.I)
-_WEEK_FN = re.compile(r"\bWEEK\(\s*(\[[^\]]+\])\s*\)", re.I)
+# A call that counts from the start of a week, and how many arguments it has without that start.
+_WEEK_CALL = re.compile(r"\b(DATEPART|DATENAME|DATETRUNC|DATEDIFF|WEEK)\s*\(", re.I)
+
+
+def _with_week_start(formula: str, start: str) -> str:
+    """The data source's start of week written into each call that counts from it and names none:
+    `DATEPART('weekday' | 'week', x)`, `DATENAME('week', x)`, `DATETRUNC('week', x)`, `DATEDIFF('week', a, b)`,
+    and `WEEK(x)`, which is `DATEPART('week', x)`."""
+    out, i = "", 0
+    skip = re.compile(r"""'[^']*'|"[^"]*"|\[[^\]]*\]|#[^#\n]*#|//[^\n]*|/\*.*?\*/""", re.S)
+    while i < len(formula):
+        text = skip.match(formula, i)
+        if text:
+            out, i = out + text[0], text.end()
+            continue
+        call = _WEEK_CALL.match(formula, i) if not (i and re.match(r"\w", formula[i - 1])) else None
+        if not call:
+            out, i = out + formula[i], i + 1
+            continue
+        args, depth, at = [""], 1, call.end()
+        while at < len(formula) and depth:
+            text = skip.match(formula, at)
+            piece = text[0] if text else formula[at]
+            at += len(piece)
+            depth += (piece == "(") - (piece == ")")
+            if piece == "," and depth == 1:
+                args.append("")
+            elif depth:
+                args[-1] += piece
+        if depth:
+            return out + formula[i:]
+        args = [_with_week_start(a, start) for a in args]
+        name, part = call[1].upper(), args[0].strip().strip("'\"").lower()
+        if name == "WEEK" and len(args) == 1 and args[0].strip():
+            out += f"DATEPART('week', {args[0].strip()}, '{start}')"
+        elif part in (("week", "weekday") if name == "DATEPART" else ("week",)) and len(args) == (3 if name == "DATEDIFF" else 2):
+            out += call[0] + ",".join(args).rstrip() + f", '{start}')"
+        else:
+            out += call[0] + ",".join(args) + ")"
+        i = at
+    return out
+
+
 # An aggregation as the Tableau function that computes it.
 _AGG_FN = {"sum": "SUM", "avg": "AVG", "min": "MIN", "max": "MAX", "count": "COUNT",
            "count_distinct": "COUNTD", "median": "MEDIAN", "stdev": "STDEV",
@@ -3636,8 +3671,7 @@ def parse(path: pathlib.Path, *, dialect: str = "") -> dict[str, Any]:
         def _week(formula: str | None) -> str | None:
             if not formula:
                 return formula
-            formula = _WEEK_FN.sub(lambda m: f"DATEPART('week', {m.group(1)})", formula)
-            return _WEEKDAY_NO_START.sub(lambda m: f"{m.group(1)}, '{start}')", formula)
+            return _with_week_start(formula, start)
         for c in (table_rec.get(tname) or {}).get("columns", []):
             c["formula"] = _week(c.get("formula"))
         for m in measures:

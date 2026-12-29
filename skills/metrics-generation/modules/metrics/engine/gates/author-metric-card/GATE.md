@@ -55,7 +55,7 @@ also hands you `answer_schema`, the full schema this card validates against.
   "filters": [],
   "joins": [],
   "dimensions": [
-    {"name": "Customer", "kind": "categorical", "sql": "SALES.MARTS.ORDERS.CUSTOMER_ID", "datatype": "string"},
+    {"name": "Customer ID", "kind": "categorical", "sql": "SALES.MARTS.ORDERS.CUSTOMER_ID", "datatype": "string"},
     {"name": "Order Date", "kind": "time", "sql": "SALES.MARTS.ORDERS.ORDER_DATE", "datatype": "date"}],
   "examples": [{"source": "verified_query:<a vq_id from this task's sources>", "group_by": []}],
   "notes": ["One point per string."]
@@ -515,6 +515,10 @@ YES   Account Cohort at Event      Attendance                  AE Target Account
 The GROUP BY is where to start, not where to stop. A report grouped by owner and week exists so
 owners can be compared week on week : both are dimensions. A column carried only to print a
 label is not.
+
+**People read names, not numbers.** When a table in reach holds both for the same thing (`project_name` and `project_id`), the
+breakdown called `Job` takes the name, with the `LEFT JOIN` it needs. Declare the number too, as `Job ID`, when several can share
+one name, such as people. Never give a number the plain name.
 
 **`required_join` is load-bearing:** a dimension on a joined table that does not name its join
 tells a caller to group by a column they cannot reach.

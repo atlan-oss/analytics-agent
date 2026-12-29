@@ -23,7 +23,7 @@ give the layout in words and stop. Keep it real and small:
   the request on stdin (a heredoc): `{"title": "<firm>'s <focus>", "file": "<name above>",
   "breakdown": {"metric": "<metric>", "by": "<one of its dimensions>", "order": "asc"|"desc",
   "title": "<what it shows>"}, "links": {"<metric>": "<its page in Atlan Trident>"}}`. The
-  breakdown is your choice: the metric and dimension that the person's questions so far say
+  breakdown is your choice, by a name rather than its number where the metric has both: the metric and dimension that the person's questions so far say
   matter (a refusal lists the dimensions a metric has). When the context was built from a
   dashboard, its tiles in the engine's `fragments/` (`*.widget.json`: `title`, `visual_type`,
   `sort`, `filters`) are ideas, not a template. Links: only pages the ask route has resolved.

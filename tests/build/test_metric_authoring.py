@@ -78,7 +78,15 @@ class CardExecution(unittest.TestCase):
         self.assertEqual(set(out['still_says']), {'population', 'exclusions'}, 'one corrected text says nothing about the others')
         words = [{'path': 'description', 'value': 'Cost of everything else.'}, {'path': 'population', 'value': 'All but rework.'},
                  {'path': 'exclusions', 'value': ['Rework']}]
-        self.assertNotIn('still_says', metrics.edit_metric(self.run, {'name': 'cost', 'changes': words}))
+        shown = out['show_first']
+        self.assertIn('20', shown)
+        followed = metrics.edit_metric(self.run, {'name': 'cost', 'changes': words})
+        self.assertNotIn('still_says', followed)
+        # The final demo of 2026-12-29 ended on "£45,009 → £45,009": the card of the words took the place of the rule's.
+        self.assertEqual(followed['show_first'], shown)
+        later = metrics.edit_metric(self.run, {'name': 'cost', 'changes': [{'path': 'population', 'value': 'Everything but rework.'}]})
+        self.assertNotEqual(later['show_first'], shown)
+        self.assertNotIn('→', later['show_first'].splitlines()[0])
 
     def test_a_rule_that_fails_on_the_warehouse_leaves_the_old_test(self):
         self.save(self.card())

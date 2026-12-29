@@ -294,7 +294,7 @@ def refused_fix(folder, ev, n=None):
 
 
 # A change to these fields moves no computed value: words, examples and the engine's own notes.
-UNCOMPUTED = ('description', 'display_name', 'examples', 'extensions')
+UNCOMPUTED = ('description', 'display_name', 'examples', 'extensions', 'population', 'exclusions')
 
 
 def missed_words(ev, misses):
@@ -445,9 +445,10 @@ def edit_metric(run, request):
                         'the rows it returned, or {"error": "<the tool\'s message>"}. The new rule counts, and its card '
                         'shows, only once it has run; a failure puts the old rule back.'}
     _mirror_edit(run, kind, body, changes, kept, version)
-    return {**_edit_card(run, kind, body, request, old_text, was, computed), 'status': 'ok', 'name': body['name'],
-            'version': version + 1, 'previous': str(kept), 'changed': [c['path'] for c in changes], 'next': DONE,
-            'computed': computed, 'checked': [was, _checked(run, kind, body)], **(_still_says(body, changes) if metric else {})}
+    result = {**_edit_card(run, kind, body, request, old_text, was, computed), 'status': 'ok', 'name': body['name'],
+              'version': version + 1, 'previous': str(kept), 'changed': [c['path'] for c in changes], 'next': DONE,
+              'computed': computed, 'checked': [was, _checked(run, kind, body)]}
+    return _with_words(run, body, changes, version, result) if metric else result
 
 
 def _keep_difference(run, body):
@@ -504,6 +505,8 @@ DONE = ('Show `show_first`: it is the change. Then, in a line or two, anything t
         'old version is kept on this machine for history: never its file or path.')
 # A rule change on a warehouse, waiting for its statement's rows; and the card's own words a request may carry.
 PENDING = 'edit-pending.json'
+RULE_CARD = 'edit-rule-card.json'
+CARD_PARTS = ('show_first', 'side_view', 'widget', 'visual')
 CARD_WORDS = ('before', 'after', 'note', 'added', 'removed')
 # What a metric says about its rule in words. A formula changed without them shares the old rule's words with the new number.
 RULE_WORDS = ('description', 'population', 'exclusions')
@@ -511,13 +514,26 @@ RULE_WORDS = ('description', 'population', 'exclusions')
 
 def _still_says(body, changes):
     """The words that no change touched, for the agent to read against the new rule."""
-    touched = {c['path'].split('.')[0] for c in changes}
-    if not touched.difference(UNCOMPUTED, RULE_WORDS):
+    if not _computed(changes):
         return {}
+    touched = {c['path'].split('.')[0] for c in changes}
     words = {key: (body if key == 'description' else body['definition']).get(key) for key in RULE_WORDS if key not in touched}
     words = {key: value for key, value in words.items() if value}
     return {'still_says': words, 'next': DONE + ' First read `still_says`, what the metric says about its rule: when any of it is no longer '
-            'true, send the corrected words as another change (paths ' + ', '.join(words) + ').'} if words else {}
+            'true, send the corrected words as another change (paths ' + ', '.join(words) + '), whose reply holds this card again: show that one.'} if words else {}
+
+
+def _with_words(run, body, changes, version, result):
+    """A changed rule, and the words that follow it, are one change to the person: one card, the rule's."""
+    path = run.root / RULE_CARD
+    before = run.read(path) if path.exists() else {}
+    path.unlink(missing_ok=True)
+    if words := _still_says(body, changes):
+        run.write(path, {'name': body['name'], 'version': version + 1, 'card': {k: v for k, v in result.items() if k in CARD_PARTS}})
+        return {**result, **words}
+    if not _computed(changes) and (before.get('name'), before.get('version')) == (body['name'], version):
+        return {**{k: v for k, v in result.items() if k not in CARD_PARTS}, **before['card']}
+    return result
 
 
 def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
@@ -549,10 +565,11 @@ def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
         raise ProjectError(f'The new rule failed its test on the warehouse, so the old rule stays: {why}')
     _mirror_edit(run, kind, body, pending['changes'], kept, pending['version'])
     waiting.unlink()
-    return {**_edit_card(run, kind, body, pending.get('words') or {}, pending.get('old_text') or {}, pending.get('was')),
-            'status': 'ok', 'name': body['name'], 'version': pending['version'] + 1, 'previous': str(kept),
-            'changed': [c['path'] for c in pending['changes']], 'next': DONE,
-            **(_still_says(body, pending['changes']) if kind == 'metric' else {})}
+    result = {**_edit_card(run, kind, body, pending.get('words') or {}, pending.get('old_text') or {}, pending.get('was'),
+                           _computed(pending['changes'])),
+              'status': 'ok', 'name': body['name'], 'version': pending['version'] + 1, 'previous': str(kept),
+              'changed': [c['path'] for c in pending['changes']], 'next': DONE}
+    return _with_words(run, body, pending['changes'], pending['version'], result) if kind == 'metric' else result
 
 
 def _field(path):

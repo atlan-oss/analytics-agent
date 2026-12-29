@@ -1359,7 +1359,8 @@ class Scalar(_Parser):
                 if not keep:
                     replacements.update(self.plan.replacements(bind.column, ctx))
                 additions.append(Filter(bind.column, bind.sql, "rows", rows.frame.relation, self.frame.keys,
-                                        frozenset(f.column for f in self.filters)))
+                                        frozenset(f.column for f in self.filters if f.column in rows.columns)))
+        # The selection is worked out before any argument applies. Without one of its own columns, what is left of its rows isn't known.
         changed = {f.column for f in additions if f.origin != "rows"}
         for f in ctx + additions:
             require(f.origin != "rows" or not f.dependencies.intersection(changed),

@@ -157,5 +157,47 @@ class WhatTheyFound(unittest.TestCase):
                     self.assertGreater(tally["right"], 0 if dialect == "duckdb" else -1)        # SQLite has no year to date yet
 
 
+LAST_YEAR, YEAR_TO_DATE = dax.change_table(dax.shifted("DATEADD('Date'[Date],-1,YEAR)", -12)), dax.change_table(dax.year_so_far())
+BUYER, OPEN, PAID = dax.ORDER_CUSTOMER, (STATUS, "in", ["Open"]), dax.change_test(STATUS, "=", "Paid")
+
+
+class SeveralFilters(unittest.TestCase):
+    """Every filter argument of a CALCULATE is worked out in the outer context, then they apply together, and a filter on a column replaces the outer
+    one on that column. learn.microsoft.com/en-us/dax/calculate-function-dax, dated 2026-06-29, has the last part: "the existing filters are
+    overwritten by the new filters". Power BI's recorded answers have the first: beside REMOVEFILTERS('Date') and the year before, VALUES still gives
+    the outer week."""
+
+    def test_a_period_beside_a_filter_on_a_picked_column(self):
+        picked = {**{tile: TILES[tile] for tile in ("two picks", "region late", "category")}, "2024": ([], [(YEAR, "in", [2024])]), "2025": ([], [(YEAR, "in", [2025])]),
+                  "by region in 2025": ([REGION], [(YEAR, "in", [2025])]), "by year, two of them": ([YEAR], [(YEAR, "in", [2024, 2025])])}
+        tests = (YEAR, "=", 2024), (YEAR, "=", 2025), (CATEGORY, "=", "Bikes"), (CATEGORY, "=", "Boats"), (REGION, "=", "South"), (STATUS, "=", "Paid")
+        nodes = [dax.calc(REVENUE, dax.change_test(*test), period) for test in tests for period in (LAST_YEAR, YEAR_TO_DATE)]
+        nodes += [dax.calc(dax.calc(REVENUE, dax.change_test(*test)), period) for test in tests for period in (LAST_YEAR, YEAR_TO_DATE)]
+        wrong, tally = differences(nodes, "duckdb", picked)
+        self.assertEqual((wrong, tally), ({}, {"right": len(nodes) * len(picked)}))
+
+    def test_another_year_than_the_picked_one(self):
+        """The days up to the end of 2025 are days of 2025, so none is left beside the year 2024."""
+        formulas = {"both": "CALCULATE(SUM(Orders[Amount]),'Date'[Year]=2024,DATESYTD('Date'[Date]))", "year": "CALCULATE(SUM(Orders[Amount]),'Date'[Year]=2024)"}
+        got = ways.translated(formulas, [(f"{name}|{year}", name, None, [(*YEAR, "in", [year])]) for name in formulas for year in (2024, 2025)], "duckdb")
+        with closing(shop.database(duckdb)) as con:
+            found = {title: con.execute(statements[0][1]).fetchone()[0] for title, statements in got.items()}
+        self.assertIsNotNone(found["year|2024"])
+        self.assertEqual(found, {"year|2024": found["year|2024"], "year|2025": found["year|2024"], "both|2024": found["year|2024"], "both|2025": None})
+
+    def test_a_table_that_holds_the_replaced_column(self):
+        """The open orders, and a measure that asks for the paid ones: what is left of the table without its status isn't known. Only their buyers is another matter."""
+        asked = dax.calc(dax.calc(REVENUE, PAID), dax.change_table(dax.values_of(BUYER)))
+        self.assertEqual(differences([asked], "duckdb", {"open": ([], [OPEN]), "open by region": ([REGION], [OPEN])}), ({}, {"right": 2}))
+        formulas = {"Paid": 'CALCULATE(SUM(Orders[Amount]),Orders[Status]="Paid")', "rows": "CALCULATE([Paid],FILTER(Orders,Orders[Quantity]>0))",
+                    "beside": 'CALCULATE(SUM(Orders[Amount]),FILTER(Orders,Orders[Quantity]>0),Orders[Status]="Paid")'}
+        for dialect in ("duckdb", "snowflake"):
+            with patch.object(FormulaCompiler, "compile_unit", in_context):
+                got = ways.translated(formulas, [(name, name, None, [(*STATUS, "in", ["Open", "Refunded"])]) for name in ("rows", "beside")], dialect)
+            for title, reason in got.items():
+                with self.subTest(title, dialect=dialect):
+                    self.assertIn("A table selection depends on a filter replaced by another argument", reason)
+
+
 if __name__ == "__main__":
     unittest.main()

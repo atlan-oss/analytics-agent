@@ -18,8 +18,10 @@ usage events, so that we can see whether it works for people, and you can [turn 
   your own.
 - **Your warehouse:** questions go from your AI tool to your warehouse through the connector or command line tool you already
   use, under your own sign-in. The plugin never asks for or stores a password, key or token.
-- **Past queries:** read only after you agree. It reads the query text, when and how often it ran, and how many people ran it. To
-  count people, your warehouse compares user names, and only the count comes back. The text comes as it was written, so it
+- **Past queries:** when you point it at a folder or file, a script on your computer looks through the files and only counts
+  the past queries it finds. Your AI tool sees their text only after you agree. It can then read when and how often they ran,
+  and how many people ran them. To count people, your warehouse compares user names, and only the count comes back.
+  The text comes as it was written, so it
   can hold a name or email that someone typed or a dashboard tool added.
 - **Atlan Trident:** in Claude, the plugin brings a connection to Atlan Trident, at `api.atlan.com`. **Claude can contact that address each time it starts,** also when
   you never share anything and when the usage events are off. These are normal web requests: they carry your IP address, and the name and
@@ -57,6 +59,10 @@ build definitions and test questions to Atlan Trident only when you choose to sa
 and approve the checked plan. For a batch upload, the same temporary file procedure
 described above applies. The project keeps checked batches and save results so a later
 conversation can resume the save.
+
+When you agree to share a scored check, it sends the questions, recorded answers, the SQL your AI tool wrote, the scores
+and the context and versions behind them to the Atlan Trident workspace you choose. Only you can see them in your
+personal workspace. In a shared workspace, anyone with access can see them.
 
 ## Usage events
 

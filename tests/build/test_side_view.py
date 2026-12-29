@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analytics_run import SCRIPTS, at, facts, make_run
+from analytics_run import SCRIPTS, at, facts, make_run, write_checks
 
 sys.path.insert(0, str(SCRIPTS))
 import side_page
@@ -149,14 +149,14 @@ class SideView(unittest.TestCase):
         run = make_run(self.root, saved=False, stage=('check', 'running'))
         checks = run / 'context' / 'candidate-checks.json'
         names = list(json.loads(checks.read_text(encoding='utf-8')))
-        checks.write_text(json.dumps({k: {'status': 'schema_checked', 'errors': []} for k in names}), encoding='utf-8')
+        write_checks(run, {k: {'status': 'schema_checked', 'errors': []} for k in names})
         self.record(run, 'connect')
         self.assertNotIn('context', side_view.due(run), 'nothing has run yet (live runs showed "0/39 checked, 39 need a look")')
         entries = {k: {'status': 'schema_checked', 'errors': []} for k in names}
         entries['metric:Gross Margin'] = {'status': 'failed', 'errors': ['The table no longer holds that period.']}
         entries['metric:Rework Cost'] = {'status': 'example_executed', 'errors': [], 'composition': {'status': 'executed', 'rows': [[1.0]]}}
         entries.update({k: {'status': 'executed'} for k in names if k.startswith('sql_query:')})
-        checks.write_text(json.dumps(entries), encoding='utf-8')
+        write_checks(run, entries)
         self.assertEqual(side_view.due(run), ['sources', 'group', 'tiles', 'described', 'drafted', 'metrics', 'rules', 'links', 'build', 'context'])
         self.assertEqual(visuals.render('context', visuals.build_spec('context', run)),
                          '△ **3 passed** · 1 needs your review · on your data')

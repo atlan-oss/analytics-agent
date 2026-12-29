@@ -1360,7 +1360,7 @@ def note_the_offer(project):
     return {"ok": True, "offer_to_share": False}
 
 
-def find_definitions(items, text):
+def find_definitions(items, text, check_order=None):
     """The definitions that share words with the text, best first. A word in the name counts three times."""
     def words(value):
         return set(re.findall(r"\w+", value.casefold())) - COMMON_WORDS
@@ -1374,7 +1374,9 @@ def find_definitions(items, text):
     def score(item):
         fields = ("name", "meaning", "sql", "formula", "rules")
         return 2 * shared(item["name"]) + shared(" ".join(str(item.get(field, "")) for field in fields))
-    return [item for item in sorted(items, key=score, reverse=True) if score(item)][:10]
+    ranked = [(fit, item) for item in items if (fit := score(item))]
+    ranked.sort(key=lambda row: (row[0], check_order.get(row[1]["check"], 0) if check_order else 0), reverse=True)
+    return [item for _, item in ranked[:10]]
 
 
 def rules_called(items, name):
@@ -1407,8 +1409,8 @@ def list_definitions(project, items, words=None):
         return reply
     found = [safe_to_follow(item) for item in find_definitions(items, words)]
     import built
-    matches = find_definitions(built.definitions(project, metric.only_reads), words)
-    found.extend(sorted(matches, key=lambda item: item["check"] != "passed"))
+    found.extend(find_definitions(built.definitions(project, metric.only_reads), words,
+                                 {"passed": 2, "not run": 1, "held": 0}))
     while len(found) > 1 and length(found) > MAX_REPLY - 5000:
         found.pop()
     offer = any(map(can_be_shared, found)) and may_offer_to_share(project)

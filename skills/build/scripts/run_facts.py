@@ -4,13 +4,17 @@ The chat's chips and cards (visuals.py) and the side view (side_view.py) both re
 `RunFacts`, so they always agree. Every reader tolerates a missing, partial or malformed file and returns
 nothing for it: a run that has not reached a step yet, or skipped a source, simply has less to show.
 """
-from functools import cached_property
+from decimal import Decimal
+from functools import cached_property, lru_cache
 import json
 import math
 from pathlib import Path
 import re
 
 import context_contracts as contracts
+from context_state import digest
+from metric_preview import current_check
+from shown import agrees, as_number
 
 CURRENCY = {'GBP': '£', 'USD': '$', 'EUR': '€'}
 # A card's rule line: a metric's description past this is a paragraph, not a rule.
@@ -124,10 +128,21 @@ def report_name(report):
 
 
 def same_figure(value, figure, unit=None):
-    """Whether a checked value and a tile's figure read as the same number, a warehouse's number sent as text
-    included: each is read as a number before both are written in the metric's unit."""
-    read = lambda v: float(v) if isinstance(v, str) and re.fullmatch(r'\s*-?\d+(\.\d+)?\s*', v) else v  # noqa: E731
-    return number(read(value), unit) == number(read(figure), unit)
+    """Compare the numbers before formatting them for display."""
+    def read(raw):
+        value = as_number(raw)
+        if value is None or not math.isfinite(value):
+            return None
+        if value.is_integer():
+            exact = Decimal(str(raw).strip())
+            if exact == exact.to_integral_value():
+                return int(exact)
+        return value
+
+    ours, seen = read(value), read(figure)
+    if ours is None or seen is None:
+        return False
+    return agrees(ours, seen) is True and (type(ours) is type(seen) is int or math.isclose(ours, seen, rel_tol=1e-9))
 
 
 def first_question(text):
@@ -217,6 +232,19 @@ def read_json(path, kind=None, default=None):
     return value if kind is None or isinstance(value, kind) else default
 
 
+@lru_cache(maxsize=8)
+def _definitions(path, stamp):
+    bodies = read_json(path, list, [])
+    revisions = {}
+    for body in bodies:
+        if isinstance(body, dict) and isinstance(body.get('name'), str) and isinstance(body.get('definition'), dict):
+            try:
+                revisions[body['name']] = digest(body['definition'])
+            except (ValueError, RecursionError):
+                continue
+    return bodies, revisions
+
+
 def read_lines(path):
     """The JSON lines of a file, skipping any line that does not parse."""
     try:
@@ -289,7 +317,20 @@ class RunFacts:
         self.engine_dir = engine_dir
 
     def file(self, *parts, kind=dict):
+        if kind is list and parts in (('context', 'metrics.json'), ('context', 'queries.json')):
+            return self.definitions(parts[-1])[0]
         return self._read(self.dir.joinpath(*parts), kind)
+
+    def definitions(self, name):
+        cache = self.__dict__.setdefault('_candidate_files', {})
+        if name not in cache:
+            path = self.dir / 'context' / name
+            try:
+                stat = path.stat()
+                cache[name] = _definitions(path, (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns))
+            except OSError:
+                cache[name] = [], {}
+        return cache[name]
 
     def _read(self, path, kind):
         cache = self.__dict__.setdefault('_files', {})
@@ -552,9 +593,8 @@ class RunFacts:
             if w.get('result') != 'pass' or not (isinstance(sample, list) and len(sample) == 1 and isinstance(sample[0], list)
                                                  and len(sample[0]) == 1):
                 continue
-            try:
-                value = float(sample[0][0])
-            except (TypeError, ValueError):
+            value = sample[0][0]
+            if as_number(value) is None:
                 continue
             prov = o.get('provenance') if isinstance(o.get('provenance'), dict) else {}
             bi = prov.get('bi') if isinstance(prov.get('bi'), dict) else {}
@@ -569,16 +609,28 @@ class RunFacts:
             return {'name': tile[0] if tile else None, 'value': number(total.get('dashboard', raw), unit),
                     'same': total['status'] == 'same'}
         if tile and fallback:
-            return {'name': tile[0], 'value': number(tile[1], unit), 'same': same_figure(raw, tile[1], unit)}
+            return {'name': tile[0], 'value': number(as_number(tile[1]), unit), 'same': same_figure(raw, tile[1], unit)}
         return None
+
+    @cached_property
+    def current_checks(self):
+        checks = self.file('context', 'candidate-checks.json')
+        current = {}
+        if checks:
+            for kind, file in (('metric', 'metrics.json'), ('sql_query', 'queries.json')):
+                for name, revision in self.definitions(file)[1].items():
+                    key = kind + ':' + name
+                    if check := current_check(checks.get(key), revision):
+                        current[key] = check
+        return current
 
     @cached_property
     def context(self):
         """The context as checked: each metric's value, and how many items ran cleanly. Empty before the checks."""
         metrics, queries = self.file('context', 'metrics.json', kind=list), self.file('context', 'queries.json', kind=list)
-        checks = self.file('context', 'candidate-checks.json')
-        if not checks:
+        if not self.file('context', 'candidate-checks.json'):
             return {}
+        checks = self.current_checks
         metrics = [m for m in metrics if isinstance(m, dict) and m.get('name')]
         queries = [q for q in queries if isinstance(q, dict) and q.get('name')]
         rows = []
@@ -623,8 +675,7 @@ class RunFacts:
         if self.past_checks or self.interaction.get('checks') == 'skip':
             return False
         return from_dashboard(self.engine) and any(
-            waiting(check) for key, check in self.file('context', 'candidate-checks.json').items()
-            if key.startswith('metric:') and isinstance(check, dict))
+            waiting(check) for key, check in self.current_checks.items() if key.startswith('metric:'))
 
     @property
     def checks_over(self):

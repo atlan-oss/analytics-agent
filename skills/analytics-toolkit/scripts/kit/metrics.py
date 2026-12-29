@@ -13,6 +13,7 @@ from kit.job import (ENGINE, back_to_open, call, child_refusal, current_stage, g
 from kit.milestone import chip_marks, due_chip
 # Calls into build: the run's own files, read and written through its modules.
 from project import Project, ProjectError, mine, query_value  # noqa: E402  (mine: the contract a metric is checked against)
+from metric_preview import current_check  # noqa: E402
 from context_state import digest, ordinary  # noqa: E402
 import layout  # noqa: E402
 
@@ -400,7 +401,8 @@ def edit_metric(run, request):
     old = body['definition']
     was = _checked(run, kind, body)
     checks = run.context / 'candidate-checks.json'
-    prior = (run.read(checks) if not metric and checks.exists() else {}).get('sql_query:' + body['name'])
+    prior = current_check((run.read(checks) if not metric and checks.exists() else {}).get('sql_query:' + body['name']),
+                          digest(old)) or None
     old_text = {k: body.get(k) for k in ('description', 'display_name') if metric or k in body}
     version = int((old.get('version') if metric else
                    ((old.get('extensions') or {}).get('atlan_analytics') or {}).get('edit_version')) or 1)
@@ -490,7 +492,8 @@ def _finish_on_warehouse(run, kind, path, bodies, body, waiting, result):
     kept = _version_file(run, kind, body['name'], int(pending['version']))
     checked = (run.check_metric if kind == 'metric' else run.check_query)({'name': body['name'], 'result': result})
     if not (isinstance(checked, dict) and checked.get('passed')):
-        record = run.read(run.context / 'candidate-checks.json').get(kind + ':' + body['name']) or {}
+        record = current_check(run.read(run.context / 'candidate-checks.json').get(kind + ':' + body['name']),
+                               digest(body['definition']))
         _restore_rule(body, run.read(kept)['definition'], pending.get('old_text') or {})
         run.write(path, bodies)
         if kind == 'sql_query':
@@ -517,8 +520,9 @@ def _checked(run, kind, body):
     path = run.context / 'candidate-checks.json'
     name = body['name']
     for attempt in (0, 1):
-        check = (run.read(path) if path.exists() else {}).get(kind + ':' + name) or {}
-        if check.get('definition_hash') != digest(body.get('definition') or {}) or kind == 'sql_query' and check.get('errors'):
+        check = current_check((run.read(path) if path.exists() else {}).get(kind + ':' + name),
+                              digest(body.get('definition') or {}))
+        if kind == 'sql_query' and check.get('errors'):
             check = {}
         rows = (check.get('composition') or {}).get('rows') or []
         if kind == 'sql_query':

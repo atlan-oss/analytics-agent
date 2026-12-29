@@ -79,6 +79,74 @@ class GuidedAsk(unittest.TestCase):
         answer = self.command(entry['next']['argv'], entry['next']['input'])
         self.assertEqual(checked['rows'], answer['rows'])
 
+    def test_ask_finds_a_legacy_local_build_after_pause_resume_and_sharing(self):
+        run, _ = self.build()
+        self.write(run / 'interaction.json', {'version': 1, 'mode': 'local', 'focus': None})
+        self.cli(PROJECT, '--run-dir', run, 'journey', 'pause')
+        self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
+        self.cli(PROJECT, '--run-dir', run, 'journey', 'resume')
+        self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
+        manifest = json.loads((run / 'run.json').read_text())
+        manifest['publication'] = {'workspace_id': 'workspace_example', 'artifacts': []}
+        self.write(run / 'run.json', manifest)
+        self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed'])
+
+    def test_ask_ranks_passing_matches_before_cutting_to_ten(self):
+        run, _ = self.build()
+        path = run / 'context/metrics.json'
+        checked, = json.loads(path.read_text())
+        held = [{**checked, 'name': f'sales-{n}', 'display_name': f'Sales {n}',
+                 'definition': {**checked['definition'], 'review_status': 'rejected'}}
+                for n in range(12)]
+        self.write(path, [*held, checked])
+        found = self.find()['definitions']
+        self.assertEqual(len(found), 10)
+        self.assertEqual((found[0]['name'], found[0]['check']), ('Sales', 'passed'))
+
+    def test_ask_can_check_a_skipped_metric_and_query_before_using_them(self):
+        run, _ = self.build()
+        query = {'name': 'sales-detail', 'display_name': 'Sales detail',
+                 'definition': {'spec_version': '1.0-draft.1', 'dialect': 'sqlite', 'review_status': 'verified',
+                                'question': 'What were sales by amount?', 'sql': 'SELECT amount FROM site.orders'}}
+        self.write(run / 'context/queries.json', [query])
+        self.write(run / 'context/candidate-checks.json', {})
+        found = self.find()['definitions']
+        self.assertEqual([item['check'] for item in found], ['not run', 'not run'])
+        for item in found:
+            next_check = item['next']
+            metric = item['kind'] == 'metric'
+            self.assertEqual(next_check['argv'][-2:], ['check-metric' if metric else 'check-query', '-'])
+            self.assertEqual(next_check['input'], {'name': 'Sales', 'example_index': 0} if metric else {'name': 'sales-detail'})
+            self.assertTrue(self.command(next_check['argv'], next_check['input'])['rows'])
+        self.assertEqual([item['check'] for item in self.find()['definitions']], ['passed', 'passed'])
+
+    def test_publication_plan_holds_a_metric_that_has_not_run(self):
+        run, _ = self.build()
+        self.write(run / 'context/candidate-checks.json', {})
+        script = PROJECT.with_name('context_contracts.py')
+        done = subprocess.run([sys.executable, str(script), 'check', '--dir', str(run / 'context')],
+                              cwd=self.root, text=True, capture_output=True)
+        plan = json.loads(done.stdout)
+        self.assertIn('Run the current metric before publishing', str(plan.get('first_refusals')))
+
+    def test_a_metric_the_workspace_already_has_needs_no_run_to_be_reused(self):
+        run, _ = self.build()
+        body, = json.loads((run / 'context/metrics.json').read_text())
+        self.write(run / 'context/existing.json', [{**body, 'id': 'metric_1', 'kind': 'metric'}])
+        self.write(run / 'context/candidate-checks.json', {})
+        script = PROJECT.with_name('context_contracts.py')
+        done = subprocess.run([sys.executable, str(script), 'check', '--dir', str(run / 'context')],
+                              cwd=self.root, text=True, capture_output=True)
+        self.assertNotIn('Run the current metric', done.stdout)
+        plan = json.loads((run / 'context/plan.json').read_text())
+        self.assertEqual([(m['action'], m['ok']) for m in plan['metrics']], [('reuse', True)], done.stdout)
+
+    def test_privacy_describes_what_sharing_a_scored_check_sends(self):
+        guided = (ROOT / 'PRIVACY.md').read_text().split('## Guided builds', 1)[1].split('## Usage events', 1)[0]
+        self.assertIn('scored check', guided)
+        for field in ('recorded answers', 'SQL', 'scores', 'context', 'workspace', 'access'):
+            self.assertIn(field, guided)
+
     def test_a_saved_query_returns_from_a_build_saved_to_trident(self):
         run, _ = self.build()
         self.write(run / 'interaction.json', {'mode': 'active'})
@@ -120,6 +188,8 @@ class GuidedAsk(unittest.TestCase):
         self.assertEqual(checked['rows'], self.command(metric['next']['argv'], metric['next']['input'])['rows'])
 
     def test_a_formatted_expected_value_can_hold_or_pass_a_check(self):
+        from test_local_project import Project
+
         for index, (expected, number, tolerance, passed) in enumerate([
             ('1.2M', 1203456, None, True), ('1.2M', 1220000, 1, True), ('1.2M', 1280000, 90000, True),
             ('1.2M', 1280000, None, False), ('63.4%', 0.634, None, True), ('63.4%', 63.4, None, True),
@@ -136,12 +206,12 @@ class GuidedAsk(unittest.TestCase):
                         self.assertIn("can't be compared", check.get('reason', ''))
                 else:
                     self.assertIn('expected value', check['errors'][0])
-                self.cli(PROJECT, '--run-dir', run, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'test-query')
-                request = self.root / 'recorded.json'
-                self.write(request, {
-                    'name': 'Sales', 'expected_value': expected, 'result': {'rows': [[number]]},
-                    **({'expected_tolerance': tolerance} if tolerance is not None else {})})
-                result = self.cli(PROJECT, '--run-dir', run, 'check-metric', request)
+                project = Project(run)
+                project.bind_warehouse('sqlite', 'test-query')
+                body = {'name': 'Sales', 'expected_value': expected,
+                        **({'expected_tolerance': tolerance} if tolerance is not None else {})}
+                project.check_metric(body)
+                result = project.check_metric({**body, 'result': {'rows': [[number]]}})
                 self.assertEqual(passed, result['passed'])
                 if expected == '0.5%':
                     self.assertIn("can't be compared", result.get('reason', ''))
@@ -152,6 +222,16 @@ class GuidedAsk(unittest.TestCase):
             self.write(path, {'columns': ['band', 'count'], 'rows': [['5M', 3], ['10k', 9]]})
         graded = self.cli(PROJECT.with_name('analytics_eval.py'), 'grade', '--gold', gold, '--agent', answer)
         self.assertEqual(1, graded['grade']['pass'])
+
+    def test_accuracy_preserves_whole_numbers_with_leading_zeroes_as_codes(self):
+        gold, answer = self.root / 'gold.json', self.root / 'answer.json'
+        for expected, actual, passed in [('00123', '123', 0), ('00123', 123, 0), ('123', 123, 1),
+                                         ('0', 0, 1), ('-0', 0, 1), ('0.5', 0.5, 1), ('00.5', 0.5, 1)]:
+            with self.subTest(expected=expected, actual=actual):
+                self.write(gold, {'columns': ['code'], 'rows': [[expected]]})
+                self.write(answer, {'columns': ['code'], 'rows': [[actual]]})
+                graded = self.cli(PROJECT.with_name('analytics_eval.py'), 'grade', '--gold', gold, '--agent', answer)
+                self.assertEqual(passed, graded['grade']['pass'])
 
     def dashboard(self, run, *, count=0):
         program = """
@@ -287,15 +367,17 @@ meta.write_text(json.dumps({**json.loads(meta.read_text()), 'engine_run': str(en
         self.assertEqual([], after['errors'])
 
     def test_warehouse_totals_retry_the_failed_group_and_resume(self):
+        from test_local_project import Project
+
         run, _ = self.build()
         env = self.dashboard(run, count=30)
         args = (PROJECT, '--full', '--run-dir', run)
         self.cli(*args, 'bind-warehouse', '--dialect', 'sqlite', '--tool', 'test-query')
         metrics = json.loads((run / 'context/metrics.json').read_text())
-        request = self.root / 'recorded.json'
+        project = Project(run)
         for item in metrics:
-            self.write(request, {'name': item['name'], 'result': {'rows': [[3]]}})
-            result = self.cli(*args, 'check-metric', request)
+            project.check_metric({'name': item['name']})
+            result = project.check_metric({'name': item['name'], 'result': {'rows': [[3]]}})
             self.assertTrue(result['passed'])
 
         def comparison(data):

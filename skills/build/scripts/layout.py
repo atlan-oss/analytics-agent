@@ -12,8 +12,10 @@ Standard library only.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import re
 
 ROOT = '.atlan-analytics'
 RUNTIME = 'runtime'
@@ -102,19 +104,24 @@ def adopt(project) -> dict:
                 continue
             entry.rename(destination)
             moved.append(f'{old}/{entry.name}')
-        pairs.append((f'{source}/', f'{target}/'))
+            pairs.append((str(entry), str(destination)))
         try:
             source.rmdir()
         except OSError:
             pass  # something stayed behind (a kept entry); the folder stays with it
     if moved:
-        _rewrite(root(project), pairs)
+        _rewrite(root(project), pairs + [(path, path) for path in kept])
     return {'moved': moved, 'kept': kept,
             **({'message': f'Moved {len(moved)} earlier item(s) into {ROOT}/; add {ROOT}/ to .gitignore.'}
                if moved else {})}
 
 
 def _rewrite(base: Path, pairs) -> None:
+    paths = dict(pairs)
+    paths.update((json.dumps(old, ensure_ascii=False)[1:-1], json.dumps(new, ensure_ascii=False)[1:-1])
+                 for old, new in pairs)
+    names = '|'.join(map(re.escape, sorted(paths, key=len, reverse=True)))
+    entry = re.compile(r'(?<![\w./\\-])(?:' + names + r')(?=[/\\]|\s*(?:$|[\r\n"\x27\x60,;:)\]}>]))')
     for path in base.rglob('*'):
         if (not path.is_file() or path.is_symlink() or path.suffix not in TEXT
                 or 'venv' in path.relative_to(base).parts or path.stat().st_size > MAX_REWRITE):
@@ -123,8 +130,6 @@ def _rewrite(base: Path, pairs) -> None:
             text = path.read_text(encoding='utf-8')
         except (UnicodeDecodeError, OSError):
             continue
-        new = text
-        for old, current in pairs:
-            new = new.replace(old, current)
+        new = entry.sub(lambda match: paths[match[0]], text)
         if new != text:
             path.write_text(new, encoding='utf-8')

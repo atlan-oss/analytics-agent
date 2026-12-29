@@ -517,6 +517,33 @@ class WarehouseCheckResults(unittest.TestCase):
         path = self.run.context / 'candidate-checks.json'
         return self.run.read(path) if path.exists() else {}
 
+    def test_a_formula_edit_removes_its_value_from_the_page_and_save_summary(self):
+        import side_page
+        from run_facts import RunFacts
+
+        card = self.seed()
+        self.run.check_metric({'name': 'total-1'})
+        self.run.check_metric({'name': 'total-1', 'result': {'rows': [[34.75]]}})
+        self.assertTrue(side_page._verdicts(RunFacts(self.run.root))[0]['metric:total-1']['ok'])
+        with patch('run_facts.digest', side_effect=AssertionError('Rehashed an unchanged definition')):
+            self.assertTrue(side_page._verdicts(RunFacts(self.run.root))[0]['metric:total-1']['ok'])
+        card['definition']['formula'] = 'SUM(site.work.cost) * 2'
+        self.run.write(self.run.context / 'metrics.json', [card])
+        facts = RunFacts(self.run.root)
+        self.assertNotIn('metric:total-1', side_page._verdicts(facts)[0])
+        self.assertEqual((facts.context['passed'], facts.context['metrics_checked']), (0, 0))
+        self.assertEqual(facts.context['metrics'][0]['value'], 'not run')
+        self.assertEqual(self.run.checks_due()['due'], 2)
+
+    def test_tile_amounts_are_compared_before_display_rounding(self):
+        from run_facts import same_figure
+
+        self.assertFalse(same_figure(100.01, 100.49, 'USD'))
+        self.assertTrue(same_figure('100.01', 100.01, 'USD'))
+        self.assertTrue(same_figure(100.0100000001, 100.01))
+        self.assertFalse(same_figure(1_000_000_001, 1_000_000_002))
+        self.assertFalse(same_figure('unknown', 'unknown'))
+
     def test_a_warehouse_check_hands_over_the_exact_statement_and_records_nothing(self):
         self.seed()
         for check, name, sql in ((self.run.check_metric, 'total-1', 'SUM(site.work.cost)'),
@@ -548,6 +575,8 @@ class WarehouseCheckResults(unittest.TestCase):
         import side_page
         from run_facts import RunFacts
         card = self.seed()
+        self.run.check_metric({'name': 'total-1'})
+        self.run.check_query({'name': 'work-total'})
         self.run.check_metric({'name': 'total-1', 'result': {'rows': [[34.75]]}})
         self.run.check_query({'name': 'work-total', 'result': {'rows': [[34.75]]}})
         facts = RunFacts(self.run.root)
@@ -563,6 +592,7 @@ class WarehouseCheckResults(unittest.TestCase):
     def test_a_warehouse_error_holds_the_item_with_its_reason(self):
         from run_facts import RunFacts
         self.seed()
+        self.run.check_query({'name': 'work-total'})
         self.run.check_query({'name': 'work-total', 'result': {'error': "Object 'SITE.WORK' does not exist or not authorized."}})
         entry = self.checks()['sql_query:work-total']
         self.assertEqual(entry['status'], 'held')
@@ -571,6 +601,7 @@ class WarehouseCheckResults(unittest.TestCase):
 
     def test_a_result_in_the_wrong_shape_is_refused_and_records_nothing(self):
         self.seed()
+        self.run.check_query({'name': 'work-total'})
         for result in ({'rows': 'one'}, {'rows': [[{'nested': 1}]]}, {'rows': [[1]], 'error': 'x'}, {},
                        {'rows': [[1]] * 1001}, {'error': ''}):
             with self.subTest(result=result), self.assertRaises(ProjectError):

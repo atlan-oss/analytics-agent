@@ -39,6 +39,10 @@ STATUS_LABELS = {'draft': 'Draft', 'schema_checked': 'Schema checked; execution 
                  'held': 'Held', 'released': 'Released in Atlan'}
 
 
+def current_check(check, revision):
+    return check if isinstance(check, dict) and check.get('definition_hash') == revision else {}
+
+
 def candidates(run):
     checks_path = run.context / 'candidate-checks.json'
     checks = run.read(checks_path) if checks_path.exists() else {}
@@ -54,15 +58,13 @@ def candidates(run):
             definition = body.get('definition', {})
             key = kind + ':' + body.get('name', '')
             revision = digest(definition)
-            check = checks.get(key, {})
-            status = 'draft'
-            if check.get('definition_hash') == revision:
-                status = check['status']
+            check = current_check(checks.get(key), revision)
+            status = check['status'] if check else 'draft'
             if (kind, body.get('name'), revision) in released:
                 status = 'released'
             evidence = definition.get('extensions', {}).get('atlan_analytics', {})
             result.append({'key': key, 'kind': kind, 'body': body, 'definition_hash': revision,
-                           'status': status, 'evidence': evidence, 'check': check if check.get('definition_hash') == revision else {}})
+                           'status': status, 'evidence': evidence, 'check': check})
     if len({c['key'] for c in result}) != len(result):
         raise ValueError('Candidate names are duplicated within a kind. Reconcile them before preview.')
     return sorted(result, key=lambda c: c['key'])

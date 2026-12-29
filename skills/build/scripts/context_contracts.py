@@ -22,6 +22,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from analytics_eval import PII as _SHARED_PII, set_reviewed_values  # noqa: E402
 import registry_contract  # noqa: E402
+from metric_preview import current_check  # noqa: E402
 
 VERSION = "0.1.0"
 METRIC_SPEC = "1.0-draft.4"
@@ -771,6 +772,12 @@ def definition_hash(body):
                                     allow_nan=False, separators=(',', ':')).encode()).hexdigest()
 
 
+def metric_executed(body, checks):
+    check = current_check(checks.get('metric:' + body['name']), definition_hash(body))
+    return (check.get('status') in ('executed', 'example_executed') and not check.get('errors')
+            and (check.get('composition') or {}).get('status', 'executed') == 'executed')
+
+
 def reconciliation_hash(body):
     """Bind a local review to identity, prose and the complete definition, never just SQL."""
     value = {key: body.get(key) for key in ('name', 'display_name', 'description', 'source_id', 'definition')}
@@ -880,11 +887,7 @@ def cmd_check(a) -> dict:
     from reconciliation import Review
     review = Review(d, load_json, dump_json, reconciliation_hash, definition_hash)
     def held_execution(kind, body):
-        record = local_checks.get(kind + ':' + str(body.get('name')), {})
-        revision = hashlib.sha256(json.dumps(body.get('definition'), sort_keys=True, ensure_ascii=False,
-                                            allow_nan=False, separators=(',', ':')).encode()).hexdigest()
-        if record.get('definition_hash') != revision:
-            return []
+        record = current_check(local_checks.get(kind + ':' + str(body.get('name'))), definition_hash(body))
         if record.get('dashboard_total', {}).get('status') == 'different':
             return ['The total differs from the dashboard\'s own formula. Correct and recheck it before publishing.']
         if any(
@@ -1077,6 +1080,11 @@ def cmd_check(a) -> dict:
         if item['action'] != 'reuse' and isinstance(definition.get('depends_on'), list):
             definition['depends_on'] = [adopted.get(('metric', name), name)
                                         for name in definition['depends_on']]
+        if (isinstance(state, dict) and state.get('entrypoint') == 'project' and item['ok']
+                and item['action'] != 'reuse' and not metric_executed(body, local_checks)):
+            item['ok'] = False
+            refused.append({'kind': 'metric', 'item': item['name'],
+                            'error': 'Run the current metric before publishing it.'})
     for link in links:
         for end in ('from', 'to'):
             endpoint = link.get(end) or {}

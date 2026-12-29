@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True
 
 from context_state import digest
 import local_data
+from metric_preview import current_check
 
 
 def engine_call(operation, data):
@@ -195,11 +196,10 @@ def warehouse(project, request, plan, outcomes):
 
 def compare(project, request, engine, compose, candidates):
     path, plan_path = (project.context / name for name in ('candidate-checks.json', PLAN))
-    checks = project.read(path) if path.exists() else {}
     items = {item['key']: item for item in candidates if from_dashboard(engine) and item['kind'] == 'metric' and waiting(item['check'])}
     state = project.execution_binding()
     binding = digest(state)
-    current = revisions(checks)
+    current = revisions({item['key']: item['check'] for item in candidates if item['check']})
     statements, outcomes = {}, {}
     if items and state:
         if state['kind'] == 'warehouse':
@@ -230,9 +230,14 @@ def compare(project, request, engine, compose, candidates):
         outcomes = dict.fromkeys(items, unavailable('No connection was recorded for the dashboard formula check.'))
 
     if outcomes:
-        for key, result in outcomes.items():
-            record(checks[key], result)
-        project.write(path, checks)
+        with project.store.lock():
+            checks = project.read(path) if path.exists() else {}
+            outcomes = {key: result for key, result in outcomes.items()
+                        if current_check(checks.get(key), items[key]['definition_hash'])}
+            for key, result in outcomes.items():
+                record(checks[key], result)
+            if outcomes:
+                project.write(path, checks)
     if statements:
         shown, size = {}, 0
         for key, statement in statements.items():

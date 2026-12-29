@@ -63,6 +63,20 @@ class LocalProject(unittest.TestCase):
                 'SELECT SUM(cost) FROM site.work',
                 "SELECT kind, SUM(cost) FROM site.work GROUP BY kind")))
 
+    def test_a_survey_keeps_the_past_query_count_without_its_text(self):
+        history = self.estate / 'querylog.jsonl'
+        word = 'survey_query_text_marker'
+        history.write_text(json.dumps({'sql': f'SELECT * FROM {word}'}) + '\n')
+        reply = self.run.survey(self.estate)
+        source, = reply['sources']
+        self.assertEqual((source['kind'], source['records']), ('query_history', 1))
+        for path in (self.run.path, self.run.root / 'progress.json', self.run.root / 'progress-events.jsonl',
+                     *self.run.context.glob('*.json')):
+            self.assertNotIn(word, path.read_text(), path.name)
+        self.assertNotIn(word, json.dumps(reply))
+        self.assertEqual(self.run.current()['sources'][0]['records'], 1)
+        self.assertEqual(self.run.read(self.run.root / 'progress.json')['completed_items'], 1)
+
     def test_a_run_started_on_one_file_widens_to_its_folder_until_the_build_starts(self):
         # A watched dashboard run read its workbook alone into a run, then surveyed the folder for the past queries and the
         # database: refused as "another source", it started a fresh run and told the person so.

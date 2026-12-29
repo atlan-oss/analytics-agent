@@ -9,6 +9,8 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/build/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import local_data
+import metric_preview
+from project import Project
 import test_local_project as fixtures
 import test_metric_authoring as cards
 
@@ -84,6 +86,30 @@ class BatchExecution(unittest.TestCase):
         self.assertNotEqual(result['example']['rows'], result['rows'])
         self.assertEqual(result['empty_population']['rows'], check['composition']['empty_population']['rows'])
         self.assertIn('never give its rows', result['next'])
+
+    def test_check_all_reads_the_candidate_list_once_for_execution(self):
+        card = cards.CardExecution.card(self)
+        self.run.write(self.run.context / 'metrics.json', [
+            {**card, 'name': name} for name in ('a', 'b', 'c')])
+        with patch('project.metric_preview.candidates', wraps=metric_preview.candidates) as candidates:
+            report = self.run.check_all()
+        self.assertEqual((report['ran'], report['passed'], report['failed']), (3, 3, []))
+        self.assertLessEqual(candidates.call_count, 2)
+
+    def test_two_local_checks_at_once_keep_both_results(self):
+        card = cards.CardExecution.card(self)
+        self.run.write(self.run.context / 'metrics.json', [{**card, 'name': name} for name in ('a', 'b')])
+        other, call = Project(self.run.root), local_data.call_batch
+
+        def overtaken(*args):
+            with patch('project.local_data.call_batch', call):
+                other.check_metric({'name': 'b'})
+            return call(*args)
+
+        with patch('project.local_data.call_batch', side_effect=overtaken):
+            self.run.check_metric({'name': 'a'})
+        checks = self.run.read(self.run.context / 'candidate-checks.json')
+        self.assertEqual(set(checks), {'metric:a', 'metric:b'})
 
     def test_metric_check_batches_all_three_checks_and_holds_failed_calculation(self):
         card = cards.CardExecution.card(self)

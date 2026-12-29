@@ -36,7 +36,7 @@ import acquisition
 import auth_recovery
 import dashboard_totals
 from source_inventory import discover, in_credential_folder, source_kind, summarize, SENSITIVE
-from trident.core import digest
+from trident.core import Service, digest
 from trident.powerbi_file import inspect_file, measure_type
 import local_data
 from local_data import safe_path, file_hash, locked_runtime
@@ -216,6 +216,8 @@ class ProjectError(ValueError):
 
 class Project(ContextState):
     """Keeps compatible project run state without creating dashboard or agent jobs."""
+    lock = Service.lock
+
     def current(self):
         state = self.manifest()
         if state.get('entrypoint') != 'project':
@@ -483,18 +485,20 @@ class Project(ContextState):
         if not binding or binding['kind'] not in LOCAL:
             raise ProjectError('On a warehouse each check\'s statement runs with its own tool: use check-query and '
                                'check-metric, one at a time, as build-check says.')
+        self.apply_reviewed_values()
         failed, ran = [], 0
         for item in metric_preview.candidates(self):
             name = item['body'].get('name', '')
             ran += 1
             try:
-                done = self.check_execution({'name': name, 'parameters': {}, **({'example_index': 0} if item['kind'] == 'metric' else {})},
-                                            item['kind'])
+                done = self.check_item({'name': name, 'parameters': {}}, item, binding, refresh=False)
             except ValueError as exc:
                 done = {'status': 'held', 'errors': [str(exc)]}
             if done.get('status') == 'held' or done.get('error'):
                 failed.append({'kind': 'metric' if item['kind'] == 'metric' else 'saved query', 'name': name,
                                'reason': str(done.get('error') or (done.get('errors') or [''])[0])[:200]})
+        if ran:
+            progress.update_checks(self)
         compared = self.check_dashboard({})['dashboard_totals']
         for key, result in compared.items():
             if result['status'] == 'different':
@@ -537,21 +541,21 @@ class Project(ContextState):
         if not item:
             raise ProjectError('Select an authored ' + ('metric' if kind == 'metric' else 'saved query')
                                + ' by name. Saved: ' + metric_preview.id_hint(keys, kind) + '.')
+        return self.check_item(request, item, self.execution_binding())
+
+    def check_item(self, request, item, binding, refresh=True):
+        kind = item['kind']
+        definition = item['body'].get('definition')
+        on_warehouse = isinstance(definition, dict) and bool(binding) and binding['kind'] == 'warehouse' and \
+            str(definition.get('dialect') or '').lower() == str(binding.get('dialect') or '').lower()
+        if 'result' in request:
+            if binding and binding['kind'] in LOCAL:
+                raise ProjectError('On local data this helper runs it itself: send the request without "result".')
+            return self.record_warehouse_check(item, kind, request, binding if on_warehouse else None)
         checker = mine.check_query if kind == 'sql_query' else mine.check_metric
         errors, warnings = checker(item['body'])
         if errors:
             raise ProjectError('Correct the candidate schema errors before executing SQL: ' + '; '.join(map(str, errors[:3])) + '.')
-        definition = item['body']['definition']
-        binding = self.execution_binding()
-        on_warehouse = bool(binding) and binding['kind'] == 'warehouse' and \
-            definition['dialect'].lower() == str(binding.get('dialect') or '').lower()
-        if 'result' in request:
-            if not on_warehouse:
-                raise ProjectError('On local data this helper runs it itself: send the request without "result".'
-                                   if binding and binding['kind'] in LOCAL else
-                                   'Record a result only for the warehouse recorded in state, in its dialect'
-                                   + ('.' if binding else ': none is recorded yet. Record it with `PROJECT warehouse`.'))
-            return self.record_warehouse_check(item, kind, request, warnings)
         if on_warehouse:
             return self.warehouse_statement(item, kind, request, binding)
         if kind == 'metric':
@@ -570,12 +574,6 @@ class Project(ContextState):
         marker = '$' if binding['kind'] == 'duckdb' else ':'
         sql = ''.join(re.sub(r'\{\{\s*([A-Za-z_][A-Za-z_0-9]*)\s*\}\}', marker + r'\1', text)
                       if token_kind == 'code' else text for token_kind, text in mine.scan(source_sql))
-        path = self.context / 'candidate-checks.json'
-        checks = self.read(path) if path.exists() else {}
-        prior = checks.get(item['key'], {})
-        if prior.get('definition_hash') != item['definition_hash']:
-            prior = {}
-        samples = prior.get('samples', {})
         sample_id = digest({'example_index': index, 'parameters': request.get('parameters', {})}
                            if kind == 'metric' else request.get('parameters', {}))
         composition = None
@@ -613,28 +611,34 @@ class Project(ContextState):
         except local_data.ParameterError:
             raise   # a request naming other parameters ran nothing, so it holds nothing
         except local_data.DataError:
-            samples[sample_id] = {'status': 'failed'}
-            checks[item['key']] = {'definition_hash': item['definition_hash'], 'status': 'held',
-                                   'samples': samples,
-                                   'errors': ['SQL execution failed; review the selected parameters and source mapping.']}
-            self.write(path, checks)
-            progress.update_checks(self)
+            with self.store.lock():
+                path, checks, _, samples = self.recorded_checks(item)
+                samples[sample_id] = {'status': 'failed'}
+                checks[item['key']] = {'definition_hash': item['definition_hash'], 'status': 'held',
+                                       'samples': samples,
+                                       'errors': ['SQL execution failed; review the selected parameters and source mapping.']}
+                self.write(path, checks)
+            if refresh:
+                progress.update_checks(self)
             raise
-        samples[sample_id] = {'status': 'failed' if problem else 'executed',
-                              'query_id': result['query_id'], 'sql_hash': result['sql_hash'],
-                              **({'error': problem} if problem else {}), **({'reason': note} if note else {})}
-        errors = sample_errors(samples)
-        checks[item['key']] = {'definition_hash': item['definition_hash'],
-                               'status': 'held' if errors else 'example_executed' if kind == 'metric' else 'executed',
-                               'samples': samples, 'query_id': result['query_id'], 'sql_hash': result['sql_hash'],
-                               **({'composition': composition} if composition is not None else {}),
-                               **({'checked_value': query_value(result['rows'])} if kind == 'sql_query' and not errors else {}),
-                               'errors': errors,
-                               'coverage': 'authored_example_only' if kind == 'metric' else 'observed_parameter_samples',
-                               'warnings': warnings}
-        dashboard_totals.keep(prior, checks[item['key']])
-        self.write(path, checks)
-        progress.update_checks(self)
+        with self.store.lock():
+            path, checks, prior, samples = self.recorded_checks(item)
+            samples[sample_id] = {'status': 'failed' if problem else 'executed',
+                                  'query_id': result['query_id'], 'sql_hash': result['sql_hash'],
+                                  **({'error': problem} if problem else {}), **({'reason': note} if note else {})}
+            errors = sample_errors(samples)
+            checks[item['key']] = {'definition_hash': item['definition_hash'],
+                                   'status': 'held' if errors else 'example_executed' if kind == 'metric' else 'executed',
+                                   'samples': samples, 'query_id': result['query_id'], 'sql_hash': result['sql_hash'],
+                                   **({'composition': composition} if composition is not None else {}),
+                                   **({'checked_value': query_value(result['rows'])} if kind == 'sql_query' and not errors else {}),
+                                   'errors': errors,
+                                   'coverage': 'authored_example_only' if kind == 'metric' else 'observed_parameter_samples',
+                                   'warnings': warnings}
+            dashboard_totals.keep(prior, checks[item['key']])
+            self.write(path, checks)
+        if refresh:
+            progress.update_checks(self)
         if kind == 'metric' and errors:
             return {'status': 'held', 'passed': False, 'name': item['key'], 'errors': errors}
         if kind == 'metric':
@@ -647,11 +651,28 @@ class Project(ContextState):
                             'never give its rows as the metric\'s value.' % index}
         return result
 
+    def recorded_checks(self, item):
+        """The checks file as it is now, and this item's check and samples in it. Read and written under the lock."""
+        path = self.context / 'candidate-checks.json'
+        checks = self.read(path) if path.exists() else {}
+        prior = metric_preview.current_check(checks.get(item['key']), item['definition_hash'])
+        return path, checks, prior, prior.get('samples', {})
+
+    def issued_statement(self, item, request):
+        """Where the statement handed out for this item and these parameters is noted until its reply comes."""
+        return self.context / ('warehouse-check-%s.json' % digest([item['key'], request.get('parameters', {})]))
+
     def warehouse_statement(self, item, kind, request, binding):
         """The one statement a warehouse check runs: a saved query's SQL, or a metric's calculation composed from its
         card's formula, source and mandatory filters. The recorded read-only tool runs it; nothing is recorded yet."""
         sql, parameters = self.warehouse_inputs(item, kind, request)
         bound = retrieval.bind_plan(sql, parameters, binding)
+        path = self.issued_statement(item, request)
+        with self.store.lock():
+            if bound['mode'] == 'held':
+                path.unlink(missing_ok=True)
+            else:
+                self.write(path, {'definition_hash': item['definition_hash'], 'statement_hash': digest([bound, binding])})
         if bound['mode'] == 'held':
             # Nothing runs and nothing is recorded: the item stays untested, never run with a value pasted in by hand.
             return {'status': 'held', 'name': item['key'], 'binding_mode': 'held',
@@ -676,7 +697,7 @@ class Project(ContextState):
         available.update(request.get('parameters', {}))
         return sql, {k: available[k] for k in sorted(needed) if k in available}
 
-    def record_warehouse_check(self, item, kind, request, warnings):
+    def record_warehouse_check(self, item, kind, request, binding):
         """A warehouse check's verdict as the recorded read-only tool returned it, bound to the definition it checked."""
         result = request['result']
         rows, error = (result.get('rows'), result.get('error')) if isinstance(result, dict) else (None, None)
@@ -687,37 +708,44 @@ class Project(ContextState):
                     isinstance(r, list) and len(r) <= 100 and all(isinstance(v, plain) for v in r) for r in rows))):
             raise ProjectError('Give "result" as {"rows": [[...], ...]} (at most 1,000 rows of plain values) or '
                                '{"error": "<why it failed>"}.')
-        # A held statement had nothing safe to send, so a result for it can only come from SQL written by hand.
-        bound = retrieval.bind_plan(*self.warehouse_inputs(item, kind, request), self.execution_binding())
-        if bound['mode'] == 'held':
-            raise ProjectError('This statement is held, so there is no result to record: %s' % bound['reason'])
-        problem, note = (metric_result_problem(rows, item['body']['definition'], result_reference(request, result))
-                         if kind == 'metric' and not error else (None, None))
-        reason = 'SQL execution failed on the warehouse: ' + ' '.join(error.split())[:200] if error else problem
-        path = self.context / 'candidate-checks.json'
-        checks = self.read(path) if path.exists() else {}
-        prior = checks.get(item['key'], {})
-        if prior.get('definition_hash') != item['definition_hash']:
-            prior = {}
-        samples = prior.get('samples', {})
-        samples[digest(request.get('parameters', {}))] = {
-            'status': 'failed' if reason else 'executed', **({'error': reason} if reason else {}),
-            **({'reason': note} if note else {}),
-        }
-        errors = sample_errors(samples)
-        checks[item['key']] = {
-            'definition_hash': item['definition_hash'], 'status': 'held' if errors else 'executed',
-            'samples': samples, 'executor': 'warehouse_tool',
-            **({'composition': {'status': 'executed', 'rows': rows[:20], 'coverage': 'formula_source_mandatory_filters'}}
-               if kind == 'metric' and not error else {}),
-            **({'checked_value': query_value(rows)} if kind == 'sql_query' and not errors else {}),
-            'errors': errors,
-            'coverage': 'warehouse_tool_result', 'warnings': warnings,
-            **({'binding': 'typed_literal'} if bound['mode'] == 'typed_literal' else {})}
-        dashboard_totals.keep(prior, checks[item['key']])
-        self.write(path, checks)
-        progress.update_checks(self)
-        return {'status': 'recorded', 'name': item['key'], 'passed': not errors, **({'reason': note} if note else {})}
+        pending = self.issued_statement(item, request)
+        retry = 'Run this command again without "result".'
+        with self.store.lock():
+            if not pending.is_file():
+                raise ProjectError('No statement was asked for this item with these parameters. ' + retry)
+            issued = self.read(pending)
+            if issued['definition_hash'] != item['definition_hash']:
+                raise ProjectError('The definition changed after the query ran. ' + retry)
+            bound = retrieval.bind_plan(*self.warehouse_inputs(item, kind, request), binding) if binding else {}
+            if not bound or bound['mode'] == 'held' or issued['statement_hash'] != digest([bound, binding]):
+                raise ProjectError('The bound statement or its inputs changed after the query ran. ' + retry)
+            checker = mine.check_query if kind == 'sql_query' else mine.check_metric
+            errors, warnings = checker(item['body'])
+            if errors:
+                raise ProjectError('Correct the candidate schema errors before executing SQL: ' + '; '.join(map(str, errors[:3])) + '.')
+            problem, note = (metric_result_problem(rows, item['body']['definition'], result_reference(request, result))
+                             if kind == 'metric' and not error else (None, None))
+            reason = 'SQL execution failed on the warehouse: ' + ' '.join(error.split())[:200] if error else problem
+            path, checks, prior, samples = self.recorded_checks(item)
+            samples[digest(request.get('parameters', {}))] = {
+                'status': 'failed' if reason else 'executed', **({'error': reason} if reason else {}),
+                **({'reason': note} if note else {}),
+            }
+            errors = sample_errors(samples)
+            checks[item['key']] = {
+                'definition_hash': item['definition_hash'], 'status': 'held' if errors else 'executed',
+                'samples': samples, 'executor': 'warehouse_tool',
+                **({'composition': {'status': 'executed', 'rows': rows[:20], 'coverage': 'formula_source_mandatory_filters'}}
+                   if kind == 'metric' and not error else {}),
+                **({'checked_value': query_value(rows)} if kind == 'sql_query' and not errors else {}),
+                'errors': errors,
+                'coverage': 'warehouse_tool_result', 'warnings': warnings,
+                **({'binding': 'typed_literal'} if bound['mode'] == 'typed_literal' else {})}
+            dashboard_totals.keep(prior, checks[item['key']])
+            self.write(path, checks)
+            pending.unlink()
+            progress.update_checks(self)
+            return {'status': 'recorded', 'name': item['key'], 'passed': not errors, **({'reason': note} if note else {})}
 
     def history(self, pulled=None):
         """Capture and privacy-filter the past queries: the survey's exports, or `pulled`, a query log the host's
@@ -890,8 +918,8 @@ class Project(ContextState):
         or changed (a walkthrough re-ran all 215 items one by one, 2026-11-23)."""
         self.apply_reviewed_values()
         items = metric_preview.candidates(self)
-        ran = ('executed', 'example_executed', 'released')
-        due = [{'kind': i['kind'], 'name': i['key'].split(':', 1)[1]} for i in items if i['status'] not in ran]
+        ran = ('executed', 'example_executed')
+        due = [{'kind': i['kind'], 'name': i['key'].split(':', 1)[1]} for i in items if i['check'].get('status') not in ran]
         parts = max(1, min(int(parts), 8, len(due) or 1))
         shares = [due[k::parts] for k in range(parts)]
         return {'status': 'ok', 'due': len(due), 'already_ran': len(items) - len(due),
@@ -1693,7 +1721,7 @@ def main():
                 payload = project.read(safe_path(args.request))
             result = project.publication(payload)
             result = {**_saved_card(project.root, payload), **result}
-        elif args.command in ('execute', 'answer', 'built-answer'):
+        elif args.command in ('execute', 'answer', 'built-answer', 'check-query', 'check-metric'):
             # A saved query's answer draws its card as a query's does: `answer` alone drew none (2026-11-26).
             # `-` reads the request from stdin, so no request file is written: one in /tmp (a symlink on macOS) was
             # refused at every demo's answer step (scenario runs, 2026-12-02).
@@ -1705,9 +1733,10 @@ def main():
             else:
                 request = project.read(safe_path(args.request))
             result = getattr(project, args.command.replace('-', '_'))(request)
-            if args.command != 'built-answer':
-                result = _with_answer_card(project.root, request, result)
-            _keep_rows(project.root, args.command, result)
+            if args.command in ('execute', 'answer', 'built-answer'):
+                if args.command != 'built-answer':
+                    result = _with_answer_card(project.root, request, result)
+                _keep_rows(project.root, args.command, result)
         elif args.command == 'check-dashboard':
             if str(args.request) == '-':
                 raw = sys.stdin.read(4_000_001)

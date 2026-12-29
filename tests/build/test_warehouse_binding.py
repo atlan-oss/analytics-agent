@@ -1,10 +1,13 @@
 """A statement's inputs reach the warehouse one way for checks and answers alike: bound apart from the SQL when the
 tool can, written in as a checked literal when it takes finished SQL only, or held. Synthetic inputs only."""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import unittest
+from unittest.mock import patch
 
 import test_local_project as fixtures
-from project import ProjectError
+from project import Project, ProjectError
 import retrieval
 
 SCRIPTS, readbacks = fixtures.SCRIPTS, fixtures.readbacks
@@ -146,6 +149,76 @@ class Checks(unittest.TestCase):
         self.assertEqual((handed['status'], handed['binding_mode']), ('run_on_warehouse', 'native'))
         self.assertIn(':account', handed['sql'])
         self.assertEqual(handed['parameters'], {'account': 'ACCT-0001'})
+
+    def test_a_reply_needs_a_statement_that_has_not_already_been_recorded(self):
+        self.seed(ONLY_SQL)
+        request = {'name': 'work-total', 'parameters': {'account': 'first'}}
+        reply = {'result': {'rows': [[34.75]]}}
+        with self.assertRaisesRegex(ProjectError, 'No statement.*without.*result'):
+            self.run.check_query({**request, **reply})
+        self.run.check_query(request)
+        self.assertTrue(self.run.check_query({**request, **reply})['passed'])
+        with self.assertRaisesRegex(ProjectError, 'No statement'):
+            self.run.check_query({**request, **reply})
+
+    def test_a_reply_needs_the_current_definition_and_bound_parameters(self):
+        self.seed(ONLY_SQL)
+        request = {'name': 'work-total', 'parameters': {'account': 'first'}}
+        reply = {'result': {'rows': [[34.75]]}}
+        self.run.check_query(request)
+        path = self.run.context / 'queries.json'
+        bodies = self.run.read(path)
+        bodies[0]['definition']['sql'] = bodies[0]['definition']['sql'].replace('SUM(cost)', 'SUM(cost) * 2')
+        self.run.write(path, bodies)
+        with self.assertRaisesRegex(ProjectError, 'definition changed.*without.*result'):
+            self.run.check_query({**request, **reply})
+        self.assertEqual(self.checks(), {})
+        self.assertIn('SUM(cost) * 2', self.run.check_query(request)['sql'])
+        with self.assertRaisesRegex(ProjectError, 'No statement.*these parameters.*without.*result'):
+            self.run.check_query({**request, 'parameters': {'account': 'second'}, **reply})
+        self.assertTrue(self.run.check_query({**request, **reply})['passed'])
+
+    def test_two_helpers_keep_both_warehouse_checks(self):
+        self.seed(ONLY_SQL)
+        path = self.run.context / 'queries.json'
+        query, = self.run.read(path)
+        self.run.write(path, [query, {**query, 'name': 'work-other'}])
+        first = {'name': 'work-total', 'parameters': {'account': 'first'}}
+        other = {'name': 'work-other', 'parameters': {'account': 'second'}}
+        second = Project(self.run.root)
+        self.run.check_query(first)
+        second.check_query(other)
+        ready, finished = Event(), Event()
+        write = self.run.write
+
+        def delay(path, value):
+            if path.name == 'candidate-checks.json':
+                ready.set()
+                finished.wait(0.3)
+            write(path, value)
+
+        def record_second():
+            try:
+                return second.check_query({**other, 'result': {'rows': [[2]]}})
+            finally:
+                finished.set()
+
+        with patch.object(self.run, 'write', side_effect=delay), ThreadPoolExecutor(2) as pool:
+            one = pool.submit(self.run.check_query, {**first, 'result': {'rows': [[1]]}})
+            self.assertTrue(ready.wait(2))
+            two = pool.submit(record_second)
+            self.assertTrue(one.result(timeout=3)['passed'])
+            self.assertTrue(two.result(timeout=3)['passed'])
+        self.assertEqual(set(self.checks()), {'sql_query:work-total', 'sql_query:work-other'})
+
+    def test_one_query_can_be_checked_with_two_parameters_at_once(self):
+        self.seed(ONLY_SQL)
+        samples = [{'name': 'work-total', 'parameters': {'account': name}} for name in ('first', 'second')]
+        for sample in samples:
+            self.run.check_query(sample)
+        for sample in samples:
+            self.assertTrue(self.run.check_query({**sample, 'result': {'rows': [[1]]}})['passed'])
+        self.assertEqual(len(self.checks()['sql_query:work-total']['samples']), 2)
 
 
 class Record(unittest.TestCase):

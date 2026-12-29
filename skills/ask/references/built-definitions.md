@@ -2,10 +2,14 @@
 
 Run `ASK definitions find "<measure>"` from the project folder before asking for a source the build already uses.
 It reads builds kept here or saved to Atlan Trident, including runs kept by the earlier plugin.
-Look at what each result counts. Choose the newest matching build whose check passed and name it in the answer.
+Look at what each result counts. Choose the newest matching build whose check passed, before one that has not run, and name it in the answer.
 When a kept rule and a built definition, or two builds, measure the same thing with different rules, explain the
-difference and ask which counts. If a matching definition was held back, failed or has no current check, say
-why. Ask before using another rule for that measure. A correction needs a fresh check before it can answer.
+difference and ask which counts. If a matching definition was held back or failed, say why.
+Ask before using another rule for that measure. A correction needs a fresh check before it can answer.
+
+For `not run`, run `next.argv` with `next.input` as JSON on stdin. On a warehouse, run the returned statement
+through the recorded tool and send its result back as directed. Search again. If the check passed, answer from
+the definition and say you tested it just now. If it still cannot answer, say why.
 
 For a passing definition, run the exact `next.argv` command with `next.input` as JSON on stdin. Supply any named parameter values separately in `parameters`. For a changed window or breakdown, keep the formula, joins, grain and mandatory filters.
 Use the same run's read-only `PROJECT execute -` locally or `PROJECT warehouse-sql -` for the warehouse.

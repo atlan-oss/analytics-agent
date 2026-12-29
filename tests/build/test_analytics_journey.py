@@ -1,12 +1,15 @@
 """Native-chat controls across restarts and a complete local first-answer rehearsal."""
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
+from unittest.mock import patch
 
 import test_analytics_experience as fixtures
 from project import Project
@@ -25,6 +28,32 @@ class ConversationChoices(unittest.TestCase):
         self.fixture.write('run.json', state)
         self.run = Project(self.fixture.run.root)
 
+    def test_two_chats_keep_both_choices(self):
+        ready, finished = Event(), Event()
+        other = Project(self.run.root)
+        write = self.run.write
+
+        def delay(path, value):
+            if path.name == 'interaction.json':
+                ready.set()
+                finished.wait(0.3)
+            write(path, value)
+
+        def record_history():
+            try:
+                other.journey('history', answer='skip')
+            finally:
+                finished.set()
+
+        with patch.object(self.run, 'write', side_effect=delay), ThreadPoolExecutor(2) as pool:
+            checks = pool.submit(self.run.journey, 'checks', answer='skip')
+            self.assertTrue(ready.wait(2))
+            history = pool.submit(record_history)
+            checks.result(timeout=3)
+            history.result(timeout=3)
+        saved = self.run.read(self.run.root / 'interaction.json')
+        self.assertEqual((saved.get('checks'), saved.get('history')), ('skip', 'skip'))
+
     def test_selection_pause_details_keep_local_and_resume_survive_restart(self):
         before = self.fixture.files()
         self.run.journey('select', 'metric-source')
@@ -40,7 +69,7 @@ class ConversationChoices(unittest.TestCase):
         self.assertEqual(restarted.journey()['continuation']['action'], 'build')
         self.assertEqual(restarted.experience(format='json')['focus'], 'metric:shipped-units')
         after = self.fixture.files()
-        self.assertEqual(set(after) - set(before), {'interaction.json'})
+        self.assertEqual(set(after) - set(before), {'.lock', 'interaction.json'})
         self.assertEqual({k: after[k] for k in before}, before)
 
     def test_a_pause_says_where_the_work_is_and_how_to_pick_it_up(self):

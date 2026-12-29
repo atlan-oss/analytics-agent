@@ -37,6 +37,9 @@ class PublicationFixture(unittest.TestCase):
         self.links = [link('sql_query', 'paid-order-count', 'order-amount')] if count == 1 else []
         for name, value in (('metrics', self.metrics), ('queries', self.queries), ('links', self.links), ('existing', [])):
             (self.ctx / (name + '.json')).write_text(json.dumps(value))
+        (self.ctx / 'candidate-checks.json').write_text(json.dumps({
+            'metric:' + body['name']: {'status': 'executed', 'definition_hash': context_contracts.definition_hash(body)}
+            for body in self.metrics}))
         (self.run / 'run.json').write_text(json.dumps({'version': 2, 'entrypoint': 'project', 'sources': [], 'source_root': str(self.root)}))
         context_contracts.cmd_check(SimpleNamespace(dir=str(self.ctx)))
         self.metrics = json.loads((self.ctx / 'metrics.json').read_text())
@@ -71,6 +74,11 @@ class NativePublicationTest(unittest.TestCase):
         self.manifest = native.manifest_data(self.path, self.run, self.workspace)
         self.directory = Path(self.manifest['record_dir'])
         self.directory.mkdir(parents=True, exist_ok=True)
+
+    def test_an_older_approved_plan_cannot_send_an_untested_metric(self):
+        (self.fixture.ctx / 'candidate-checks.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'current metric before publishing'):
+            batches.checked_documents(self.fixture.ctx)
 
     def test_records_and_resumes_more_than_150_writes_and_reads(self):
         self.fixture.configure(150)

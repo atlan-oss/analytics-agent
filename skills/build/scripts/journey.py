@@ -170,7 +170,6 @@ def advance(run, action='status', focus=None, host=None, server=None, answer=Non
         raise JourneyError('Choose a supported conversation action.')
     run.current()
     path = run.root / 'interaction.json'
-    saved = validate(run.read(path)) if path.exists() else {'version': 1, 'mode': 'active', 'focus': None}
     if focus is not None and action != 'select':
         raise JourneyError('Use select to change the focused definition.')
     if answer is not None and action not in ANSWERED:
@@ -187,8 +186,45 @@ def advance(run, action='status', focus=None, host=None, server=None, answer=Non
             raise JourneyError('No saved definition has the id ' + repr(focus) + '. Select one by its saved id, such as '
                               'metric:<name>. Saved: ' + metric_preview.id_hint(i['id'] for i in model['items'])
                               + '. The selection is unchanged.')
-        saved['focus'] = model['sample']['id']
-        saved['definition_hash'] = model['sample'].get('definition_hash')
+        selection = model['sample']
+    else:
+        selection = None
+    if action in ('status', 'details'):
+        if path.exists():
+            validate(run.read(path))
+    else:
+        with run.store.lock():
+            saved = validate(run.read(path)) if path.exists() else {'version': 1, 'mode': 'active', 'focus': None}
+            record_choice(saved, action, selection, answer, waits)
+            run.write(path, saved)
+        if action in ('resume', 'keep-local'):
+            progress_path = run.root / 'progress.json'
+            checkpoint = run.read(progress_path) if progress_path.exists() else {}
+            if action == 'resume' and checkpoint.get('status') in ('canceled', 'waiting-for-user'):
+                import progress
+                progress.update(run, checkpoint['stage'], 'running', 'resume')
+            # Keeping the work here answers the save question, asked once the checked sample was shown.
+            elif action == 'keep-local' and checkpoint.get('stage') == 'check' and checkpoint.get('status') in (
+                    'complete', 'complete-with-held-items'):
+                import progress
+                progress.update(run, 'preview', checkpoint['status'])
+        if action == 'dashboard' and saved.get('dashboard_result', 'built') == 'built':
+            import usage_events
+            usage_events.dashboard_made(run)
+    model = experience.snapshot(run, host=host, server=server)
+    # A step the person just saw happen gets no summary back: the joint run of 2026-11-25 passed the whole run on after
+    # an answer, as three sections nobody asked for.
+    chat = {} if action in SEEN else {'chat': experience.render_chat(model, detail=action == 'details')}
+    return {'status': 'ok', **chat,
+            'interaction': model['interaction'], 'continuation': model['continuation'],
+            'checklist': model['checklist'],
+            'remote_writes': False, 'executed': False}
+
+
+def record_choice(saved, action, selection, answer, waits):
+    if action == 'select':
+        saved['focus'] = selection['id']
+        saved['definition_hash'] = selection.get('definition_hash')
         saved['intent_focus_required'] = False
     elif action in ('domain', 'purpose'):
         if not isinstance(answer, str) or not answer.strip() or len(answer) > 1000:
@@ -258,30 +294,6 @@ def advance(run, action='status', focus=None, host=None, server=None, answer=Non
             saved['asked_result'] = answer
         saved[action] = True
     elif action in ('pause', 'keep-local', 'resume'):
+        if action == 'keep-local' or saved['mode'] == 'local':
+            saved['kept_local'] = True
         saved['mode'] = {'pause': 'paused', 'keep-local': 'local', 'resume': 'active'}[action]
-        if action == 'resume':
-            progress_path = run.root / 'progress.json'
-            checkpoint = run.read(progress_path) if progress_path.exists() else {}
-            if checkpoint.get('status') in ('canceled', 'waiting-for-user'):
-                import progress
-                progress.update(run, checkpoint['stage'], 'running', 'resume')
-        if action == 'keep-local':
-            # Keeping the work here answers the save question, asked once the checked sample was shown.
-            progress_path = run.root / 'progress.json'
-            checkpoint = run.read(progress_path) if progress_path.exists() else {}
-            if checkpoint.get('stage') == 'check' and checkpoint.get('status') in ('complete', 'complete-with-held-items'):
-                import progress
-                progress.update(run, 'preview', checkpoint['status'])
-    if action not in ('status', 'details'):
-        run.write(path, saved)
-        if action == 'dashboard' and saved.get('dashboard_result', 'built') == 'built':
-            import usage_events
-            usage_events.dashboard_made(run)
-    model = experience.snapshot(run, host=host, server=server)
-    # A step the person just saw happen gets no summary back: the joint run of 2026-11-25 passed the whole run on after
-    # an answer, as three sections nobody asked for.
-    chat = {} if action in SEEN else {'chat': experience.render_chat(model, detail=action == 'details')}
-    return {'status': 'ok', **chat,
-            'interaction': model['interaction'], 'continuation': model['continuation'],
-            'checklist': model['checklist'],
-            'remote_writes': False, 'executed': False}

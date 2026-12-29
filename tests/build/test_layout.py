@@ -70,6 +70,23 @@ class OneFolder(unittest.TestCase):
         self.assertTrue((self.project / '.atlan-metrics/evals').is_dir())
         self.assertEqual([p.name for p in (self.project / '.atlan-analytics/evals').iterdir()], ['sets'])
 
+    def test_moving_a_run_rewrites_only_references_to_moved_entries(self):
+        old = self.project / '.atlan-metrics'
+        new = self.project / '.atlan-analytics'
+        for folder, text in ((old / 'data', 'moved'), (old / 'data_copy', 'kept'), (new / 'data_copy', 'other')):
+            folder.mkdir(parents=True)
+            (folder / 'source.txt').write_text(text)
+        run = old / 'run'
+        run.mkdir()
+        (run / 'run.json').write_text(json.dumps([str(old / name) for name in
+            ('data', 'data/source.txt', 'data_copy/source.txt', 'data_extra/source.txt')]))
+        layout.adopt(self.project)
+        moved, source, kept, missing = map(Path, json.loads((new / 'run/run.json').read_text()))
+        self.assertEqual(moved, new / 'data')
+        self.assertEqual(source.read_text(), 'moved')
+        self.assertEqual(kept.read_text(), 'kept')
+        self.assertEqual(missing, old / 'data_extra/source.txt')
+
     def test_reading_never_moves_and_a_command_moves_once(self):
         self.earlier()
         # The side page reads every second: it finds the earlier run where it is, and moves nothing.

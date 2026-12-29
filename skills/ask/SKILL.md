@@ -74,7 +74,7 @@ Stop at the first of these that measures what was asked. A shared word is not a 
 orders is not revenue.
 
 1. **A rule the person gave**, in the question or earlier in this conversation.
-2. **A kept rule or checked build in this project**: `ASK definitions find "<measure>"`.
+2. **A kept rule or a build in this project**: `ASK definitions find "<measure>"`.
    For a build, follow [built definitions](references/built-definitions.md). If two definitions measure the
    same thing differently, say how and ask which counts. Change only the window and breakdown.
    Name the definition in the answer, and read its SQL first: if it calls a function that does more than calculate, don't run it, and say so. If a table, column

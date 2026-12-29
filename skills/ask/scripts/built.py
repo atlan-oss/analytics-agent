@@ -53,7 +53,7 @@ def definitions(project, only_reads):
                 continue
             interaction = read(run / "interaction.json", dict)
             receipt = record.get("publication")
-            local = interaction.get("mode") == "local"
+            local = interaction.get("kept_local") is True or interaction.get("mode") == "local"
             if local or (isinstance(receipt, dict) and receipt.get("workspace_id") and receipt.get("artifacts")):
                 saved = {(a.get("kind"), a.get("name"), a.get("definition_hash"))
                          for a in (receipt or {}).get("artifacts", []) if isinstance(a, dict)}
@@ -87,11 +87,12 @@ def definitions(project, only_reads):
                         "meaning": entry.get("description") or definition.get("question") or name}
                 issue = held.pop(name, None)
                 if not isinstance(check, dict) or check.get("definition_hash") != digest:
-                    issue = issue or "This version has no recorded check."
-                elif (check.get("status") not in PASSED or check.get("errors")
+                    check = {}
+                untested = not check or check.get("status") == "schema_checked" and not check.get("errors")
+                if not untested and (check.get("status") not in PASSED or check.get("errors")
                       or (check.get("composition") or {}).get("status", "executed") != "executed"):
                     issue = issue or "; ".join(map(str, check.get("errors") or [])) or "The check did not pass."
-                elif not local and (kind, name, digest) not in saved:
+                if not local and (kind, name, digest) not in saved:
                     issue = issue or "This checked definition was not saved in this build's Trident workspace."
                 if definition.get("review_status") == "rejected":
                     issue = issue or "The saved query was rejected in review."
@@ -101,6 +102,11 @@ def definitions(project, only_reads):
                     item["sql"] = sql
                 if issue:
                     yield {**item, "check": "held", "reason": issue}
+                elif untested:
+                    command = "check-metric" if kind == "metric" else "check-query"
+                    yield {**item, "check": "not run", "next": {
+                        "argv": [sys.executable, str(PROJECT), "--run-dir", str(run), command, "-"],
+                        "input": {"name": name, **({"example_index": 0} if kind == "metric" and definition.get("examples") else {})}}}
                 else:
                     yield {**item, "check": "passed", "next": {
                         "argv": [sys.executable, str(PROJECT), "--run-dir", str(run), "built-answer", "-"],

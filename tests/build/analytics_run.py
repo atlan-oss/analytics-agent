@@ -9,6 +9,7 @@ person picked to build from when it differs from what exists; `failing` checks f
 """
 import json
 from pathlib import Path
+import sys
 
 import tests
 
@@ -20,6 +21,20 @@ DEMO = ROOT / 'skills/demo'
 def _write(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body if isinstance(body, str) else json.dumps(body), encoding='utf-8')
+
+
+def write_checks(run, checks):
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    from context_state import digest
+    bodies = [('metric', m) for m in json.loads((run / 'context' / 'metrics.json').read_text())] + \
+             [('sql_query', q) for q in json.loads((run / 'context' / 'queries.json').read_text())]
+    for kind, body in bodies:
+        key = kind + ':' + body['name']
+        if key in checks:
+            checks[key]['definition_hash'] = digest(body['definition'])
+    _write(run / 'context' / 'candidate-checks.json', checks)
+    return bodies
 
 
 def make_run(root, dashboard=True, history=True, saved=True, local=False, demo=False, answered=True, engine='engine', history_format='jsonl',
@@ -111,16 +126,12 @@ def make_run(root, dashboard=True, history=True, saved=True, local=False, demo=F
               'sql_query:q-margin': {'status': 'executed'}, 'sql_query:q-jobs': {'status': 'executed'}}
     for key in list(checks)[::-1][:failing]:
         checks[key] = {'status': 'failed', 'errors': ['The table no longer holds that period.']}
-    _write(run / 'context' / 'candidate-checks.json', checks)
+    bodies = write_checks(run, checks)
     if saved and not local:
         _write(run / 'context' / 'plan.json', {'counts': {'metrics': {'create': 2}, 'queries': {'create': 2}, 'links': 3}, 'links': [{}] * 3})
         meta = json.loads((run / 'run.json').read_text())
         # The receipt `PROJECT publication` writes: each item read back by its exact definition, in a workspace.
-        import sys
-        sys.path.insert(0, str(SCRIPTS))
         from context_state import digest
-        bodies = [('metric', m) for m in json.loads((run / 'context' / 'metrics.json').read_text())] + \
-                 [('sql_query', q) for q in json.loads((run / 'context' / 'queries.json').read_text())]
         meta['publication'] = {'workspace_id': 'w1', 'artifacts': [
             {'id': 'a%d' % i, 'kind': kind, 'name': body['name'], 'release_id': 'r%d' % i, 'version_id': 'v%d' % i,
              'channel': 'latest', 'definition_hash': digest(body['definition']), 'version': 1, 'version_label': '0.1.0'}

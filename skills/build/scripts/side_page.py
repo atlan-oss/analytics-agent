@@ -148,9 +148,8 @@ def _query_profile(vid, known, said, built_on, description=None, sql=None, table
 
 def _verdicts(f):
     """Each checked item's state by name: 'checked', 'look' (ran and did not pass), or None while it waits."""
-    checks = f.file('context', 'candidate-checks.json')
     out = {}
-    for key, entry in checks.items():
+    for key, entry in f.current_checks.items():
         if isinstance(entry, dict) and entry.get('status') != 'schema_checked':
             comp = entry.get('composition') if isinstance(entry.get('composition'), dict) else {}
             ok = (not entry.get('errors') and entry.get('status') in ('executed', 'example_executed')
@@ -158,7 +157,7 @@ def _verdicts(f):
             out[key] = {'ok': ok, 'dashboard_total': entry.get('dashboard_total') or {},
                         'rows': comp.get('rows') if isinstance(comp.get('rows'), list) else [],
                         'why': _cut((entry.get('errors') or [''])[0], 200)}
-    return out, bool(checks)
+    return out, bool(f.file('context', 'candidate-checks.json'))
 
 
 BATCHED = ('m2', 'x1', 'x2', 'x3')  # the describe, propose, merge and card steps save their answers in numbered batches

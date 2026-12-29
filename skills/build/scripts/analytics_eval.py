@@ -163,6 +163,8 @@ def norm(v, sig: int = SIG):
         return v.hex()
     s = str(v).strip()
     if _INT.match(s):  # an integer literal stays exact however long: a count, an id
+        if re.match(r"^[+-]?0\d", s):
+            return s
         return _whole(int(s))
     if _NUM.match(s):
         return _num(float(s), sig)

@@ -50,6 +50,14 @@ def checked_documents(root):
     holds = enforce_context(root, documents['metrics'], documents['queries'], documents['links'])
     if holds is not None:
         documents['publication_holds'] = holds
+    state = context_contracts.load_json(root.parent / 'run.json', {})
+    if isinstance(state, dict) and state.get('entrypoint') == 'project':
+        writes = {row['source_id'] for row in documents['plan']['metrics']
+                  if row.get('ok') and row.get('action') in ('create', 'revise')}
+        checks = context_contracts.load_json(root / 'candidate-checks.json', {})
+        if any(body['source_id'] in writes and not context_contracts.metric_executed(body, checks)
+               for body in documents['metrics']):
+            raise ValueError('Run the current metric before publishing it, then run CONTEXT check again.')
     return documents
 
 

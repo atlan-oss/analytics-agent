@@ -398,6 +398,7 @@ class SavedQueryRoutes(unittest.TestCase):
         write(self.run.context / 'queries.json', [self.query])
         self.run.bind_warehouse('snowflake', 'example_read_query')
         name = self.query['name']
+        self.run.check_query({'name': name})
         self.run.check_query({'name': name, 'result': {'rows': [[35]]}})
         plan = metrics.edit_metric(self.run, self.change)
         self.assertEqual((plan['status'], plan['sql']), ('run_on_warehouse', self.change['changes'][0]['value']))

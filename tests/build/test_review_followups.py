@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from analytics_run import SCRIPTS, make_run, stop_pages
+from analytics_run import SCRIPTS, make_run, stop_pages, write_checks
 
 sys.path.insert(0, str(SCRIPTS))
 import run_facts  # noqa: E402
@@ -45,10 +45,10 @@ class Figures(unittest.TestCase):
         run = make_run(self.root)
         checks = json.loads((run / 'context' / 'candidate-checks.json').read_text())
         checks['metric:Gross Margin']['composition']['rows'] = [['118681']]
-        write(run / 'context' / 'candidate-checks.json', checks)
         metrics = json.loads((run / 'context' / 'metrics.json').read_text())
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         write(run / 'context' / 'metrics.json', metrics)
+        write_checks(run, checks)
         bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [['118681.0']]}
         write(run / 'engine' / 'verified_queries.bi.json', bi)

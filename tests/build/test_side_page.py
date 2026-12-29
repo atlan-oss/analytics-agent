@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analytics_run import SCRIPTS, at, facts, make_run, stop_pages
+from analytics_run import SCRIPTS, at, facts, make_run, stop_pages, write_checks
 
 sys.path.insert(0, str(SCRIPTS))
 import questions
@@ -265,6 +265,7 @@ class Page(unittest.TestCase):
         metrics = json.loads((run / 'context' / 'metrics.json').read_text())
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         (run / 'context' / 'metrics.json').write_text(json.dumps(metrics), encoding='utf-8')
+        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text()))
         bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text())
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [['118681.0']]}
         (run / 'engine' / 'verified_queries.bi.json').write_text(json.dumps(bi), encoding='utf-8')
@@ -543,7 +544,7 @@ class Questions(unittest.TestCase):
         entries = json.loads(checks.read_text(encoding='utf-8'))
         entries['sql_query:q-margin'] = {'status': 'executed', 'errors': [], 'composition': {'status': 'executed', 'rows': [[118681.0]]}}
         entries['sql_query:q-jobs'] = {'status': 'executed', 'errors': [], 'composition': {'status': 'executed', 'rows': [[1], [2], [3]]}}
-        checks.write_text(json.dumps(entries), encoding='utf-8')
+        write_checks(run, entries)
         at(run, 'preview')
         made = side_page.snapshot(run)
         margin = next(q for q in made['queries'] if q.get('id') == 'bi-q1')
@@ -721,6 +722,7 @@ class Questions(unittest.TestCase):
         metrics = json.loads((run / 'context' / 'metrics.json').read_text(encoding='utf-8'))
         metrics[0]['definition']['provenance']['derived_from'] = ['bi-q1', 'h-1']
         (run / 'context' / 'metrics.json').write_text(json.dumps(metrics), encoding='utf-8')
+        write_checks(run, json.loads((run / 'context' / 'candidate-checks.json').read_text()))
         bi = json.loads((run / 'engine' / 'verified_queries.bi.json').read_text(encoding='utf-8'))
         bi['objects'][0]['witness'] = {'result': 'pass', 'rows': 1, 'columns': ['gross_margin'], 'sample': [[figure]]}
         (run / 'engine' / 'verified_queries.bi.json').write_text(json.dumps(bi), encoding='utf-8')

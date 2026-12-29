@@ -107,8 +107,10 @@ def _host_path() -> str:
     if _HOST_PATH in os.environ:
         return os.environ[_HOST_PATH]
     paths = os.get_exec_path()
-    if os.environ.get("UV_RUN_RECURSION_DEPTH") and paths and Path(paths[0]) == Path(sys.executable).parent:
-        paths = paths[1:]
+    if os.environ.get("UV_RUN_RECURSION_DEPTH") and paths:
+        own = Path(sys.executable)   # by its file: Homebrew's Python calls itself by another folder than the one uv adds
+        if any(os.path.realpath(Path(paths[0]) / name) == os.path.realpath(own) for name in (own.name, "python3")):
+            paths = paths[1:]
     return os.pathsep.join(paths)
 
 
@@ -131,7 +133,7 @@ def installed_python() -> str:
         raise ValueError(_UV_HELP)
     try:
         result = subprocess.run(
-            [str(Path(uv).absolute()), "python", "find", "--system", "--no-project", "--no-config",
+            [str(Path(uv).absolute()), "python", "find", "--system", "--no-project", "--no-config", "--no-cache",   # a sandbox may keep it from writing there
              "--offline", "--no-python-downloads", ">=3.11,<3.14"],
             cwd=ROOT, env=environment(), stdin=subprocess.DEVNULL, capture_output=True,
             timeout=10,
@@ -265,6 +267,8 @@ def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
                              f"To repair the cache, run uv cache clean {packages}. {words.SETUP_ACTION}")
         code = failure_code(result.stderr)
         if code == "runtime_network":
+            if online and "CODEX_SANDBOX_NETWORK_DISABLED" in os.environ:
+                raise ValueError(SANDBOX_HELP)
             if online:
                 raise ValueError(f"Setup could not fetch a package from {package_sources()}. "
                                  f"Check network access. {words.SETUP_ACTION}")
@@ -432,8 +436,18 @@ def restore_cwd() -> None:
         os.chdir(directory)
 
 
+SANDBOX_HELP = (
+    f"The app's sandbox keeps {words.NAME}'s tools from starting: it blocks the folder where their packages are, or the network. "
+    "Ask the person whether this one command may run outside the sandbox. On a yes, run the same command again that way. Change no setting."
+)
+
 FAILURES = {
     "runtime_python": PYTHON_HELP,
+    "runtime_sandbox": SANDBOX_HELP,
+    "runtime_no_access": (
+        "uv can't write to the folder where it keeps packages. If your app runs commands in a sandbox, ask the person whether this one "
+        "command may run outside it, and run the same command again that way. Otherwise check who owns that folder."
+    ),
     "runtime_start_failed": (
         f"{words.NAME} could not start its locked tools. {words.START_ACTION}"
     ),
@@ -450,13 +464,25 @@ FAILURES = {
 }
 
 
+def in_sandbox(detail="") -> bool:
+    """Codex says so. On a Mac, uv's own words show any other: outside a sandbox it finds the network settings, and gets other refusals."""
+    return (any(name in os.environ for name in ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"))
+            or "operation not permitted" in detail or "system-configuration" in detail and "null object" in detail)
+
+
 def failure_code(stderr: str | bytes | None = None) -> str:
     """Classify known uv diagnostics before returning any user-facing text."""
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf-8", errors="replace")
     detail = (stderr or "").lower()
-    if "panicked at" in detail and ("tokio executor failed" in detail or "uv/src/" in detail.replace("\\", "/")):
+    crashed = "panicked at" in detail and ("tokio executor failed" in detail or "uv/src/" in detail.replace("\\", "/"))
+    refused = any(marker in detail for marker in ("operation not permitted", "permission denied", "read-only file system"))
+    if (crashed or refused) and in_sandbox(detail):
+        return "runtime_sandbox"
+    if crashed:
         return "runtime_uv_crash"
+    if refused:
+        return "runtime_no_access"
     if "hash mismatch" in detail or "does not match the expected hash" in detail:
         return "runtime_integrity"
     if any(marker in detail for marker in (

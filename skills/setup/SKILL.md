@@ -113,6 +113,9 @@ A successful local check remembers which tools worked. It does not verify source
   Setup verifies the tools offline after download. Later starts check offline first.
   Ask again before fetching from a new source, fetching a tool found only on the computer,
   or downloading Python.
+- Leave the packages in their usual folder, and never set `UV_CACHE_DIR` or `XDG_CACHE_HOME` yourself: the next chat looks for them there. When
+  a command of this plugin says that the app's sandbox keeps the tools from starting, as in Codex, ask for your app's permission to run that one
+  command outside it, and then run the same command again. Without a yes, stop. Don't do the command's work by hand.
 - If uv or the launcher itself fails, summarize the reason in plain words. For disabled Python
   downloads ask the person to contact their administrator about a supported Python. For a
   download failure ask them to check network access to GitHub and retry setup. Keep raw uv

@@ -68,6 +68,8 @@ than choosing silently.
 - On Windows or when `python3` cannot run a helper, replace `python3` with
   `uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"`.
   If `uv` is missing, tell the person to make it available on `PATH` and stop.
+  When a helper says that the app's sandbox keeps the tools from starting, as in Codex, ask for your app's permission to run that one command
+  outside it, and run the same command again. Without a yes, stop: never do its work by hand, and never write into `.atlan-analytics/` yourself.
   The helpers run natively on macOS, Linux and Windows. Never ask to install WSL or change the operating system.
 - Never read, print or copy `.env` files, key files, keychains or tokens.
 - Send the warehouse only single SELECT, WITH, SHOW or DESCRIBE statements, with a LIMIT on

@@ -198,6 +198,7 @@ that folder.
 | It can't find your warehouse or database | Add its connector to your AI tool, or sign in to its command line tool, then ask again |
 | It can't open a spreadsheet | An older Excel file (`.xls`), a Numbers file or one with a password can't be read. Save a copy as `.xlsx`, without the password |
 | "python3 not found" | Install Python 3.9 or later to open files and see the card. Other questions work without it, in text |
+| Codex asks to run a command outside its sandbox | The packages for a build are outside your project, where the sandbox can't reach them. Setting them up and the steps of a build, a check or the demo need it. A question to a CSV, Excel or SQLite file doesn't |
 | A build says that its tools are missing or damaged | Say "set up Analytics Agent". It checks them, and asks before it downloads anything |
 
 ## Take part

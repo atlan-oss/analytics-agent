@@ -11,11 +11,12 @@ from metrics_agent.plugs.readers.numeric_sql import aggregate, comes_before, day
 from metrics_agent.sockets import Compiled, TRANSLATED
 from .common import CompileError
 from .context_routing import _DATE_TABLES, crosses_both, dax_unit
-from .context_values import SCALAR_VALUES, blank_as_lowest, direction, lookup_value, percentile, require, scalar_value, top_rows
+from .context_values import SCALAR_VALUES, blank_as_lowest, direction, lookup_value, percentile, rank_window, require, scalar_value, top_rows
 from .units import _date_set_range, _date_step, _kept_rows, without_booleans
 from .expressions import _BALANCE_PERIODS, _DateSet, _apply, _brace_end, _emit_for, _call_args, _call_head, _split_top
-from .joins import _NO_BOOLEAN, _bare, _card_ends, _edge_pairs, _join_day, _test_pred, _typed_filter
+from .joins import _NO_BOOLEAN, _bare, _card_ends, _edge_pairs, _expanded_tokens, _join_day, _test_pred, _typed_filter
 from .parser import _Parser, _column_ref, _table_ref, _zero, is_qualified_measure, tokenize
+from .windows import exact_numbers
 from .statements import _DIALECT, _ident, _legal, _measure_alias, _unique_aliases
 
 
@@ -538,7 +539,7 @@ class Plan:
                     raise CompileError("The page filters this calculated group through a two-way "
                                        "relationship. Its visible groups cannot be determined.")
         frame = Frame(self.relation("SELECT 1 AS card"), ("card",))
-        labels = {}
+        labels = self.labels = {}
         for table in dict.fromkeys(t for t, _ in groups):
             rows = self.members(frame, table, [c for c in groups if c[0] == table],
                                 [f for f in filters if f.column[0] == table], True)
@@ -1477,6 +1478,12 @@ class Scalar(_Parser):
             return self.calculate([args[0], period, *args[2:]])
         if up == "RANKX":
             require(2 <= len(args) <= 5, up)
+            order = direction(args, 3, "DESC")
+            ties = "".join(v for _, v in args[4]).upper().strip('"') if len(args) == 5 and args[4] else "SKIP"
+            require(ties in ("SKIP", "DENSE"), "RANKX ties")
+            place = rank_window(self, args, order, ties)
+            if place:
+                return place
             rows = self.table_rows(args[0])
             value, kind = self.row_scalar(rows, args[1])
             require(kind == "num", "RANKX needs a numeric expression")
@@ -1486,11 +1493,10 @@ class Scalar(_Parser):
             self.frame.relation = self.plan.relation(f"SELECT f.*, {target} AS {target_label} FROM {self.frame.relation} f")
             on = self.plan.frame_match("r", "f", self.frame.keys)
             source = self.plan.relation(f"SELECT r.*, f.{target_label} FROM {rows.frame.relation} r JOIN {self.frame.relation} f ON {on}")
-            order = direction(args, 3, "DESC")
-            ties = "".join(v for _, v in args[4]).upper().strip('"') if len(args) == 5 and args[4] else "SKIP"
-            require(ties in ("SKIP", "DENSE"), "RANKX ties")
             v = f"COALESCE({value}, 0)"
-            wins = comes_before(v, f"COALESCE({target_label}, 0)", order)
+            formula = [t for arg in args[1:3] for name in arg for t in ([name] if name[0] != "col" else _expanded_tokens(name[1], self.plan.model["measures"]))]
+            exact = exact_numbers(formula, lambda t, c: self.plan.kinds.get(self.plan.columns.get((self.plan.names.get(str(t).lower()), c.lower()))))
+            wins = comes_before(v, f"COALESCE({target_label}, 0)", order, exact)
             count = f"COUNT(DISTINCT CASE WHEN {wins} THEN {v} END)" if ties == "DENSE" else (
                 f"SUM(CASE WHEN {wins} THEN {rows.weight or '1'} ELSE 0 END)")
             pos = self.plan.collect(self.frame, source, [(k, k) for k in self.frame.keys], count)

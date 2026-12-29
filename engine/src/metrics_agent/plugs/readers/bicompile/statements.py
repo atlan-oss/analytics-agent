@@ -912,7 +912,9 @@ def _compile_unit(unit: dict, rules, dialect: str, *, alias: str = "t",
                         unit, m, ranks[m["name"]], rules, dialect, again, measures, renames)))
                 elif m["name"] in ranks:
                     parts.append((dict(unit, measures=[m]), _rank_statement(
-                        unit, m, ranks[m["name"]], rules, dialect, again, renames)))
+                        unit, m, ranks[m["name"]], rules, dialect, again, renames,
+                        exact_numbers(_expanded_tokens(" + ".join(filter(None, (ranks[m["name"]]["expr"], ranks[m["name"]]["value"]))), measures),
+                                      lambda table, column: column_type(types, table, column)))))
                 elif m["name"] in treatas:
                     parts.append((dict(unit, measures=[m]), _treatas_statement(
                         unit, m, treatas[m["name"]], again, renames=renames,
@@ -3980,7 +3982,7 @@ def _member_grain(formula: str, measures: dict[str, str], table_of: dict[str, st
         # TOPN(n, members, order by[, ASC | DESC]): the n members first by the expression
         # (DESC when not said), every member tied with the n-th kept, in the row's context.
         tparts = _split_top(tin)
-        if len(tparts) not in (3, 4):
+        if len(tparts) not in (3, 4) or bare_aggregate(tparts[2]):
             return None
         nt = _text_of(tparts[0]).replace(" ", "")
         if not nt.isdigit() or int(nt) < 1:
@@ -4463,6 +4465,7 @@ from .joins import (  # noqa: E402
     _JoinPlan,
     _NOT_WALKED,
     _number_like,
+    column_type,
     _bare,
     _blank_in,
     _blank_member_test,
@@ -4498,6 +4501,8 @@ from .bounds import (  # noqa: E402
 from .windows import (  # noqa: E402
     _rank_form,
     _rank_statement,
+    bare_aggregate,
+    exact_numbers,
     _window_form,
     _window_statement,
 )

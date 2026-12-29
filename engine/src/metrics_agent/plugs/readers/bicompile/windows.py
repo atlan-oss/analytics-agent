@@ -11,6 +11,50 @@ from metrics_agent.sockets import PARTIAL, REFUSED, TRANSLATED
 from .common import CompileError, Result
 
 
+# What evaluates its own rows, so that a row around it filters nothing unless a CALCULATE makes a filter of it.
+_AGGREGATES = {"SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNTROWS", "COUNTBLANK", "DISTINCTCOUNT", "DISTINCTCOUNTNOBLANK", "MEDIAN",
+               "PRODUCT", "GEOMEAN", "AVERAGEA", "MINA", "MAXA", "STDEV.P", "STDEV.S", "VAR.P", "VAR.S", "PERCENTILE.INC", "PERCENTILE.EXC",
+               "SUMX", "AVERAGEX", "MINX", "MAXX", "COUNTX", "COUNTAX", "MEDIANX", "PRODUCTX", "GEOMEANX", "STDEVX.P", "STDEVX.S", "VARX.P", "VARX.S",
+               "PERCENTILEX.INC", "PERCENTILEX.EXC", "RANKX", "CONCATENATEX", "SELECTEDVALUE", "HASONEVALUE"}
+_CALCULATES = {"CALCULATE", "CALCULATETABLE", "TOTALMTD", "TOTALQTD", "TOTALYTD"}
+# The functions that keep whole numbers and decimals exact.
+_EXACT = {"SUM", "MIN", "MAX", "COUNT", "COUNTA", "COUNTROWS", "COUNTBLANK", "DISTINCTCOUNT", "DISTINCTCOUNTNOBLANK", "SUMX", "MINX", "MAXX", "COUNTX", "COUNTAX",
+          "CALCULATE", "CALCULATETABLE", "FILTER", "ALL", "ALLSELECTED", "ALLEXCEPT", "ALLNOBLANKROW", "REMOVEFILTERS", "KEEPFILTERS", "USERELATIONSHIP",
+          "CROSSFILTER", "VALUES", "DISTINCT", "RELATED", "RELATEDTABLE", "IF", "SWITCH", "COALESCE", "ISBLANK", "BLANK", "ABS", "INT", "NOT", "AND", "OR",
+          "TRUE", "FALSE", "IN", "SELECTEDVALUE", "HASONEVALUE"}
+
+
+def bare_aggregate(tokens: list) -> bool:
+    """Whether a formula adds up rows by itself, with no measure and no CALCULATE around it. For each row of an iterator that is the
+    same number, the one of the current filters."""
+    i = 0
+    while i + 1 < len(tokens):
+        kind, value = tokens[i]
+        call = value.upper() if kind == "func" and tokens[i + 1][0] == "lparen" else ""
+        if call in _CALCULATES:
+            i = (_call_args(tokens, i + 1)[0] or i) + 1
+            continue
+        if call in _AGGREGATES and not (call in ("MIN", "MAX") and len(_call_args(tokens, i + 1)[1]) > 1):
+            return True
+        i += 1
+    return False
+
+
+def exact_numbers(tokens: list, type_of) -> bool:
+    """Whether a formula, with its measures written out, gives a whole number or a decimal that a database adds up exactly. A column without
+    a known type counts as floating point: its sum may differ in the last digit, and a rank that ignores that digit is right for any whole
+    number below a million million."""
+    for i, (kind, value) in enumerate(tokens):
+        if kind == "func" and tokens[i + 1:i + 2] == [("lparen", "(")] and value.upper() not in _EXACT or (kind, value) == ("op", "/") \
+                or kind == "num" and not value.isdigit():
+            return False
+        if kind in ("qualified", "quoted_qualified"):
+            declared = str(type_of(_table_ref(value), _column_ref(value)) or "").lower()
+            if not declared.startswith(("int", "decimal", "string", "text", "date", "bool")):
+                return False
+    return True
+
+
 def _rank_form(formula: str, measures: dict[str, str], table_of: dict[str, str],
                row_formulas: set[str], depth: int = 0,
                graph: list[dict] | None = None) -> dict | None:
@@ -58,6 +102,9 @@ def _rank_form(formula: str, measures: dict[str, str], table_of: dict[str, str],
     else:
         return None
     if not phys:
+        return None
+
+    if bare_aggregate(parts[1]):
         return None
 
     def word(i: int, allowed: tuple[str, ...], default: str) -> str | None:
@@ -128,7 +175,7 @@ def _window_form(formula: str, measures: dict[str, str], table_of: dict[str, str
             if not phys:
                 return None
             cols.append((_column_ref(p[0][1]), phys))
-        if not cols or len({_bare(t) for _c, t in cols}) != 1 or not _additive(
+        if not cols or bare_aggregate(args[2]) or len({_bare(t) for _c, t in cols}) != 1 or not _additive(
                 out["expr"], measures):
             return None
         out.update(n=n, columns=cols, kind=rh, by=_text_of(args[2]), direction=d,
@@ -439,7 +486,7 @@ def _window_statement(unit: dict, m: dict, win: dict, rules, dialect: str, again
     return res
 
 
-def _rank_statement(unit: dict, m: dict, rank: dict, rules, dialect: str, again, renames) -> Result:
+def _rank_statement(unit: dict, m: dict, rank: dict, rules, dialect: str, again, renames, exact: bool = False) -> Result:
     """RANKX over the members of a column (`_rank_form`), seen live: the row's value is
     compared with the expression evaluated for every member of ALL(column) (ignoring the
     visual's filters on it) or ALLSELECTED(column) (under them), the visual's other grouping
@@ -507,28 +554,40 @@ def _rank_statement(unit: dict, m: dict, rank: dict, rules, dialect: str, again,
         res.reason = f"measure {m['name']!r}: the ranked values did not compile"
         return res
     sv, bv = f"COALESCE(s.{s_vals[0]}, 0)", f"COALESCE(b.{b_vals[0]}, 0)"
-    beats = comes_before(bv, sv, rank["order"])
+    shown = [i for i, (g, t) in enumerate(zip(groups, gtabs)) if is_c(g, t)]
+    beats = comes_before(bv, sv, rank["order"], exact)
     if rank["ties"] == "DENSE":
         count = f"COUNT(DISTINCT CASE WHEN {beats} THEN {bv} END)"
     else:
         count = f"COUNT(CASE WHEN {beats} THEN 1 END)"
     # The row's other grouping columns, by name in each statement.
     s_other = [s_names[i] for i, (g, t) in enumerate(zip(groups, gtabs)) if not is_c(g, t)]
-    on = [nse.format(f"b.{b_names[i]}", f"s.{s_other[i]}") for i in range(len(others))]
-    on.append(nse.format(f"b.{b_names[-1]}", f"mm.{m_names[0]}"))
+    on, on_window = ([*(nse.format(f"b.{b_names[i]}", f"{row}.{s_other[i]}") for i in range(len(others))), nse.format(f"b.{b_names[-1]}", f"mm.{m_names[0]}")] for row in "so")
 
     def block(sql: str) -> str:
         return "\n".join("    " + ln for ln in sql.splitlines())
     keys = [f"s.{n}" for n in s_names]
     sel = [f"{k} AS {n}" for k, n in zip(keys, s_names)]
-    sel.append(f"1 + {count} AS {_measure_alias(m['name'])}")
-    sql = ("SELECT " + ",\n       ".join(sel)
-           + f"\nFROM   (\n{block(s_r.sql)}\n) s"
-           + f"\nCROSS JOIN (\n    SELECT DISTINCT mm0.{m_names[0]}\n    FROM   (\n"
-           + "\n".join("    " + ln for ln in block(m_r.sql).splitlines())
-           + f"\n    ) mm0\n) mm"
-           + f"\nLEFT JOIN (\n{block(b_r.sql)}\n) b\n  ON  " + "\n  AND ".join(on)
-           + "\nGROUP BY " + ", ".join(keys + [f"s.{s_vals[0]}"]))
+    members = (f"(\n    SELECT DISTINCT mm0.{m_names[0]}\n    FROM   (\n" + "\n".join("    " + ln for ln in block(m_r.sql).splitlines())
+               + "\n    ) mm0\n) mm")
+    if len(shown) == 1 and not wide and not rank["value"]:
+        # The row's member is one of those it is ranked among, so its value is already there: one window over them.
+        over = f"ORDER BY {bv} {rank['order']}"
+        if s_other:
+            over = f"PARTITION BY {', '.join('o.' + n for n in s_other)} {over}"
+        rows = ("SELECT " + ", ".join([*(f"o.{n}" for n in s_other), f"mm.{m_names[0]} AS ranked_member",
+                                       f"{'DENSE_RANK' if rank['ties'] == 'DENSE' else 'RANK'}() OVER ({over}) AS place"])
+                + "\nFROM   " + (f"(\n    SELECT DISTINCT {', '.join('s0.' + n for n in s_other)}\n    FROM   (\n{block(block(s_r.sql))}\n    ) s0\n) o\nCROSS JOIN "
+                                if s_other else "") + members
+                + f"\nLEFT JOIN (\n{block(b_r.sql)}\n) b\n  ON  " + "\n  AND ".join(on_window))
+        sel.append(f"r.place AS {_measure_alias(m['name'])}")
+        sql = ("SELECT " + ",\n       ".join(sel) + f"\nFROM   (\n{block(s_r.sql)}\n) s\nLEFT JOIN (\n{block(rows)}\n) r\n  ON  "
+               + "\n  AND ".join([*(nse.format(f"r.{n}", f"s.{n}") for n in s_other), nse.format("r.ranked_member", f"s.{s_names[shown[0]]}")]))
+    else:
+        sel.append(f"1 + {count} AS {_measure_alias(m['name'])}")
+        sql = ("SELECT " + ",\n       ".join(sel) + f"\nFROM   (\n{block(s_r.sql)}\n) s\nCROSS JOIN {members}"
+               + f"\nLEFT JOIN (\n{block(b_r.sql)}\n) b\n  ON  " + "\n  AND ".join(on)
+               + "\nGROUP BY " + ", ".join(keys + [f"s.{s_vals[0]}"]))
     res.sql = sql
     res.rules_used = list(dict.fromkeys(s_r.rules_used + b_r.rules_used + m_r.rules_used
                                         + ["engine.dax_rankx"]))
@@ -550,6 +609,7 @@ from .parser import (  # noqa: E402
     tokenize,
 )
 from .expressions import (  # noqa: E402
+    _call_args,
     _call_head,
     _split_top,
 )

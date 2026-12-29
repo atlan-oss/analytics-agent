@@ -199,5 +199,26 @@ class SeveralFilters(unittest.TestCase):
                     self.assertIn("A table selection depends on a filter replaced by another argument", reason)
 
 
+class ErrorsInsideCalculate(unittest.TestCase):
+    def test_a_share_of_the_total(self):
+        """IFERROR sees the division by zero, or by nothing, on either side of the CALCULATE."""
+        total, bikes, units = dax.calc(REVENUE, dax.change_gone("Products")), dax.calc(REVENUE, dax.change_test(CATEGORY, "=", "Bikes")), dax.measure("Units", dax.MEASURES["Units"])
+        zero, buyers = dax.fixed(0), dax.measure("Buyers", dax.MEASURES["Buyers"])
+        nodes = [dax.if_error(dax.by_sign(REVENUE, total), zero), dax.if_error(dax.by_sign(bikes, REVENUE), zero), dax.if_error(dax.by_sign(REVENUE, dax.calc(REVENUE, dax.change_gone(CATEGORY))), zero),
+                 dax.if_error(dax.calc(dax.by_sign(REVENUE, units), dax.change_test(REGION, "=", "West")), zero), dax.if_error(dax.by_sign(dax.calc(ORDERS, LAST_YEAR), buyers), ORDERS),
+                 dax.if_error(dax.by_sign(dax.two("-", REVENUE, dax.calc(REVENUE, LAST_YEAR)), dax.calc(REVENUE, LAST_YEAR)), zero)]
+        for name, way in (("as shipped", FormulaCompiler.compile_unit), ("by the rules of DAX", in_context)):
+            with self.subTest(name), patch.object(FormulaCompiler, "compile_unit", way):
+                self.assertEqual(differences(nodes, "duckdb"), ({}, {"right": len(nodes) * len(TILES)}))
+
+    def test_a_division_in_the_filter_is_not_looked_at(self):
+        formulas = {"Price": "SUM(Orders[Amount])/SUM(Orders[Quantity])", "rows": "IFERROR(CALCULATE(SUM(Orders[Amount]),FILTER(Orders,Orders[Amount]/Orders[Quantity]>5)),0)",
+                    "a measure": "IFERROR(CALCULATE(SUM(Orders[Amount]),FILTER(VALUES(Orders[Status]),[Price]>5)),0)"}
+        with patch.object(FormulaCompiler, "compile_unit", in_context):
+            for title, reason in ways.translated(formulas, [(name, name, None, []) for name in ("rows", "a measure")], "duckdb").items():
+                with self.subTest(title):
+                    self.assertIn("cannot be checked", reason)
+
+
 if __name__ == "__main__":
     unittest.main()

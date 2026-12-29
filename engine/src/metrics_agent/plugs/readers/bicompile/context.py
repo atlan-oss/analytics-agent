@@ -1396,11 +1396,15 @@ class Scalar(_Parser):
             p = self.sub(filters=filters, rows=[])
             if table:
                 return p.table_rows(args[0])
-            p.by_zero = self.by_zero
+            p.by_zero, p.error_conds = self.by_zero, self.error_conds
             value = p.read(args[0])
             return self.typed(f"({value})", p._blank_kind(value))
         finally:
             self.plan.edges, self.plan.limited = edges, limited
+
+    def expanded(self, tokens):
+        """These tokens, and those of the measures they name."""
+        return [t for token in tokens for t in ([token] if token[0] != "col" else _expanded_tokens(token[1], self.plan.model["measures"]))]
 
     def call(self, name):
         up = name.upper()
@@ -1408,7 +1412,8 @@ class Scalar(_Parser):
         start = self.i + 1
         end, args = _call_args(self.t, self.i)
         require(end is not None, f"Unclosed {name}")
-        if self.error_conds is not None and up not in _SCALARS | {"COUNTROWS", "MIN", "MAX", "SUM", "AVERAGE", "COUNT", "BLANK"}:
+        if self.error_conds is not None and up not in _SCALARS | {"COUNTROWS", "MIN", "MAX", "SUM", "AVERAGE", "COUNT", "DISTINCTCOUNT", "BLANK"} and (
+                up != "CALCULATE" or ("op", "/") in self.expanded(t for arg in args[1:] for t in arg)):
             raise CompileError(f"The errors inside {up} cannot be checked for each branch.")
         if self.error_conds is not None and up == "SWITCH":
             raise CompileError("The errors inside each SWITCH branch cannot be checked separately.")
@@ -1617,7 +1622,7 @@ class Scalar(_Parser):
             on = self.plan.frame_match("r", "f", self.frame.keys)
             source = self.plan.relation(f"SELECT r.*, f.{target_label} FROM {rows.frame.relation} r JOIN {self.frame.relation} f ON {on}")
             v = f"COALESCE({value}, 0)"
-            formula = [t for arg in args[1:3] for name in arg for t in ([name] if name[0] != "col" else _expanded_tokens(name[1], self.plan.model["measures"]))]
+            formula = self.expanded(t for arg in args[1:3] for t in arg)
             exact = exact_numbers(formula, lambda t, c: self.plan.kinds.get(self.plan.columns.get((self.plan.names.get(str(t).lower()), c.lower()))))
             wins = comes_before(v, f"COALESCE({target_label}, 0)", order, exact)
             count = f"COUNT(DISTINCT CASE WHEN {wins} THEN {v} END)" if ties == "DENSE" else (

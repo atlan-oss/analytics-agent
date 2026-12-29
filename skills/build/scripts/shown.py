@@ -1,6 +1,7 @@
 """Compare a number worked out from the data with the one that a dashboard shows: 1,234.5 or 1.2M or 63.4% or (80) or 1.234,50 €."""
 import math
 import re
+from decimal import Decimal
 
 SCALES = {"k": 1e3, "tsd": 1e3, "m": 1e6, "mm": 1e6, "mn": 1e6, "mio": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "mrd": 1e9, "billion": 1e9,
           "t": 1e12, "tn": 1e12}
@@ -44,18 +45,25 @@ def unit_of(number_format):
 def readings(text, mark=None, share=None):
     """What a shown number can mean, each with how far the real one can be from it, half of the last digit that is shown, and whether that
     reading is certain. 1.234 can be a thousand and more in Berlin, and a little over one in Boston."""
-    if isinstance(text, (int, float)) and not isinstance(text, bool):
-        return [(float(text), 0.0, True)] if math.isfinite(text) else []
+    if type(text) is int:
+        return [(text, 0.0, True)]
+    if isinstance(text, float):
+        return [(int(text) if text.is_integer() else text, 0.0, True)] if math.isfinite(text) else []
     found, digits, marks = split_marks(text)
     if not found:
         return []
     mark = mark or decimal_mark([text])
-    decimals = [mark] if mark else [".", None] if marks == ["."] else [None]
+    decimals = [mark]
+    if not mark and marks == ["."]:
+        decimals = [".", None]
+    elif not mark and re.fullmatch(r"[+\-−]?\d{1,3},\d{3}", str(text).strip()):
+        decimals = [None, ","]
     scale = SCALES.get((found[4] or "").lower().rstrip("."), 1.0)
     result = []
     for decimal in decimals:
         whole, _, rest = digits.rpartition(decimal) if decimal and decimal in digits else (digits, "", "")
-        value = float((re.sub(r"[.,]", "", whole) or "0") + "." + (rest or "0")) * scale
+        whole = re.sub(r"[.,]", "", whole) or "0"
+        value = int(whole) if scale == 1 and not rest.strip("0") else float(whole + "." + (rest or "0")) * scale
         near = 0.5 * scale / 10 ** len(rest)
         value = -value if found[1] or found[2] in ("-", "−") else value
         if found[5] != "%":
@@ -65,7 +73,7 @@ def readings(text, mark=None, share=None):
         if share is not False:
             result.append((value / 100, near / 100, True))
         if not share:
-            result.append((value, near, share is False))
+            result.append((float(value), near, share is False))
     return result
 
 
@@ -87,6 +95,15 @@ def left_out(ours):
     return 0.5 * 10.0 ** (int(found[3] or 0) - len(found[2]))
 
 
+def within(ours, number, value, room):
+    """Two whole numbers are the same only when they are equal, unless the warehouse left digits out, such as 1.20346e+06."""
+    if isinstance(value, int) and number.is_integer() and not left_out(ours):
+        whole = Decimal(str(ours).strip())
+        if whole == whole.to_integral_value():
+            return whole == value
+    return abs(number - value) <= room
+
+
 def agrees(ours, seen, mark=None, share=None, slack=1e-9):
     """True or False, or None when the two can't be compared."""
     if str(seen).strip().lower() in EMPTY:
@@ -97,7 +114,7 @@ def agrees(ours, seen, mark=None, share=None, slack=1e-9):
     if number is None or not can_mean:
         return False if ours is None and can_mean else None
     same = [sure for value, near, sure in can_mean
-            if abs(number - value) <= near * 1.0001 + left_out(ours) + max(abs(number), abs(value)) * slack]
+            if within(ours, number, value, near * 1.0001 + left_out(ours) + max(abs(number), abs(value)) * slack)]
     # 0.5 shown as 0.5% can be half a percent, or a half that was translated wrongly: the format says which, and there is none.
     return bool(same) and (True if any(same) or abs(number) > 1 else None)
 

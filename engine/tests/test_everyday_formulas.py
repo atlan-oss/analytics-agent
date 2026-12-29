@@ -417,7 +417,7 @@ class OtherRules(Answers, unittest.TestCase):
                     rules.load(bicompile.RULES), dialect, columns={'orders': {'shipped', 'ordered'}}, table_of={'orders': 'orders'},
                     types={('orders', 'shipped'): 'dateTime', ('orders', 'ordered'): 'dateTime'})
                 self.assertEqual(got.coverage, 'translated', got.reason)
-                self.assertIn('86400' if dialect != 'sqlite' else 'JULIANDAY', sqlglot.parse_one(got.sql, read=dialect).sql(dialect))
+                self.assertIn('86400', sqlglot.parse_one(got.sql, read=dialect).sql(dialect))
 
     def test_a_condition_has_a_form_that_sql_server_reads(self):
         """It has no TRUE and FALSE to compare or to fall back to, so a condition that may be empty is asked for as 1 or 0."""

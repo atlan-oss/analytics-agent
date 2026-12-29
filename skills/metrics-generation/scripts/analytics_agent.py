@@ -16,7 +16,7 @@ MODULES = {'metrics': 'modules.metrics.driver'}
 
 
 def main(argv=None):
-    if sys.version_info < (3, 11):
+    if not (3, 11) <= sys.version_info[:2] < (3, 14):
         # A stock macOS python3 is 3.9; the modules read uv.lock with tomllib. Restart under uv's Python.
         sys.path.insert(0, str(PLUGIN.parents[1]))
         import locked_runtime

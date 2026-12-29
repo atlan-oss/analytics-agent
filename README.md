@@ -30,8 +30,9 @@ the same build to check its progress and continue.
 
 Type `/analytics-agent:setup` to check the tools for a build. If packages are missing,
 setup shows what it needs, where it comes from (PyPI and the engine release on GitHub), and about how big it is. It downloads
-only after you agree. After approval, setup can prepare the versions it pins from the same
-sources after a plugin update. Asking a data question works without these packages.
+only after you agree. If you need Python, the same setup can use uv to get Python 3.13 from GitHub.
+The first use of an approved tool after a plugin update can fetch its pinned version from the same sources.
+Asking a data question works without these packages.
 
 ## Why
 

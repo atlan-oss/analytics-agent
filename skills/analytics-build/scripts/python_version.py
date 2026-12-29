@@ -4,7 +4,7 @@ import sys
 
 
 def require():
-    if sys.version_info >= (3, 11):
+    if (3, 11) <= sys.version_info[:2] < (3, 14):
         return
     root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(root))

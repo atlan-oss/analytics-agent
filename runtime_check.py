@@ -7,15 +7,7 @@ import json
 import platform
 import sys
 
-IMPORTS = {
-    "core": ("jsonschema", "yaml", "sqlglot"),
-    "duckdb": ("duckdb",),
-    "databricks": ("databricks.sdk", "databricks.sql"),
-    "pbix": ("pbixray",),
-    "postgres": ("psycopg",),
-    "powerbi": ("azure.identity",),
-    "snowflake": ("snowflake.connector",),
-}
+from package_words import IMPORTS
 
 
 def main(features, *, verify=False):

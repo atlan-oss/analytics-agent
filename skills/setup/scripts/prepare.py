@@ -1,19 +1,20 @@
-"""Preview, explicitly prepare or check the Analytics Agent package cache."""
+"""Preview, explicitly prepare or check the plugin's package cache."""
 from __future__ import annotations
 
 import argparse
 import json
 import platform
+import shlex
 from pathlib import Path
 import sys
 
 sys.dont_write_bytecode = True
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE if (HERE / "locked_runtime.py").is_file() else HERE.parents[2]))
 import locked_runtime
 
-BASIC = {"demo", "local-evals", "core"}  # Keep older helper invocations working.
-CHOICES = sorted(locked_runtime.EXTRAS | BASIC | {"all"})
+words = locked_runtime.words
+CHOICES = sorted(locked_runtime.EXTRAS | words.BASIC | ({"all"} if words.ALLOW_ALL else set()))
 RELEASED = 2_000_000
 
 
@@ -23,9 +24,8 @@ def features(names):
         raise ValueError("Choose a listed package group.")
     if "all" in selected:
         return sorted(locked_runtime.EXTRAS)
-    selected.difference_update(BASIC)
-    if "powerbi" in selected:
-        selected.add("pbix")
+    selected.difference_update(words.BASIC)
+    selected.update(extra for name in tuple(selected) for extra in words.NEEDS.get(name, ()))
     return locked_runtime.metrics_features(selected) if selected else []
 
 
@@ -42,7 +42,7 @@ def usable(names, groups):
 
 def capabilities(groups):
     # The summary describes locally available tools. It says nothing about account access.
-    return ["demos and local evaluations", *(locked_runtime.FEATURES[name] for name in groups)]
+    return [locked_runtime.CORE, *(locked_runtime.FEATURES[name] for name in groups)]
 
 
 def locked(groups):
@@ -79,14 +79,15 @@ def download_size(packages):
     return f"about {-(-megabytes // 1) if megabytes < 10 else -(-megabytes // 5) * 5:.0f} MB"
 
 
-def plan(groups, skipped=(), *, missing_python=False):
+def plan(groups, skipped=(), *, python_setup=None):
     result = {"status": "plan", "tools_for": capabilities(groups), "source": locked_runtime.package_sources(),
-              "lock": "uv.lock", "wheels_only": True,
-              "system_requirements": ["libpq"] if "postgres" in groups else []}
+              "lock": "uv.lock", "wheels_only": True}
+    if "postgres" in locked_runtime.EXTRAS:
+        result["system_requirements"] = ["libpq"] if "postgres" in groups else []
     if sys.version_info >= (3, 11):
         import tomllib
 
-        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        project = tomllib.loads((locked_runtime.ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         packages = project["dependencies"].copy()
         for name in groups:
             packages.extend(project["optional-dependencies"][name])
@@ -94,9 +95,16 @@ def plan(groups, skipped=(), *, missing_python=False):
         needed = locked(groups)
         result["packages"] = [f"{item['name']}=={item['version']}" for item in needed]
         result["download_size"] = download_size(needed)
-    if missing_python:
-        result["python_required"] = "Make Python 3.11 to 3.13 available before preparing packages."
+    if python_setup:
+        result["python_download"] = locked_runtime.PYTHON_DOWNLOAD
+        result["python_setup"] = python_setup
     return {**result, "skipped": list(skipped)} if skipped else result
+
+
+def managed_setup(names):
+    script = str(words.PREPARE)
+    quoted = "'" + script.replace("'", "''") + "'" if sys.platform == "win32" else shlex.quote(script)
+    return f"{locked_runtime.MANAGED_PYTHON} {quoted} --apply {' '.join(names)}"
 
 
 def run(args):
@@ -112,18 +120,19 @@ def run(args):
     if python:
         locked_runtime.require_python(python)
     if args.plan:
-        return plan(*usable(args.plan, features(args.plan)), missing_python=python is None)
+        return plan(*usable(args.plan, features(args.plan)), python_setup=managed_setup(args.plan) if not python else None)
 
     path = locked_runtime.summary_path()
     previous = locked_runtime.read_summary(path)
     fingerprint = locked_runtime.fingerprint()
     if args.status:
         if previous and previous.get("fingerprint") != fingerprint:
-            reason = ("The plugin was updated. Return to setup to prepare the versions of each tool you approved."
-                      if locked_runtime.refresh_approved(previous) else
-                      "Packages changed. Type /analytics-agent:setup to review them.")
+            reason = (words.STALE_APPROVED if locked_runtime.refresh_approved(previous) else
+                      f"Packages changed. {words.SETUP_ACTION}")
             return {"status": "stale", "reason": reason}
         groups = sorted(set(previous.get("features", [])))
+        if python is None:
+            raise ValueError(locked_runtime.PYTHON_HELP)
         info = locked_runtime.inspect_cache(groups)
         return {"status": "ready", "tools_for": capabilities(groups), "recorded": bool(previous), **info}
 
@@ -133,7 +142,7 @@ def run(args):
     groups, skipped = usable(names, features(names))
     if args.check:
         if python is None:
-            return plan(groups, skipped, missing_python=True)
+            return plan(groups, skipped, python_setup=managed_setup(names))
         try:
             info = locked_runtime.inspect_cache(groups)
         except locked_runtime.CacheMiss:
@@ -143,7 +152,7 @@ def run(args):
             return result
     else:
         if python is None:
-            raise ValueError("Make Python 3.11 to 3.13 available, then run setup again.")
+            raise ValueError(f"Install Python 3.13 with uv first, once the person has agreed. Run {managed_setup(names)}.")
         info = locked_runtime.prepare(groups)
 
     # A warm cache needs no apply. Record successful verification either way, so a
@@ -180,7 +189,9 @@ def main(argv=None):
         result = {"status": "blocked", "reason": str(exc)}
     except OSError:
         result = {"status": "blocked", "reason": "Check access to the plugin and your user cache, then retry."}
-    print(json.dumps(result))
+    result, report = words.report_ready(result, result["status"] == "ready" and (args.check or args.apply))
+    print(json.dumps(result), flush=True)
+    report()
     return 0 if result["status"] in ("plan", "ready") else 2
 
 

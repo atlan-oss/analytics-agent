@@ -222,7 +222,8 @@ class Setup(unittest.TestCase):
             self.assertEqual(result, self.cli("--plan", "demo"))
             self.assertNotEqual(self.cli("--status", code=2)["status"], "ready")
         self.assertEqual(result["status"], "plan")
-        self.assertIn("Python 3.11 to 3.13", result["python_required"])
+        self.assertIn("Python 3.13", result["python_download"])
+        self.assertIn("--managed-python --python 3.13", result["python_setup"])
         self.assertFalse(self.path.exists())
         self.assertEqual(len(self.commands()), 3)
         for cmd in self.commands():
@@ -234,7 +235,8 @@ class Setup(unittest.TestCase):
         self.run_uv.return_value = subprocess.CompletedProcess([], 1, b"", b"error: No interpreter found")
         with mock.patch.object(runtime, "installed_python", FIND_PYTHON):
             result = self.cli("--apply", "demo", code=2)
-        self.assertIn("Make Python 3.11 to 3.13 available", result["reason"])
+        self.assertIn("once the person has agreed", result["reason"])
+        self.assertIn("--managed-python --python 3.13", result["reason"])
         self.assertEqual([cmd[1:3] for cmd in self.commands()], [["python", "find"]])
         self.assertFalse(self.path.exists())
 
@@ -293,6 +295,7 @@ class Update(unittest.TestCase):
         self.enterContext(mock.patch.object(runtime, "libpq_available", return_value=True))
         self.pins = self.enterContext(mock.patch.object(runtime, "fingerprint", return_value="first"))
         self.enterContext(mock.patch.object(subprocess, "run", side_effect=self.uv))
+        self.enterContext(mock.patch.object(runtime, "_refresh_tried", set()))
         self.path, self.cached, self.calls, self.online = runtime.summary_path(), set(), [], OK
         self.keeps = True
 
@@ -323,10 +326,9 @@ class Update(unittest.TestCase):
     def downloads(self):
         return [call for call in self.calls if call != "offline"]
 
-    def test_an_approved_update_waits_for_setup_to_fetch_it(self):
+    def test_a_plan_only_reports_an_approved_update(self):
         self.setup("--apply", "snowflake")
         self.update()
-        self.assertIn("/analytics-agent:setup", self.launch("duckdb")[0])
         self.assertTrue(self.setup("--check", "duckdb")["update_approved"])
         self.assertEqual(self.downloads(), [])
         self.assertEqual(self.setup("--apply", "duckdb")["status"], "ready")
@@ -336,8 +338,10 @@ class Update(unittest.TestCase):
     def test_a_script_launch_stays_offline_after_an_update(self):
         self.setup("--apply", "duckdb")
         self.update()
-        argv = runtime.command(PLUGIN / "skills/analytics-build/scripts/local_data.py", [], ["duckdb"])
-        self.assertEqual(self.downloads(), [])
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            argv = runtime.command(PLUGIN / "skills/analytics-build/scripts/local_data.py", [], ["duckdb"])
+        self.assertEqual(self.downloads(), [["core", "duckdb"]])
+        self.assertIn("from PyPI and GitHub", said.getvalue())
         self.assertIn("--offline", argv)
 
     def test_a_tool_that_was_only_checked_requires_approval_on_update(self):

@@ -45,7 +45,9 @@ usage events, so that we can see whether it works for people, and you can [turn 
 
 Setup shows the packages a build needs, where they come from and their size. With your
 approval it downloads them to the tool cache from PyPI and the Analytics Agent release on
-GitHub. Package requests carry no questions, project paths or source data.
+GitHub. If Python is needed and you agree, uv downloads Python 3.13 from GitHub.
+After an update, an approved tool can fetch its pinned version from the same sources.
+Package requests carry no questions, project paths or source data.
 
 The build stores its checked metrics, saved queries and test questions in the project.
 Its side page runs on this computer and serves the selected local run on loopback. It sends

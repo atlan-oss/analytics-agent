@@ -69,7 +69,8 @@ Run each command separately. If `uv` is missing, ask the person to make it avail
 For a status request run `python3 "<skill-dir>/scripts/prepare.py" --status` and report
 only the tools checked. Without a saved selection this checks demo tools only. Stop.
 For a preview only use `--plan` instead of `--check` below, explain the plan and stop.
-If neither launch form works, ask the person to make Python 3.11 to 3.13 available and stop.
+If neither launch form works and no supported Python is available, include Python 3.13 from GitHub in the package question
+below. Read the package source names from `uv.lock` (host names only) when the helper cannot show a plan.
 
 For general setup run `python3 "<skill-dir>/scripts/prepare.py" --check duckdb` to cover
 the demo and analysis on the person's data, even if no sources were found. For a specific
@@ -97,17 +98,21 @@ A successful local check remembers which tools worked. It does not verify source
 - **Plan** means Python or packages need preparation. Explain what the tools enable and
   any listed system requirements (PostgreSQL needs libpq). Ask once to download and cache
   the required packages from the plan's source and verify their pinned versions and hashes.
-  Show the package list, source and approximate download size from the plan. Say that after a
-  plugin update, setup can prepare the versions it pins for those same tools from the same
-  sources under this approval. Offer **Prepare now** or **Skip for now**.
+  Show the package list, source and approximate download size when the plan can give them.
+  Include Python 3.13 from GitHub in this same question if the plan lists `python_download`
+  or no supported Python is available. Say that after a plugin update, using an approved tool
+  can fetch the version the plugin pins from the same sources. Offer **Prepare now** or **Skip for now**.
 - **Skipped** lists tools left out of `all` and why. Name each with its reason.
   Wait for an explicit reply to this plan. The initial yes never approves a download.
 - On decline or cancellation, stop. If the selection or package source changes, show a new
   plan and ask again. On approval, run
   `python3 "<skill-dir>/scripts/prepare.py" --apply duckdb` with exactly the selected
-  arguments, or the offline uv form from step 3 if needed. Setup verifies the tools offline
-  after download. After an update, use this same command for an already approved selection
-  when the check reports an approved update.
+  arguments, or the offline uv form from step 3 if needed. If the approval includes Python,
+  use the plan's `python_setup` command. When no helper could run, use the `MANAGED_PYTHON`
+  launcher in the plugin's root `locked_runtime.py` in place of `python3`.
+  Setup verifies the tools offline after download. Later starts check offline first.
+  Ask again before fetching from a new source, fetching a tool found only on the computer,
+  or downloading Python.
 - If uv or the launcher itself fails, summarize the reason in plain words. For disabled Python
   downloads ask the person to contact their administrator about a supported Python. For a
   download failure ask them to check network access to GitHub and retry setup. Keep raw uv

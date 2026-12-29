@@ -16,21 +16,21 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent
-FEATURES = {
-    "duckdb": "building metrics on your data",
-    "databricks": "direct Databricks access",
-    "pbix": "Power BI files (.pbix)",
-    "postgres": "direct PostgreSQL access",
-    "powerbi": "Power BI workspaces",
-    "snowflake": "direct Snowflake access",
-}
+import package_words as words
+
+ROOT, HERE = words.ROOT, words.SCRIPTS
+FEATURES, CORE = words.FEATURES, words.CORE
 EXTRAS = frozenset(FEATURES)
-_CWD = "ATLAN_ANALYTICS_CWD"
-_HOST_PATH = "ATLAN_ANALYTICS_HOST_PATH"
-_UV_HELP = "Analytics Agent needs uv on PATH. See https://docs.astral.sh/uv/getting-started/installation/ and retry."
-_PROJECT_HELP = "The Analytics Agent package is incomplete. Refresh the plugin before retrying."
-PYTHON_HELP = "No Python 3.11, 3.12 or 3.13 is available to uv. Type /analytics-agent:setup."
+SETUP_COMMAND = words.SETUP
+_CWD = f"{words.ENV_PREFIX}_CWD"
+_HOST_PATH = f"{words.ENV_PREFIX}_HOST_PATH"
+_RELAUNCHED = f"{words.ENV_PREFIX}_RELAUNCHED"
+_UV_HELP = f"{words.NAME} needs uv on PATH. See https://docs.astral.sh/uv/getting-started/installation/ and retry."
+_PROJECT_HELP = f"The {words.NAME} package is incomplete. Refresh the plugin before retrying."
+PYTHON_HELP = f"No Python 3.11, 3.12 or 3.13 is available to uv. {words.SETUP_ACTION}"
+PYTHON_DOWNLOAD = "Python 3.13, from the builds uv uses, on GitHub; about 17 to 30 MB"
+MANAGED_PYTHON = "uv run --no-project --no-config --managed-python --python 3.13"
+OFFLINE_PYTHON = 'uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"'
 LIBPQ_HELP = "PostgreSQL needs the system libpq library. Make it available and retry setup."
 
 
@@ -57,7 +57,7 @@ def libpq_available() -> bool:
     # Homebrew keeps libpq outside the standard places; psycopg then asks pg_config.
     try:
         result = subprocess.run(["pg_config", "--libdir"], stdin=subprocess.DEVNULL, capture_output=True,
-                                text=True, errors="replace", timeout=10)
+                                encoding="utf-8", errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return False
     libdir = result.stdout.strip()
@@ -117,7 +117,7 @@ def python_launcher() -> str:
         found = shutil.which("python3", path=_host_path())
         if found and not (found == "/usr/bin/python3" and _python3_is_a_prompt()):
             return "python3"
-    return 'uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"'
+    return OFFLINE_PYTHON
 
 
 class MissingPython(ValueError):
@@ -155,18 +155,17 @@ def installed_python() -> str:
 
 def require_python(python=None) -> None:
     """On older system Python, launch this bundled CLI once with a supported local Python."""
-    if sys.version_info >= (3, 11):
+    if (3, 11) <= sys.version_info[:2] < (3, 14):
         return
-    # project.py is also imported by the toolkit. Restart the original bundled entry
-    # point once, before it reads stdin, creates a job or starts any project work.
+    # Restart the original bundled entry point once, before it reads stdin or starts work.
     entry = Path(getattr(sys.modules['__main__'], '__file__', None) or '').resolve()
     fix = PYTHON_HELP
     if (entry.suffix == '.py' and ROOT / 'skills' in entry.parents
-            and not os.environ.get('ATLAN_ANALYTICS_RELAUNCHED')):
+            and not os.environ.get(_RELAUNCHED)):
         try:
             python = python or installed_python()
-            env = dict(os.environ, ATLAN_ANALYTICS_RELAUNCHED='1')
-            raise SystemExit(subprocess.call([python, '-E', '-s', '-B', str(entry), *sys.argv[1:]], env=env))
+            env = dict(os.environ, PYTHONUTF8='1', **{_RELAUNCHED: '1'})
+            raise SystemExit(subprocess.call([python, '-E', '-s', '-B', '-X', 'utf8', str(entry), *sys.argv[1:]], env=env))
         except ValueError as error:
             fix = str(error)
         except OSError:
@@ -190,20 +189,21 @@ def fingerprint() -> str:
 def command(script: Path, args, features=()) -> list[str]:
     """Select extras by fixed name and execute a Python file inside this plugin."""
     script = Path(script).resolve()
-    if (not script.is_relative_to(ROOT / "skills") or script.is_relative_to(ROOT / "skills/setup")
-            or script.suffix != ".py" or not script.is_file()):
-        raise ValueError("Choose a bundled Analytics Agent script.")
+    if (not script.is_relative_to(ROOT / "skills") or script == words.PREPARE
+            or script.is_relative_to(ROOT / "skills/setup") or script.suffix != ".py" or not script.is_file()):
+        raise ValueError(f"Choose a bundled {words.NAME} script.")
     argv = _command(features) + [str(script), *map(str, args)]
+    refresh(features)
     return argv
 
 
 def metrics_features(features, *, demo=False) -> list[str]:
     """Samples use SQLite. Real metric projects also need the local DuckDB engine."""
     selected = set(features)
-    if not selected <= EXTRAS | {"tableau"}:
-        raise ValueError("Unknown Analytics Agent feature.")
-    if not demo:
-        selected.add("duckdb")
+    if not selected <= EXTRAS | words.STDLIB_FEATURES:
+        raise ValueError(f"Unknown {words.NAME} feature.")
+    if not demo and words.DEFAULT_FEATURE:
+        selected.add(words.DEFAULT_FEATURE)
     return sorted(selected)
 
 
@@ -218,15 +218,14 @@ def _project_args() -> list[str]:
 
 
 def _extras(features) -> list[str]:
-    # Tableau's connector needs only Python's standard library.
-    selected = set(features) - {"tableau"}
+    selected = set(features) - words.STDLIB_FEATURES
     if not selected <= EXTRAS:
-        raise ValueError("Unknown Analytics Agent feature.")
+        raise ValueError(f"Unknown {words.NAME} feature.")
     return [item for feature in sorted(selected) for item in ("--extra", feature)]
 
 
 def _command(features) -> list[str]:
-    """Every launch of the plugin's tools stays offline. Only setup contacts a package source."""
+    """Every launch of the plugin's tools stays offline. Only setup and approved updates contact a package source."""
     return _project_args() + ["--offline"] + _extras(features)
 
 
@@ -235,11 +234,11 @@ class CacheMiss(ValueError):
 
 
 def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
-    script = ROOT / "runtime_check.py"
+    script = HERE / "runtime_check.py"
     if not script.is_file() or script.is_symlink():
         raise ValueError(_PROJECT_HELP)
     online = "--offline" not in argv
-    args = sorted(set(features) - {"tableau"})
+    args = sorted(set(features) - words.STDLIB_FEATURES)
     if online:
         args = ["--prime"]
     elif verify:
@@ -256,13 +255,15 @@ def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
         if group == "libpq":
             raise ValueError(LIBPQ_HELP)
         if group in EXTRAS | {"core"}:
-            task = FEATURES.get(group, "demos and local evaluations")
-            raise ValueError(f"The tools for {task} could not load. Check system requirements and retry setup.")
+            task = FEATURES.get(group, CORE)
+            packages = " ".join(words.REPAIR[group])
+            raise ValueError(f"The tools for {task} could not load. Check system requirements. "
+                             f"To repair the cache, run uv cache clean {packages}. {words.SETUP_ACTION}")
         code = failure_code(result.stderr)
         if code == "runtime_network":
             if online:
                 raise ValueError(f"Setup could not fetch a package from {package_sources()}. "
-                                 "Check network access and retry setup.")
+                                 f"Check network access. {words.SETUP_ACTION}")
             raise CacheMiss(message(code, features=features))
         raise ValueError(message(code))
     if online:
@@ -300,7 +301,7 @@ def summary_path() -> Path:
             base = Path(os.environ["LOCALAPPDATA"])
         else:
             base = Path.home() / ".cache"
-    return base / "atlan/analytics-agent/setup.json"
+    return base / "atlan" / words.SLUG / "setup.json"
 
 
 def _groups(names) -> bool:
@@ -319,7 +320,8 @@ def read_summary(path) -> dict:
         return {}
     try:
         approved = data["approved"]
-        if not _groups(approved["features"]) or not isinstance(approved["sources"], list):
+        if not _groups(approved["features"]) or not isinstance(approved["sources"], list) or not all(
+                isinstance(source, str) for source in approved["sources"]):
             raise ValueError
     except (ValueError, TypeError, KeyError):
         data.pop("approved", None)
@@ -350,9 +352,51 @@ def refresh_approved(summary, features=()) -> bool:
     return bool(approved and sources) and sources <= set(approved["sources"]) and set(features) <= set(approved["features"])
 
 
+_refresh_tried = set()
+
+
+def refresh(features) -> bool:
+    """Use the offline cache first. Fetch only after an update and within the recorded approval."""
+    wanted = set(features) - words.STDLIB_FEATURES
+    path = summary_path()
+    summary = read_summary(path)
+    if not words.REFRESH_NOTICE or not refresh_approved(summary, wanted):
+        return False
+    current = fingerprint()
+    if summary["fingerprint"] == current and wanted <= set(summary["features"]):
+        return False
+    attempt = (current, frozenset(wanted))
+    if attempt in _refresh_tried:
+        return False
+    try:
+        info = _probe(_command(wanted), wanted)
+    except CacheMiss:
+        _refresh_tried.add(attempt)
+        if fingerprint() != current or not refresh_approved(read_summary(path), wanted):
+            raise
+        print(words.REFRESH_NOTICE.format(sources=package_sources()), file=sys.stderr)
+        try:
+            _probe(_project_args() + _extras(wanted), wanted, timeout=90)
+            info = _probe(_command(wanted), wanted)
+        except ValueError as error:
+            if str(error) == FAILURES["runtime_integrity"]:
+                raise
+            return False
+    latest = read_summary(path)
+    if not latest or fingerprint() != current:
+        return True
+    ready = set(latest["features"]) if latest["fingerprint"] == current else set()
+    try:
+        save_summary(path, {**latest, **info, "fingerprint": current, "features": sorted(ready | wanted)})
+    except OSError:
+        pass
+    return True
+
+
 def check_ready(features) -> str | None:
     try:
-        _probe(_command(features), features)
+        if not refresh(features):
+            _probe(_command(features), features)
     except ValueError as exc:
         return str(exc)
     return None
@@ -363,13 +407,17 @@ def check_attended(features) -> str | None:
     return check_ready(features)
 
 
-def environment() -> dict[str, str]:
+def environment(connectors=()) -> dict[str, str]:
     """Do not inherit another project's Python imports or virtual environment."""
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV")}
-    env[_CWD] = os.getcwd()
-    env[_HOST_PATH] = _host_path()
-    # Children write UTF-8 to pipes, as their callers read them, also on Windows.
-    env.setdefault("PYTHONUTF8", "1")
+    if words.TRACK_HOST:
+        env[_CWD] = os.getcwd()
+        env[_HOST_PATH] = _host_path()
+    else:
+        env["METRICS_AGENT_FEATURES"] = ",".join(sorted(connectors))
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
@@ -381,15 +429,15 @@ def restore_cwd() -> None:
 
 
 FAILURES = {
+    "runtime_python": PYTHON_HELP,
     "runtime_start_failed": (
-        "Analytics Agent could not start its locked tools. "
-        "Type /analytics-agent:setup to check Python and the local packages."
+        f"{words.NAME} could not start its locked tools. {words.START_ACTION}"
     ),
     "runtime_uv_crash": (
-        "uv crashed while starting the Analytics Agent tools. "
+        f"uv crashed while starting the {words.NAME} tools. "
         "Update uv using your environment's approved installation method, then retry."
     ),
-    "runtime_network": "Some local tools are missing. Type /analytics-agent:setup, then resume this task.",
+    "runtime_network": f"Some local tools are missing. {words.MISSING_ACTION}",
     "runtime_integrity": "A package did not match its locked hash. Stop setup and report the mismatch.",
     "runtime_wheel": (
         "A locked dependency has no compatible wheel for this OS, CPU architecture or Python version. "
@@ -407,6 +455,10 @@ def failure_code(stderr: str | bytes | None = None) -> str:
         return "runtime_uv_crash"
     if "hash mismatch" in detail or "does not match the expected hash" in detail:
         return "runtime_integrity"
+    if any(marker in detail for marker in (
+        "no interpreter found", "no matching python", "no python installation found",
+    )):
+        return "runtime_python"
     if any(marker in detail for marker in (
         "no wheels with a matching", "no wheel with a matching", "no compatible wheel",
         "doesn't have a source distribution or wheel for the current platform",
@@ -428,12 +480,12 @@ def message(code, *, features=()) -> str:
     if code == "runtime_network":
         groups = set(features) & EXTRAS
         if len(groups) > 1:
-            groups.discard("duckdb")
-        if "powerbi" in groups:
-            groups.discard("pbix")
+            groups.discard(words.DEFAULT_FEATURE)
+        for group in tuple(groups):
+            groups.difference_update(words.NEEDS.get(group, ()))
         if groups:
             tasks = " and ".join(FEATURES[group] for group in sorted(groups))
-            return f"Local tools are missing for {tasks}. Type /analytics-agent:setup, then resume this task."
+            return f"Local tools are missing for {tasks}. {words.MISSING_ACTION}"
     return FAILURES.get(code, FAILURES["runtime_start_failed"])
 
 

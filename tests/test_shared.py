@@ -11,6 +11,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def wheel_version():
+    return Path(os.environ['ANALYTICS_ENGINE_WHEEL']).name.split('-')[1]
+
+
 class Shared(unittest.TestCase):
     def run_tool(self, tool, *args):
         return subprocess.run([sys.executable, str(tool), *args], capture_output=True, encoding='utf-8')
@@ -43,6 +47,26 @@ class Shared(unittest.TestCase):
             self.assertEqual(self.run_tool(tool, 'update').returncode, 0)
             self.assertEqual(self.run_tool(tool, 'check').returncode, 0)
 
+    def test_a_plugin_can_copy_to_its_own_skill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tool = root / 'tools/shared.py'
+            tool.parent.mkdir()
+            shutil.copyfile(ROOT / 'tools/shared.py', tool)
+            scripts = Path('skills/read-dashboard/scripts')
+            (root / scripts).mkdir(parents=True)
+            source = root / 'engine/src/metrics_agent/bootstrap'
+            source.mkdir(parents=True)
+            names = ('metric.py', 'trident.py', 'locked_runtime.py', 'runtime_check.py', 'prepare.py', 'shown.py')
+            for name in names:
+                (source / name).write_text(f'# {name}\n', encoding='utf-8')
+            for action in ('update', 'check'):
+                done = self.run_tool(tool, action, '--scripts', str(scripts))
+                self.assertEqual((0, 'ok\n', ''), (done.returncode, done.stdout, done.stderr))
+            self.assertEqual(set(names), {file.name for file in (root / scripts).iterdir()})
+            for name in names:
+                self.assertEqual((source / name).read_bytes(), (root / scripts / name).read_bytes())
+
     def test_a_source_checkout_must_match_the_plugin_lock(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -73,9 +97,13 @@ class Shared(unittest.TestCase):
             right = check('8.8.8')
             self.assertEqual((0, 'ok\n'), (right.returncode, right.stdout))
             self.assertIn(str(source.resolve()), right.stderr)
+
     @unittest.skipUnless(os.environ.get('ANALYTICS_ENGINE_WHEEL'), 'set ANALYTICS_ENGINE_WHEEL to a local engine wheel')
     def test_installed_wheel_equal_different_and_missing(self):
         import zipfile
+
+        version = wheel_version()
+        wrong_version = '0.0.1' if version == '0.0.0' else '0.0.0'
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -87,7 +115,7 @@ class Shared(unittest.TestCase):
             shutil.copyfile(ROOT / 'tools/shared.py', tool)
             scripts = root / 'skills/migrate/scripts'
             scripts.mkdir(parents=True)
-            (root / 'uv.lock').write_text('[[package]]\nname = "atlan-analytics-engine"\nversion = "1.0.0"\n',
+            (root / 'uv.lock').write_text(f'[[package]]\nname = "atlan-analytics-engine"\nversion = "{version}"\n',
                                           encoding='utf-8')
 
             def run(*args, path=site):
@@ -97,18 +125,18 @@ class Shared(unittest.TestCase):
             absent = run('check', path=root)
             self.assertEqual((absent.returncode, absent.stderr), (3, ''))
             self.assertEqual(len(absent.stdout.splitlines()), 1)
-            self.assertIn('1.0.0', absent.stdout)
+            self.assertIn(version, absent.stdout)
             self.assertEqual(run('update').returncode, 0)
             self.assertEqual(run('check').returncode, 0)
             (scripts / 'prepare.py').write_bytes(b'pass\n')
             different = run('check')
             self.assertEqual(different.returncode, 1)
             self.assertIn('skills/migrate/scripts/prepare.py', different.stdout)
-            (root / 'uv.lock').write_text('[[package]]\nname = "atlan-analytics-engine"\nversion = "1.1.0"\n',
+            (root / 'uv.lock').write_text(f'[[package]]\nname = "atlan-analytics-engine"\nversion = "{wrong_version}"\n',
                                           encoding='utf-8')
             wrong = run('check')
             self.assertEqual((wrong.returncode, wrong.stdout, wrong.stderr),
-                             (3, 'atlan-analytics-engine 1.1.0 is not installed.\n', ''))
+                             (3, f'atlan-analytics-engine {wrong_version} is not installed.\n', ''))
 
     @unittest.skipUnless(os.environ.get('ANALYTICS_ENGINE_WHEEL'), 'set ANALYTICS_ENGINE_WHEEL to a local engine wheel')
     def test_the_installed_wheel_can_judge_and_read(self):
@@ -116,6 +144,12 @@ class Shared(unittest.TestCase):
             root = Path(directory)
             source = root / 'Sales.rdl'
             shutil.copyfile(ROOT / 'engine/tests/fixtures/powerbi/Sales.rdl', source)
+
+            installed = subprocess.check_output(
+                [sys.executable, '-I', '-c',
+                 'from importlib.metadata import version; print(version("atlan-analytics-engine"))'],
+                cwd=root, text=True).strip()
+            self.assertEqual(wheel_version(), installed)
 
             def dashboard(*args):
                 done = subprocess.run([sys.executable, '-I', '-m', 'metrics_agent.dashboard', *map(str, args)],

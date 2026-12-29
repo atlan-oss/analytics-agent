@@ -3,11 +3,12 @@
 """Read one dashboard into its numbers, tiles and lists."""
 from pathlib import Path
 
-from metrics_agent import observe
+from metrics_agent import observe, run_config
 
 from .collect import collect
 from .questions import alone, ask_for_each_number, cannot_reach
 from .stages import Stopped, compile_questions, read, step, write
+from .tableau import distinguish_calculations
 
 WAREHOUSES = (("snowflake", "snowflake"), ("databricks", "databricks"), ("bigquery", "bigquery"), ("redshift", "redshift"), ("postgres", "postgres"),
               ("database.windows.net", "tsql"), ("sqlserver", "tsql"), ("duckdb", "duckdb"), ("sqlite", "sqlite"))
@@ -20,7 +21,7 @@ def settings(request, dialect):
             "tableau-cloud", {"workbooks": [request["link"]]})
     else:
         paginated = request["path"].lower().endswith(".rdl")   # another kind of Power BI report, with a reader of its own
-        reader, given = "local-files", {"bi": str((Path(request["folder"]) / Path(request["path"]).expanduser()).resolve()), "bi_vendor": "powerbi-paginated" if paginated else request["tool"]}
+        reader, given = "local-files", {"bi": str(Path(request["path"]).resolve()), "bi_vendor": "powerbi-paginated" if paginated else request["tool"]}
     return {"version": 1, "scope": "dashboard", "dialect": dialect, "mode": "standalone", "settings": {reader: {**given, **request.get("settings", {})}},
             "inputs": {"history": [], "schema": [], "bi": [reader], "sql_check": None}, "witness_mode": "parse", "publish": ["files"], "observers": []}
 
@@ -58,13 +59,24 @@ def warehouse_of(facts):
 
 def translate(request):
     folder = Path(request["folder"]).expanduser().resolve()
-    folder.mkdir(parents=True, exist_ok=True)
     occupied = "Use an empty folder to read the dashboard."
-    if any(folder.iterdir()):
+    if folder.exists() and any(folder.iterdir()):
         raise Stopped(occupied)
+    if "path" in request:
+        path = Path(request["path"])
+        if not path.is_absolute():
+            raise Stopped("Give the absolute path to the dashboard.")
+        if not path.exists():
+            raise Stopped("The dashboard path does not exist. Give the path to an existing dashboard.")
     config, dialect = folder / "config.yml", request.get("dialect") or "snowflake"
+    doc = settings(request, dialect)
     try:
-        write(config, settings(request, dialect), exclusive=True)
+        run_config._refuse_credentials(doc, config)
+    except run_config.ConfigError as error:
+        raise Stopped(str(error)) from None
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        write(config, doc, exclusive=True)
     except FileExistsError:
         raise Stopped(occupied) from None
     if "link" in request:
@@ -77,15 +89,20 @@ def translate(request):
     facts = read(folder / "bi_facts.json")
     named = dialect if request.get("dialect") else warehouse_of(facts)
     if named != dialect:
-        write(config, settings(request, named))
+        write(config, {**doc, "dialect": named})
         step("s0_inputs", folder, "--config", str(config), separate=separate)
         step("a1_parse_bi", folder, separate=traced)
         facts = read(folder / "bi_facts.json")
+    labels, unclear = distinguish_calculations(facts, named)
+    if labels:
+        write(folder / "bi_facts.json", facts)
     step("a2_question_units", folder, separate=traced)   # once before, to see which filters reach which tile
     asked = alone(facts) or ask_for_each_number(facts, cannot_reach(facts, read(folder / "question_units.json")["units"]))
     write(folder / "bi_facts.json", facts)
     del facts
     step("a2_question_units", folder, separate=traced)
     translated, refused = compile_questions(folder, separate=traced)
-    return {**collect(folder, asked, translated, refused), "tool": request["tool"],
+    translated = {unit: found for unit, found in translated.items() if unit not in unclear}
+    refused.update(unclear)
+    return {**collect(folder, asked, translated, refused, labels), "tool": request["tool"],
             "may_not_read": refused_access(folder) if "link" in request else []}

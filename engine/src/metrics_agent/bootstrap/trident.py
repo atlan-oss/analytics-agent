@@ -123,7 +123,8 @@ def send(upload, link):
     status = int(status[0]) if status[0].isdigit() else 0
     if status != 204:
         why = "Trident could not be reached. A sandbox may block api.atlan.com." if not status else "Trident refused the file."
-        return {"ok": False, "status": status, "error": f"{why} Nothing was saved. Run prepare again for a new link."}
+        return {"ok": False, "status": status, "error": f"{why} Nothing is in Atlan Trident yet, because saving is the next step. "
+                "Run prepare again for a new link."}
     return {"ok": True, "status": status}
 
 

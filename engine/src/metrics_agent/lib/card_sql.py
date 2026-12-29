@@ -94,6 +94,20 @@ def quoted_identifier(name: str, dialect: str | None) -> str:
     return '"' + text.replace('"', '""') + '"'
 
 
+def _group_disjunction(filter_sql: str, dialect: str | None) -> str:
+    if not re.search(r"\bOR\b", filter_sql, re.I):
+        return filter_sql
+
+    from sqlglot import exp
+    from metrics_agent.lib import sqlshape
+
+    try:
+        condition = sqlshape.parse(filter_sql, dialect)
+    except sqlshape.ParseError:
+        return f"({filter_sql})"
+    return f"({filter_sql})" if isinstance(condition, exp.Or) else filter_sql
+
+
 def canonical_statement(card: dict, dialect: str | None = None) -> str:
     """The metric's definition as one SELECT, composed from the fields that define it.
 
@@ -122,7 +136,7 @@ def canonical_statement(card: dict, dialect: str | None = None) -> str:
            f"FROM   {frm}"]
     mand = [str(f).strip() for f in (card.get("mandatory_filters") or []) if str(f).strip()]
     if mand:
-        out.append("WHERE  " + "\n  AND  ".join(mand))
+        out.append("WHERE  " + "\n  AND  ".join(_group_disjunction(f, dialect) for f in mand))
     return "\n".join(out)
 
 

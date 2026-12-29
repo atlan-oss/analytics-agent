@@ -684,6 +684,13 @@ class WholeResults(unittest.TestCase):
         self.assertIn('`PROJECT check-all` on local data', text)
         self.assertIn('a script of your own records nothing and shows none of them', text)
 
+    def test_the_demos_dashboard_names_the_page_builder(self):
+        # Codex wrote a page of its own on 2026-12-29: the step said only "build it from the job's facts".
+        flow = (SCRIPTS.parent.parent / 'demo/flow.json').read_text()
+        step = next(line for line in flow.splitlines() if 'after_answer.dashboard_built.' in line and '"say"' in line)
+        self.assertIn('dashboard-page', step)
+        self.assertIn('build/references/dashboard.md', step)
+
     def test_a_build_is_kept_in_the_project(self):
         # A real build of 2026-12-29 went into Claude Code's temporary folder: no page that it had read says where a run belongs.
         text = ' '.join((SCRIPTS.parent / 'references/setup.md').read_text().split())

@@ -329,7 +329,7 @@
      "leads_to": {
       "kind": "skill",
       "run": "ask",
-      "say": "dashboard: build it from the job's facts, then question choose demo.ask.after_answer.dashboard_built."
+      "say": "dashboard: build it with the build skill's page builder, `PROJECT dashboard-page`, as build/references/dashboard.md says, with the job's facts. Then question choose demo.ask.after_answer.dashboard_built."
      },
      "show_when": "!job:dashboard_built"
     },

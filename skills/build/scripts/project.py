@@ -1386,7 +1386,7 @@ def main():
     gs.add_argument('--gate', required=True, choices=('m2', 'x1')); gs.add_argument('--engine-dir', type=Path)
     due = sub.add_parser('checks-due', help='The metrics and queries whose current definition has not run, in shares')
     due.add_argument('--parts', type=int, default=1)
-    dash = sub.add_parser('dashboard-page', help="The dashboard: a tile per metric and one breakdown, each number from a query "
+    dash = sub.add_parser('dashboard-page', help="The dashboard: a tile per metric and its charts, each number from a query "
                                                "this command runs; the page goes in the working folder")
     dash.add_argument('request', type=Path, help='JSON request file, or - for stdin')
     publication = sub.add_parser('publication')

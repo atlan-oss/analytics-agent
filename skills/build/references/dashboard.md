@@ -18,22 +18,20 @@ A request for a dashboard is the go-ahead: build it in this turn, with no layout
 and no questions first. Only when the person asks to see a plan before anything is built,
 give the layout in words and stop. Keep it real and small:
 
-- `PROJECT dashboard-page -` builds it: a tile for each of the context's metrics, each the
-  metric's own statement run by the command, and one breakdown with its chart and table. Send
-  the request on stdin (a heredoc): `{"title": "<firm>'s <focus>", "file": "<name above>",
-  "breakdown": {"metric": "<metric>", "by": "<one of its dimensions>", "order": "asc"|"desc",
-  "title": "<what it shows>"}, "links": {"<metric>": "<its page in Atlan Trident>"}}`. The
-  breakdown is your choice, by a name rather than its number where the metric has both: the metric and dimension that the person's questions so far say
-  matter (a refusal lists the dimensions a metric has). When the context was built from a
-  dashboard, its tiles in the engine's `fragments/` (`*.widget.json`: `title`, `visual_type`,
-  `sort`, `filters`) are ideas, not a template. Links: only pages the ask route has resolved.
+- `PROJECT dashboard-page -` builds it: a tile for each of the context's metrics with what it counts, each the metric's own statement
+  run by the command, and its charts. When the context came from a dashboard, **all of that dashboard's charts are on the page by themselves.** Send the request on
+  stdin (a heredoc): `{"title": "<firm's> <focus>", "file": "<name above>", "breakdowns": [{"metric": "<metric>", "by": "<one of its dimensions>",
+  "order": "asc"|"desc", "title": "<what it shows>"}], "links": {"<metric>": "<its page in Atlan Trident>"}}`. Leave `breakdowns` out when the dashboard's own charts
+  are enough. Name every breakdown that the person asked for or that their questions so far say matters, and without a dashboard at least one: by a name rather than its number
+  where the metric has both (a refusal lists the dimensions a metric has). A title says what the bars are: gross is not "net". Links: only pages the ask route has resolved.
 - The command writes the page into the working folder, self-contained and readable in light
   and dark, and keeps every query's rows in the run. Write no script, data file or page of your
   own for it, anywhere, and type no number in: what the page shows is what the command ran. A
-  metric in `failed` is drawn as not available; name it and why in one line.
+  metric in `failed` is drawn as not available; name it and why in one line. Do the same for each chart in `not_drawn`: the person
+  knows it from their dashboard and would look for it.
 - In Claude, where the `Artifact` tool is available, send the request without `file`, run the
   tool's quickstart with intent `other` and fill the Dashboard type it names with the tiles and
-  breakdown the command returns, each number as its `shown`; where it names none, publish the
+  charts the command returns, each number as its `shown` and with what it counts; where it names none, publish the
   page the command writes with that tool.
 - On a warehouse the command returns `run_on_warehouse` with its statements: run each once with
   the recorded read-only tool, then send the same request again with their rows as `results`.
